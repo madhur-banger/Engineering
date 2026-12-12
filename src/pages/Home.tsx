@@ -31,7 +31,7 @@ export function Home() {
         <section key={tier} className="tier">
           <h2>{tier}</h2>
           <div className="grid">
-            {ROADMAP.filter((t) => t.tier === tier).map((stub, i) => {
+            {ROADMAP.filter((t) => t.tier === tier).map((stub) => {
               const topic = topicBySlug(stub.slug)
               const stats = topic ? topicStats(p, topic.chains.map((c) => c.id)) : null
               const body = (
@@ -50,7 +50,7 @@ export function Home() {
                 </>
               )
               return topic ? (
-                <Link key={stub.slug} to={`/topic/${stub.slug}`} className={`card c${i % 5}`}>{body}</Link>
+                <Link key={stub.slug} to={`/topic/${stub.slug}`} className="card">{body}</Link>
               ) : (
                 <div key={stub.slug} className="card locked">{body}</div>
               )

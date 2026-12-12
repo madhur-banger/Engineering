@@ -12,7 +12,6 @@ export function App() {
   const due = dueStepIds(progress, Date.now()).length
   return (
     <>
-      <div className="blobs" aria-hidden><i /><i /><i /></div>
       <header className="nav">
         <Link to="/" className="brand">Deep<span>Eng</span> <small>interview trainer</small></Link>
         <nav>
