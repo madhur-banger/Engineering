@@ -6,6 +6,7 @@ const T3 = 'Tier 3 · Security'
 const T4 = 'Tier 4 · Platform engineering'
 const T5 = 'Tier 5 · Frontend depth'
 const T6 = 'Tier 6 · Interview craft'
+const T7 = 'Tier 7 · Language & framework fundamentals'
 
 export const ROADMAP: TopicStub[] = [
   { number: 1, slug: 'linux-os', title: 'Linux & OS internals', tier: T1, emoji: '🐧', blurb: 'Processes, signals, memory, cgroups, namespaces.' },
@@ -36,4 +37,10 @@ export const ROADMAP: TopicStub[] = [
   { number: 26, slug: 'lld', title: 'Low-level design', tier: T6, emoji: '🧱', blurb: 'SOLID, patterns, hexagonal, classic LLD problems.' },
   { number: 27, slug: 'writing', title: 'Engineering writing', tier: T6, emoji: '✍️', blurb: 'Design docs, ADRs, postmortems, behavioral stories.' },
   { number: 28, slug: 'flagship', title: 'The flagship project', tier: T6, emoji: '🏁', blurb: 'Defend your own system end to end.' },
+  { number: 29, slug: 'python-fundamentals', title: 'Python fundamentals', tier: T7, emoji: '🐍', blurb: 'Types, scope, functions, OOP, errors, and the debugging every beginner hits.' },
+  { number: 30, slug: 'python-advanced', title: 'Python advanced & internals', tier: T7, emoji: '🧪', blurb: 'Generators, decorators, GIL, asyncio, typing, memory, and profiling.' },
+  { number: 31, slug: 'js-ts-fundamentals', title: 'JavaScript & TypeScript fundamentals', tier: T7, emoji: '📜', blurb: 'Scope, this, closures, promises, the event loop, modules, and runtime bugs.' },
+  { number: 32, slug: 'typescript-types', title: 'TypeScript type system', tier: T7, emoji: '🧬', blurb: 'Narrowing, generics, unions, utility types, and type-level debugging.' },
+  { number: 33, slug: 'fastapi-core', title: 'FastAPI & Pydantic', tier: T7, emoji: '⚡', blurb: 'Routing, validation, dependencies, async, and the errors you will see.' },
+  { number: 34, slug: 'node-express', title: 'Node.js & Express', tier: T7, emoji: '🟢', blurb: 'Middleware, error handling, streams, the event loop, and production bugs.' },
 ]
