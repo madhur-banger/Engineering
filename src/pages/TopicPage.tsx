@@ -28,7 +28,7 @@ export function TopicPage() {
           const prog = p.chains[c.id]
           const grades = Object.values(prog?.grades ?? {})
           return (
-            <Link key={c.id} to={`/chain/${c.id}`} className="chain-card fade-up" style={{ animationDelay: `${i * 40}ms` }}>
+            <Link key={c.id} to={`/chain/${c.id}`} className={`chain-card fade-up${prog?.completedAt ? ' completed' : ''}`} style={{ animationDelay: `${i * 40}ms` }}>
               <span className={`level ${c.level}`}>{LEVEL[c.level]}</span>
               <h3>{c.title}</h3>
               <p>{c.setup}</p>

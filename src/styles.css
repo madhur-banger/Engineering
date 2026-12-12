@@ -95,6 +95,8 @@ a.card:hover { transform: translate(-3px, -3px); box-shadow: 7px 7px 0 var(--ink
 .chain-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .chain-card { background: var(--paper); border: 2px solid var(--ink); border-radius: var(--radius); padding: 18px 22px; box-shadow: var(--shadow); transition: transform 0.15s, box-shadow 0.15s; display: block; }
 .chain-card:hover { transform: translate(-3px, -3px); box-shadow: 7px 7px 0 var(--ink); }
+.chain-card.completed { background: #e4d8bf; }
+.chain-card.completed .chain-foot .done { color: #1f5f3c; }
 .chain-card p { color: var(--soft); margin: 6px 0 12px; font-size: 0.94rem; }
 .chain-foot { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); font-weight: 500; }
 .chain-foot .done { color: var(--good); font-weight: 700; }
