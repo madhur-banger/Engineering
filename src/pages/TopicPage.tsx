@@ -1,0 +1,43 @@
+import { Link, useParams } from 'react-router-dom'
+import { topicBySlug } from '../content'
+import { useProgress } from '../lib/store'
+
+const LEVEL = { warmup: 'Warm-up', core: 'Core', deep: 'Deep dive' } as const
+
+export function TopicPage() {
+  const { slug = '' } = useParams()
+  const topic = topicBySlug(slug)
+  const p = useProgress()
+  if (!topic) return <p className="empty">That topic isn't written yet. <Link to="/">Back</Link></p>
+
+  return (
+    <>
+      <Link to="/" className="back">← All topics</Link>
+      <header className="topic-head fade-up">
+        <span className="emoji big">{topic.emoji}</span>
+        <div>
+          <p className="eyebrow">{topic.tier}</p>
+          <h1>{topic.title}</h1>
+          <p className="lede">{topic.blurb}</p>
+        </div>
+      </header>
+      <div className="chain-list">
+        {topic.chains.map((c, i) => {
+          const prog = p.chains[c.id]
+          const grades = Object.values(prog?.grades ?? {})
+          return (
+            <Link key={c.id} to={`/chain/${c.id}`} className="chain-card fade-up" style={{ animationDelay: `${i * 40}ms` }}>
+              <span className={`level ${c.level}`}>{LEVEL[c.level]}</span>
+              <h3>{c.title}</h3>
+              <p>{c.setup}</p>
+              <div className="chain-foot">
+                <span>{c.steps.length} questions</span>
+                {prog?.completedAt ? <span className="done">✓ done · {grades.filter((g) => g === 'nailed').length}/{c.steps.length} nailed</span> : <span>not started</span>}
+              </div>
+            </Link>
+          )
+        })}
+      </div>
+    </>
+  )
+}

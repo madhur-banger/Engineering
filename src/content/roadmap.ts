@@ -1,0 +1,39 @@
+import type { TopicStub } from './schema'
+
+const T1 = 'Tier 1 · Foundations'
+const T2 = 'Tier 2 · Infrastructure & DevOps'
+const T3 = 'Tier 3 · Security'
+const T4 = 'Tier 4 · Platform engineering'
+const T5 = 'Tier 5 · Frontend depth'
+const T6 = 'Tier 6 · Interview craft'
+
+export const ROADMAP: TopicStub[] = [
+  { number: 1, slug: 'linux-os', title: 'Linux & OS internals', tier: T1, emoji: '🐧', blurb: 'Processes, signals, memory, cgroups, namespaces.' },
+  { number: 2, slug: 'networking', title: 'Networking', tier: T1, emoji: '🌐', blurb: 'TCP, DNS, TLS, HTTP, load balancers, VPCs.' },
+  { number: 3, slug: 'databases', title: 'Databases in depth', tier: T1, emoji: '🗄️', blurb: 'Indexes, plans, isolation, locking, replication, Redis, DynamoDB.' },
+  { number: 4, slug: 'distributed-systems', title: 'Distributed systems', tier: T1, emoji: '🕸️', blurb: 'Consistency, retries, idempotency, queues, outbox, sagas.' },
+  { number: 5, slug: 'system-design', title: 'System design', tier: T1, emoji: '📐', blurb: 'Estimation, building blocks, scaling moves, classic problems.' },
+  { number: 6, slug: 'api-backend', title: 'API & backend design', tier: T1, emoji: '⚙️', blurb: 'REST, auth, async Python and Node, FastAPI, robustness.' },
+  { number: 7, slug: 'containers', title: 'Containers & Docker', tier: T2, emoji: '📦', blurb: 'Layers, multi-stage builds, hardening, runtimes.' },
+  { number: 8, slug: 'kubernetes', title: 'Kubernetes', tier: T2, emoji: '☸️', blurb: 'Control plane, scheduling, networking, probes, scaling.' },
+  { number: 9, slug: 'gitops', title: 'GitOps, Helm & Kustomize', tier: T2, emoji: '🔁', blurb: 'Argo CD, overlays, promotion, progressive delivery.' },
+  { number: 10, slug: 'observability', title: 'Observability', tier: T2, emoji: '🔭', blurb: 'Metrics, logs, traces, OpenTelemetry, SLOs.' },
+  { number: 11, slug: 'release-cicd', title: 'Release engineering & CI/CD', tier: T2, emoji: '🚀', blurb: 'Deploy strategies, flags, Actions at depth, DORA.' },
+  { number: 12, slug: 'reliability-sre', title: 'Reliability & SRE', tier: T2, emoji: '🛟', blurb: 'Incidents, postmortems, load tests, chaos, DR.' },
+  { number: 13, slug: 'terraform', title: 'Terraform at depth', tier: T2, emoji: '🏗️', blurb: 'State, modules, for_each, drift, policy.' },
+  { number: 14, slug: 'aws-depth', title: 'AWS beyond the basics', tier: T2, emoji: '☁️', blurb: 'IAM, accounts, compute trade-offs, cost.' },
+  { number: 15, slug: 'supply-chain', title: 'Software supply chain security', tier: T3, emoji: '⛓️', blurb: 'SBOM, SLSA, Sigstore, CI hardening.' },
+  { number: 16, slug: 'secrets-identity', title: 'Secrets & identity', tier: T3, emoji: '🔑', blurb: 'OIDC federation, IRSA, rotation, least privilege.' },
+  { number: 17, slug: 'appsec', title: 'Application security', tier: T3, emoji: '🛡️', blurb: 'OWASP, authz bugs, SSRF, threat modeling.' },
+  { number: 18, slug: 'runtime-security', title: 'Runtime & policy security', tier: T3, emoji: '🚨', blurb: 'Pod security, policy as code, Falco, cloud posture.' },
+  { number: 19, slug: 'platform-eng', title: 'Internal developer platforms', tier: T4, emoji: '🧭', blurb: 'Golden paths, Backstage, self-service infra.' },
+  { number: 20, slug: 'dx-ci-perf', title: 'Developer experience & CI speed', tier: T4, emoji: '⚡', blurb: 'Caching, sharding, monorepos, local dev.' },
+  { number: 21, slug: 'browser-rendering', title: 'Browser & rendering', tier: T5, emoji: '🖥️', blurb: 'Critical path, Web Vitals, SSR/CSR, delivery.' },
+  { number: 22, slug: 'react-internals', title: 'React internals & state', tier: T5, emoji: '⚛️', blurb: 'Reconciliation, hooks, effects, TypeScript depth.' },
+  { number: 23, slug: 'web-security', title: 'Web platform security', tier: T5, emoji: '🍪', blurb: 'CORS, cookies, CSP, XSS, accessibility.' },
+  { number: 24, slug: 'frontend-testing', title: 'Frontend testing & delivery', tier: T5, emoji: '🧪', blurb: 'Testing Library, Playwright, MSW, CDN deploys.' },
+  { number: 25, slug: 'dsa', title: 'DSA (maintenance)', tier: T6, emoji: '🧩', blurb: 'Patterns, explaining out loud, ops scripting.' },
+  { number: 26, slug: 'lld', title: 'Low-level design', tier: T6, emoji: '🧱', blurb: 'SOLID, patterns, hexagonal, classic LLD problems.' },
+  { number: 27, slug: 'writing', title: 'Engineering writing', tier: T6, emoji: '✍️', blurb: 'Design docs, ADRs, postmortems, behavioral stories.' },
+  { number: 28, slug: 'flagship', title: 'The flagship project', tier: T6, emoji: '🏁', blurb: 'Defend your own system end to end.' },
+]
