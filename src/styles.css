@@ -81,6 +81,14 @@ a.card:hover { transform: translate(-3px, -3px); box-shadow: 7px 7px 0 var(--ink
 .meter { height: 9px; background: var(--raised); border: 1.5px solid var(--ink); border-radius: 99px; overflow: hidden; }
 .meter i { display: block; height: 100%; background: var(--accent); transition: width 0.6s; }
 .foot { margin-top: 60px; text-align: center; }
+.vgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 18px; }
+.vcard { padding: 22px; }
+.vcard h3 { font-size: 1.35rem; }
+.vcard .emoji { font-size: 2.2rem; }
+.vcard .soon { color: var(--soft); }
+.vcard.locked { border-style: dashed; }
+.notice { border: 2px dashed var(--line); border-radius: var(--radius); padding: 18px 22px; background: var(--paper); max-width: 60ch; }
+.notice p { margin: 0; color: var(--soft); }
 
 .topic-head { display: flex; gap: 20px; align-items: center; margin-bottom: 28px; }
 .emoji.big { font-size: 3.6rem; }
@@ -178,7 +186,7 @@ mark.filled { background: #7fb88a; color: #12251a; font-weight: 600; border-radi
   .hero-actions .btn { flex: 1 1 100%; text-align: center; }
   .stats li { flex: 1 1 calc(50% - 7px); }
   .tier { margin-top: 32px; }
-  .grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .grid, .vgrid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
 
   .topic-head { flex-direction: column; align-items: flex-start; gap: 6px; }
   .emoji.big { font-size: 2.8rem; }

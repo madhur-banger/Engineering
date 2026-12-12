@@ -7,6 +7,7 @@ const T4 = 'Tier 4 · Platform engineering'
 const T5 = 'Tier 5 · Frontend depth'
 const T6 = 'Tier 6 · Interview craft'
 const T7 = 'Tier 7 · Language & framework fundamentals'
+const T8 = 'Tier 8 · RL environments, evals & red teaming'
 
 export const ROADMAP: TopicStub[] = [
   { number: 1, slug: 'linux-os', title: 'Linux & OS internals', tier: T1, emoji: '🐧', blurb: 'Processes, signals, memory, cgroups, namespaces.' },
@@ -43,4 +44,14 @@ export const ROADMAP: TopicStub[] = [
   { number: 32, slug: 'typescript-types', title: 'TypeScript type system', tier: T7, emoji: '🧬', blurb: 'Narrowing, generics, unions, utility types, and type-level debugging.' },
   { number: 33, slug: 'fastapi-core', title: 'FastAPI & Pydantic', tier: T7, emoji: '⚡', blurb: 'Routing, validation, dependencies, async, and the errors you will see.' },
   { number: 34, slug: 'node-express', title: 'Node.js & Express', tier: T7, emoji: '🟢', blurb: 'Middleware, error handling, streams, the event loop, and production bugs.' },
+  { number: 35, slug: 'rl-foundations', title: 'RL foundations & vocabulary', tier: T8, emoji: '🎯', blurb: 'RL, RLVR, RLHF, GRPO, rollouts, rewards, and the words interviewers use.' },
+  { number: 36, slug: 'env-task-anatomy', title: 'Environments & task design', tier: T8, emoji: '🧩', blurb: 'Task anatomy, Harbor format, specifying and packaging an environment.' },
+  { number: 37, slug: 'graders-reward-hacking', title: 'Graders & reward hacking', tier: T8, emoji: '🕵️', blurb: 'Verifier design, calibration, attacks on graders, and hardening.' },
+  { number: 38, slug: 'rubrics-judges', title: 'Rubrics & LLM judges', tier: T8, emoji: '📋', blurb: 'Rubric engineering, judge bias, calibration, and agreement metrics.' },
+  { number: 39, slug: 'benchmarks-evals', title: 'Benchmarks & evaluation methodology', tier: T8, emoji: '📊', blurb: 'Terminal-Bench, OSWorld, SWE-style, pass@k, contamination, and honest numbers.' },
+  { number: 40, slug: 'sandbox-infra', title: 'Sandbox & rollout infrastructure', tier: T8, emoji: '🏭', blurb: 'Isolation, determinism, snapshots, orchestration, scale, and cost.' },
+  { number: 41, slug: 'data-model-pipelines', title: 'Data model, ledgers & pipelines', tier: T8, emoji: '🗃️', blurb: 'Trajectories, shared tables, synthetic tasks, human-data ops, SFT data.' },
+  { number: 42, slug: 'red-teaming', title: 'Red teaming & safety evals', tier: T8, emoji: '🛑', blurb: 'Scoping, method, tooling, reporting, and dangerous-capability evals.' },
+  { number: 43, slug: 'ecosystem-careers', title: 'Ecosystem, tools & careers', tier: T8, emoji: '🧭', blurb: 'Vendors, open-source frameworks, builders, and how people get in.' },
+  { number: 44, slug: 'verity-builds', title: 'Defending your builds (Verity)', tier: T8, emoji: '🔬', blurb: 'Walk through a grader-attack lab, an env server and a judge harness.' },
 ]

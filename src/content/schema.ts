@@ -75,7 +75,7 @@ export const chainSchema = z
 
 export const topicSchema = z.object({
   slug: z.string().regex(/^[a-z0-9-]+$/),
-  number: z.number().int().min(1).max(40),
+  number: z.number().int().min(1).max(60),
   title: z.string(),
   tier: z.string(),
   emoji: z.string(),

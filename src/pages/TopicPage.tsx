@@ -1,5 +1,6 @@
 import { Link, useParams } from 'react-router-dom'
 import { topicBySlug } from '../content'
+import { verticalOfSlug } from '../content/verticals'
 import { useProgress } from '../lib/store'
 
 const LEVEL = { warmup: 'Warm-up', core: 'Core', deep: 'Deep dive' } as const
@@ -8,11 +9,12 @@ export function TopicPage() {
   const { slug = '' } = useParams()
   const topic = topicBySlug(slug)
   const p = useProgress()
+  const vertical = verticalOfSlug(slug)
   if (!topic) return <p className="empty">That topic isn't written yet. <Link to="/">Back</Link></p>
 
   return (
     <>
-      <Link to="/" className="back">← All topics</Link>
+      <Link to={vertical ? `/v/${vertical.id}` : '/'} className="back">← {vertical ? vertical.title : 'All verticals'}</Link>
       <header className="topic-head fade-up">
         <span className="emoji big">{topic.emoji}</span>
         <div>
