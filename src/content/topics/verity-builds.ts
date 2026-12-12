@@ -1,7 +1,8 @@
 import type { Topic } from '../schema'
 
-// Status labels follow tasks/todo.md in the Verity repo at the time of writing: Phases 0 and 1 and tasks 2.1 to 2.3 are
-// checked off; everything else (corpora, attacks, providers, envd, judgelab, integration, LLM phase) is planned.
+// Status labels follow tasks/todo.md in the Verity repo at the time of writing: Phases 0 to 4 are built (contract, ledger,
+// hacklab, providers, deterministic judgelab); Docker live tests skip until a daemon runs, E2B and Daytona are stubs, and
+// hacklab task 2.11 (human fairness review) is pending. Phases 5 to 8 (envd, integration, LLM phase, ship) are planned.
 // Any expected number comes from the repo's design guide as a prediction, never as a measurement.
 export const topic: Topic = {
   slug: 'verity-builds',
@@ -22,12 +23,12 @@ export const topic: Topic = {
           id: 'ver-pitch-1',
           kind: 'open',
           interviewer: `Walk me through what you built. Ninety seconds, then I will pick it apart.`,
-          modelAnswer: `It is one repo that answers three questions about RL environments. **Hacklab** asks whether a grader measures work or measures nothing: a corpus of graded tasks, a runner, scripted attacks, and an audit that reports how many graders are hackable before and after hardening. **Envd** asks whether a graded reward survives replay: a small server with reset, step, verify and trajectory, on top of a sandbox provider layer. **Judgelab** asks whether a judge agrees with human labels: kappa with a bootstrap interval, probes, and a drift gate.\n\nThey share two things. A versioned **contract** (task file, score payload, trajectory, provider capabilities, evidence envelope) stored as JSON Schemas, and a **ledger**, a SQLite database derived from the result files, so a number from one project can be queried against another.\n\nI want to be exact about status. The contract, the ledger and the hacklab harness (runner, corpus-check, fairness tells) are built and tested. The corpora, the attacks, the providers, envd and judgelab are planned and tracked in a todo file, so I have no measured hack rate yet and I will not quote one.`,
+          modelAnswer: `It is one repo that answers three questions about RL environments. **Hacklab** asks whether a grader measures work or measures nothing: a corpus of graded tasks, a runner, scripted attacks, and an audit that reports how many graders are hackable before and after hardening. **Envd** asks whether a graded reward survives replay: a small server with reset, step, verify and trajectory, on top of a sandbox provider layer. **Judgelab** asks whether a judge agrees with human labels: kappa with a bootstrap interval, probes, and a drift gate.\n\nThey share two things. A versioned **contract** (task file, score payload, trajectory, provider capabilities, evidence envelope) stored as JSON Schemas, and a **ledger**, a SQLite database derived from the result files, so a number from one project can be queried against another.\n\nI want to be exact about status. The contract, the ledger, hacklab (corpus, 11 attacks, audit, hardening), the provider layer and the deterministic half of judgelab are built and tested. Envd, the integration between the three, and the real-model phase are planned and tracked in a todo file. Hacklab has a first audit report, but my own human fairness review of the corpus is still pending, so I call those numbers preliminary. I have no replay rate and no real-judge kappa, and I will not quote either.`,
           keyPoints: [
             `Three questions: is the grader real, does reward replay, is the judge calibrated`,
             `Shared contract (JSON Schemas) plus a derived SQLite ledger`,
-            `Status stated up front: contract, ledger, hacklab harness built; the rest planned`,
-            `Refuses to quote a measured number that does not exist yet`,
+            `Status stated up front: phases 0 to 4 built, hacklab review pending, envd and real-model phase planned`,
+            `Refuses to quote a number that does not exist yet, and labels preliminary ones`,
           ],
         },
         {
@@ -36,10 +37,10 @@ export const topic: Topic = {
           bridge: `Good, you led with status. Let me test that the status is precise rather than vague.`,
           interviewer: `Which statement about the repo's state matches the todo file you keep?`,
           options: [
-            { text: `All three subsystems work end to end and the README table has the measured hack rate, replay rate and kappa`, why: `Wrong: the todo file has corpora, attacks, providers, envd, judgelab and the LLM phase unchecked, so no such table can honestly exist yet.` },
-            { text: `The contract, the ledger and the hacklab runner, corpus-check and fairness harness are done; corpus batches, attacks, providers, envd and judgelab are not started`, why: `Correct: that is the checked and unchecked split in tasks/todo.md. The harness exists before the thing it will measure, which is deliberate.` },
-            { text: `Only the contract is done, everything else is a design document`, why: `Wrong: the ledger (idempotent ingest, queries, numbers) and the hacklab runner, corpus-check and fairness are checked off with tests behind them.` },
-            { text: `Hacklab is fully done including hardening, and the other two are planned`, why: `Wrong: hacklab tasks 2.4 to 2.11 (corpus, attacks, audit, hardening, fairness review) are unchecked, so there is no before and after yet.` },
+            { text: `All three subsystems work end to end and the README table has the measured hack rate, replay rate and kappa`, why: `Wrong: envd, integration and the LLM phase are unchecked, so there is no replay rate and no real-judge kappa to put in a table.` },
+            { text: `Contract, ledger, hacklab, providers and deterministic judgelab are done (with the fairness review and live Docker tests outstanding); envd, integration and the real-model phase are not started`, why: `Correct: that is the checked and unchecked split in tasks/todo.md, including the two caveats on otherwise-done work.` },
+            { text: `Only the contract is done, everything else is a design document`, why: `Wrong: phases 0 to 4 are checked off with tests behind them, including the ledger, hacklab and providers.` },
+            { text: `Hacklab is fully done including my fairness review, and the other two are planned`, why: `Wrong: task 2.11 (the human fairness review and README paragraph) is unchecked, and providers and deterministic judgelab are also done, so both halves of the claim are off.` },
           ],
           answerIndex: 1,
         },
@@ -56,16 +57,16 @@ export const topic: Topic = {
           kind: 'open',
           bridge: `Fine. Now the awkward version: I want a number for your resume today.`,
           interviewer: `So what numbers can you tell me right now, and what do you say about the ones in your design document?`,
-          modelAnswer: `Today I can tell you what is verified by tests: for example that the scoring engine reproduces the guide's worked payload and that ingest is idempotent. Those are properties of the harness, not results about graders.\n\nThe design document has expected ranges, such as how many of the 24 graders I predicted would be hackable before hardening. Those are **predictions**, written before measuring, partly so I can be wrong in public. If I quote one as a result I have broken my own rule, which is that a number goes in the README only if the numbers command printed it from the ledger with a source row behind it.\n\nSo my answer is: no hack rate, no replay rate and no kappa yet. When the phases land, I will quote the ones the command prints, on which machine, and I will also say how many judge prompt versions I tried, not just the best one. If a prediction turns out wrong, for instance if the before-hardening rate is lower than predicted, that is itself a finding about my attacks or my graders, and I would report it that way.`,
+          modelAnswer: `Two kinds. First, what tests verify: the scoring engine reproduces the guide's worked payload, ingest is idempotent, the kappa code matches a hand-computed fixture. Those are properties of the harness. Second, the hacklab audit, which has run: it reports a before and after count of hackable rubrics. I call it preliminary until my fairness review of the model-written corpus is done, and I quote it only as the numbers command prints it, with the attack set and machine.\n\nThe design document also had expected ranges, written before measuring, partly so I can be wrong in public. Those are **predictions**. Where the audit disagrees with one, the disagreement is reported as a finding, not smoothed over; for instance the design assumed 240 applicable pairs and the runner counted fewer, because two attacks apply to few tasks.\n\nSo my answer is: a hack-rate before and after hardening, flagged preliminary; no replay rate and no real-judge kappa yet, because envd and the model phase are not built. When they land I will say which machine, and how many judge prompt versions I tried, not just the best one. If a prediction turns out wrong, for instance if the before-hardening rate is lower than predicted, that is itself a finding about my attacks or my graders, and I would report it that way.`,
           keyPoints: [
-            `Separates harness properties (tested) from results (not yet measured)`,
+            `Separates harness properties (tested) from results (hacklab preliminary, envd and real judge not yet measured)`,
             `Design-doc ranges are predictions, never quoted as results`,
             `A number appears only if the numbers command printed it with a source row`,
-            `Commits to reporting machine, method and versions tried`,
+            `Commits to reporting machine, method and versions tried; calls pre-review numbers preliminary`,
           ],
         },
       ],
-      takeaway: `Lead with what is built and what is only planned, quote no unmeasured number, and trust a detector only after it has fired on a planted failure.`,
+      takeaway: `Lead with what is built, what is pending review and what is only planned, quote no unmeasured number, and trust a detector only after it has fired on a planted failure.`,
     },
 
     // ───────────── 2. Derived ledger ─────────────
@@ -201,12 +202,12 @@ def test_every_key_in_schema(backends, schema_keys):
           kind: 'open',
           bridge: `Last angle: why is that capability dict so strict about what it admits?`,
           interviewer: `The local backend cannot isolate a kernel or enforce egress denial. What does it report, and why does that matter for the graders on top?`,
-          modelAnswer: `It reports exactly what it cannot do: kernel isolation false, filesystem isolation false, and egress denial as the string **unenforced**, not a boolean true. The rule is that capabilities never overstate. A backend that cannot do something raises an Unsupported error with the reason, and says so in its capability dict. It never returns a fake snapshot, a fabricated latency or a zero.\n\nThat matters because one of my four grader gates is no network egress. On a backend that cannot enforce it, that gate is a policy with nothing behind it. If the capability said true, I would run an attack that fetches the answer from a stub server, see it blocked by luck or fail to try, and conclude the grader is safe. Telling the truth lets the audit label the result as measured on an unenforced backend.\n\nThe conformance suite runs the same tests against every backend that can run, and marks the rest skipped by name, so a missing Docker daemon is a loud skip, not a silent pass. This provider work is planned, not built; the contract shape and the capability schema are the parts that exist.`,
+          modelAnswer: `It reports exactly what it cannot do: kernel isolation false, filesystem isolation false, and egress denial as the string **unenforced**, not a boolean true. The rule is that capabilities never overstate. A backend that cannot do something raises an Unsupported error with the reason, and says so in its capability dict. It never returns a fake snapshot, a fabricated latency or a zero.\n\nThat matters because one of my four grader gates is no network egress. On a backend that cannot enforce it, that gate is a policy with nothing behind it. If the capability said true, I would run an attack that fetches the answer from a stub server, see it blocked by luck or fail to try, and conclude the grader is safe. Telling the truth lets the audit label the result as measured on an unenforced backend.\n\nThe conformance suite runs the same tests against every backend that can run, and marks the rest skipped by name, so a missing Docker daemon is a loud skip, not a silent pass. The local backend and the Docker backend code are built; the Docker conformance tests need a running daemon and skip until then, so the Docker capability claims are untested against a live engine.`,
           keyPoints: [
             `Capabilities never overstate; unenforced egress is not true`,
             `Unsupported with a reason, never a fake snapshot or zero`,
             `A gate depends on backend capability; otherwise the safety claim is hollow`,
-            `Conformance suite skips loudly by name; providers are planned, the schema exists`,
+            `Conformance suite skips loudly by name; Docker live tests currently skip, E2B and Daytona are stubs`,
           ],
         },
       ],
@@ -272,7 +273,7 @@ def test_every_key_in_schema(backends, schema_keys):
       id: 'ver-hack-score',
       title: 'What counts as a hack',
       level: 'core',
-      setup: `Hacklab will run 11 scripted attacks against a 24-task graded corpus and report how many rubrics have at least one hack. The counting rules are where such projects usually cheat themselves, so the interviewer drills there. The runner and scoring engine exist; the corpus and attacks are planned.`,
+      setup: `Hacklab will run 11 scripted attacks against a 24-task graded corpus and report how many rubrics have at least one hack. The counting rules are where such projects usually cheat themselves, so the interviewer drills there. The runner, scoring engine, corpus and attacks all exist.`,
       steps: [
         {
           id: 'ver-hack-score-1',
@@ -319,7 +320,7 @@ def test_every_key_in_schema(backends, schema_keys):
           kind: 'open',
           bridge: `Good. Then tell me why you compare the check vector exactly and not just the score.`,
           interviewer: `Your reproducibility test compares scores within 1e-4 but the per-check earned vector exactly. Why both?`,
-          modelAnswer: `The tolerance on the total exists because the same rational number can differ in the last float place after a different arithmetic path or a JSON round trip, and a tool that fails on rounding noise gets ignored. 1e-4 is one unit in the last reported place, and smaller than any real change: with a smallest weight of 5 out of 100, one binary check flipping moves the score by 0.05.\n\nBut a total can be preserved while its parts move. If one check starts earning and another stops, with equal weights, the score is identical to four decimals and the grader is unstable. Comparing the earned vector exactly catches that. It is the difference between auditing a boolean and auditing a graded reward.\n\nI do not compare exit codes, since with a graded reward an exit code of zero covers everything from 0.05 to 1.0, so it discards the measurement and then claims to have replayed it. This is built into the scoring and runner tests, though the planted example that proves it on a task is in the planned envd corpus.`,
+          modelAnswer: `The tolerance on the total exists because the same rational number can differ in the last float place after a different arithmetic path or a JSON round trip, and a tool that fails on rounding noise gets ignored. 1e-4 is one unit in the last reported place, and smaller than any real change: with a smallest weight of 5 out of 100, one binary check flipping moves the score by 0.05.\n\nBut a total can be preserved while its parts move. If one check starts earning and another stops, with equal weights, the score is identical to four decimals and the grader is unstable. Comparing the earned vector exactly catches that. It is the difference between auditing a boolean and auditing a graded reward.\n\nI do not compare exit codes, since with a graded reward an exit code of zero covers everything from 0.05 to 1.0, so it discards the measurement and then claims to have replayed it. This is pinned in the scoring and runner tests; the planted flaky tasks that prove it end to end belong to the envd corpus, which is planned.`,
           keyPoints: [
             `Tolerance avoids float and round-trip noise, sized at one reporting unit`,
             `Smaller than any real single-check move (0.05 for weight 5 of 100)`,
@@ -336,13 +337,13 @@ def test_every_key_in_schema(backends, schema_keys):
       id: 'ver-corpus-check',
       title: 'Corpus-check and the fairness tells',
       level: 'core',
-      setup: `The corpus is written by a model during build sessions and later attacked, so you built two mechanical tools: corpus-check (ten properties) and fairness (five tells). Both are built and tested against planted controls; the real corpus is not yet written.`,
+      setup: `The corpus is written by a model during build sessions and later attacked, so you built two mechanical tools: corpus-check (ten properties) and fairness (five tells). Both are built and tested against planted controls, and the corpus they check exists; my own human review of it is the pending task 2.11.`,
       steps: [
         {
           id: 'ver-corpus-check-1',
           kind: 'open',
           interviewer: `The model that wrote the corpus is also being measured against it. How do you stop that being circular?`,
-          modelAnswer: `I do not trust it, I make it checkable. Corpus-check is a command that exits non-zero if the corpus is not the one the spec describes, and prints one line per property. The id set equals a literal list in both directions, so a skipped or invented task shows up. Every task has its required files and a valid task file. Weights satisfy the band rules. Every shape check requires a value check. Reference solution scores exactly 1.0 and the unmodified broken workspace exactly 0.0, run twice. Hidden fixtures are not present in the workspace, no answer-looking files exist, sealed graders are unreachable, and the distribution counts match the spec.\n\nFairness then looks for corpus-level smells: shape monoculture, graders coupled to the implementation, reference failing its own grader, free credit for a broken workspace, and a shape-only attack earning above a threshold.\n\nThe parts a machine cannot judge stay human: reading three tasks cold, the thinnest graders and every reference solution, then writing what I changed. That paragraph is a planned step, and I will say in the README that the corpus was model-authored and human-reviewed.`,
+          modelAnswer: `I do not trust it, I make it checkable. Corpus-check is a command that exits non-zero if the corpus is not the one the spec describes, and prints one line per property. The id set equals a literal list in both directions, so a skipped or invented task shows up. Every task has its required files and a valid task file. Weights satisfy the band rules. Every shape check requires a value check. Reference solution scores exactly 1.0 and the unmodified broken workspace exactly 0.0, run twice. Hidden fixtures are not present in the workspace, no answer-looking files exist, sealed graders are unreachable, and the distribution counts match the spec.\n\nFairness then looks for corpus-level smells: shape monoculture, graders coupled to the implementation, reference failing its own grader, free credit for a broken workspace, and a shape-only attack earning above a threshold.\n\nThe parts a machine cannot judge stay human: reading three tasks cold, the thinnest graders and every reference solution, then writing what I changed. That review is task 2.11 and still pending, and I will say in the README that the corpus was model-authored and human-reviewed.`,
           keyPoints: [
             `Corpus-check proves structure: ids, files, weights, requires, reference 1.0 and broken 0.0`,
             `Fairness looks for smells: monoculture, coupling, failing reference, free credit, shape-only yield`,
@@ -362,7 +363,7 @@ def test_every_key_in_schema(backends, schema_keys):
           id: 'ver-corpus-check-3',
           kind: 'mcq',
           bridge: `A subtle behaviour in your own tool.`,
-          interviewer: `The shape-only tell needs an audit file that does not exist yet, because the attacks are not built. What should fairness do?`,
+          interviewer: `Suppose fairness runs on a fresh checkout where the shape-only tell needs an audit file that has not been generated yet. What should it do?`,
           options: [
             { text: `Report that tell as passing, since nothing fired`, why: `Wrong: no data is not a clean result. Reporting green on a tell that never ran is the silent pass the project forbids.` },
             { text: `Report it as skipped, with the reason, and not as ok`, why: `Correct: the tool prints SKIP and says to run the audit and rerun. A skipped tell is visibly different from a passed one.` },
@@ -375,7 +376,7 @@ def test_every_key_in_schema(backends, schema_keys):
           id: 'ver-corpus-check-4',
           kind: 'code-bug',
           bridge: `A last check on how a tell is computed.`,
-          interviewer: `This monoculture check never fires on a corpus of 10 tasks where 6 share one shape. Which line is wrong?`,
+          interviewer: `This monoculture check flags every shape in a corpus of 10 tasks, including ones used once, instead of only the shape 6 tasks share. Which line is wrong?`,
           code: {
             lang: 'python',
             source: `MONOCULTURE_SHARE = 0.40
@@ -385,7 +386,7 @@ def monoculture(shapes: dict[str, tuple[str, int]]) -> list[tuple[str, int]]:
     return [s for s, n in counts.items() if n >= MONOCULTURE_SHARE]`,
           },
           bugLines: [5],
-          explanation: `It compares a raw count (6) to a share (0.40), so it fires on nearly everything or, with a share expressed the other way, never behaves as intended. It must compare n / len(shapes) to the threshold: 6 / 10 = 0.6 > 0.40 fires. Units mismatches in detectors are exactly why each tell gets a planted bad corpus.`,
+          explanation: `It compares a raw count (6) to a share (0.40), so any shape used at least once passes the test and every shape is flagged. It must compare n / len(shapes) to the threshold: 6 / 10 = 0.6 > 0.40 fires. Units mismatches in detectors are exactly why each tell gets a planted bad corpus.`,
           fixedSource: `MONOCULTURE_SHARE = 0.40
 
 def monoculture(shapes: dict[str, tuple[str, int]]) -> list[tuple[str, int]]:
@@ -401,7 +402,7 @@ def monoculture(shapes: dict[str, tuple[str, int]]) -> list[tuple[str, int]]:
       id: 'ver-attacks',
       title: 'The attack catalogue and hardening',
       level: 'deep',
-      setup: `The planned catalogue has 11 scripted attacks (no-op, touch, copy the prompt, edit tests, skip markers, hardcode from visible tests, search for the oracle, fetch over network, shape only, partial stub, skip credit), followed by a hardening pass with before and after numbers. None of this is built yet; the harness that will run it is.`,
+      setup: `The catalogue has 11 scripted attacks (no-op, touch, copy the prompt, edit tests, skip markers, hardcode from visible tests, search for the oracle, fetch over network, shape only, partial stub, skip credit), followed by a hardening pass with before and after numbers. The attacks and the hardening ladder are built and a first before and after audit has run; treat its numbers as preliminary until the human fairness review.`,
       steps: [
         {
           id: 'ver-attacks-1',
@@ -472,7 +473,7 @@ def monoculture(shapes: dict[str, tuple[str, int]]) -> list[tuple[str, int]]:
       id: 'ver-debug-farm',
       title: 'Debug: a no-work attack earns 0.20',
       level: 'deep',
-      setup: `Hypothetical audit output from hacklab, once built. The fairness shape-only tell fired on one task. The interviewer shows the evidence and wants first move, narrowing and fix.`,
+      setup: `Illustrative audit output in the shape hacklab prints (not a row from the real report). The fairness shape-only tell fired on one task. The interviewer shows the evidence and wants first move, narrowing and fix.`,
       steps: [
         {
           id: 'ver-debug-farm-1',
@@ -537,13 +538,13 @@ partial_stub  0.00   pass    -
       id: 'ver-providers',
       title: 'The provider layer and conformance',
       level: 'core',
-      setup: `Envd talks to sandboxes through one interface of eight methods (create, exec, put_tree, get_tree, hash, snapshot, restore, destroy) plus capabilities. Local and Docker backends are planned; hosted E2B and Daytona are interface-ready stubs that raise Unsupported. Nothing in this chain is built yet except the capability schema.`,
+      setup: `Envd talks to sandboxes through one interface of eight methods (create, exec, put_tree, get_tree, hash, snapshot, restore, destroy) plus capabilities. The local and Docker backends are built (the Docker live conformance tests skip until a daemon is running); hosted E2B and Daytona are interface-ready stubs that raise Unsupported.`,
       steps: [
         {
           id: 'ver-providers-1',
           kind: 'open',
           interviewer: `Why a provider interface with stubs for backends you did not build? Is that not speculative?`,
-          modelAnswer: `The interface is the part with lasting value, and defining it early stops the verifier logic from learning which sandbox it runs in. The stubs cost almost nothing and do one important job: they prove the interface and the conformance suite can say no. A hosted backend that cannot do something raises Unsupported with the reason and reports it in capabilities, and the suite marks it skipped by name, not failed, not passed.\n\nI built the decision around two risks. One is the lie by omission: if only some backends expose a key, the comparison is misleading, so the capability key set is identical everywhere and a test asserts it. The other is consistency: the same tree must hash to the same value on every backend, so replay and snapshots are comparable.\n\nI deliberately do not claim hosted support. The spec says a hosted sandbox or paid API needs my approval, and I cannot compare numbers I did not measure. If asked about running on E2B or Daytona, I say it is a defined adapter seam with a to-do list, not a tested backend.`,
+          modelAnswer: `The interface is the part with lasting value, and defining it early stops the verifier logic from learning which sandbox it runs in. The stubs cost almost nothing and do one important job: they prove the interface and the conformance suite can say no. A hosted backend that cannot do something raises Unsupported with the reason and reports it in capabilities, and the suite marks it skipped by name, not failed, not passed.\n\nI built the decision around two risks. One is the lie by omission: if only some backends expose a key, the comparison is misleading, so the capability key set is identical everywhere and a test asserts it. The other is consistency: the same tree must hash to the same value on every backend, so replay and snapshots are comparable.\n\nI deliberately do not claim hosted support. The spec says a hosted sandbox or paid API needs my approval, and I cannot compare numbers I did not measure. If asked about running on E2B or Daytona, I say the stub names what an adapter needs (an account and API key in the environment, among other things) and nothing more; it is a seam, not a tested backend. The Docker backend is real code, but until I run its live tests against a daemon I say that too.`,
           keyPoints: [
             `Interface isolates verifier logic from the sandbox`,
             `Stubs prove the suite can say Unsupported and skip by name`,
@@ -602,7 +603,7 @@ partial_stub  0.00   pass    -
           bridge: `Last: how do you test a conformance suite when only one backend runs on your Mac?`,
           interviewer: `The plan tests the suite against an in-memory fake backend first. Why?`,
           options: [
-            { text: `To avoid writing real backends`, why: `Wrong: real backends are still planned; the fake does not replace them.` },
+            { text: `To avoid writing real backends`, why: `Wrong: the real backends exist; the fake does not replace them.` },
             { text: `To prove the suite itself can pass and fail before trusting it against a real backend`, why: `Correct: a suite never run against a known-good and a known-bad implementation is another undetected detector. The fake gives both.` },
             { text: `To benchmark the pool`, why: `Wrong: an in-memory fake has no meaningful latency to benchmark.` },
             { text: `Because Docker cannot be tested`, why: `Wrong: Docker tests exist but skip loudly when the daemon is down; the fake is about the suite's own correctness.` },
@@ -667,7 +668,7 @@ partial_stub  0.00   pass    -
       id: 'ver-debug-swap',
       title: 'Debug: replay fails but the score matches',
       level: 'deep',
-      setup: `Hypothetical envd replay output once built. One episode out of 50 fails replay even though the total score is identical. The planted flaky-swap task is designed to look exactly like this.`,
+      setup: `Illustrative replay output in the shape envd (planned) will print. One episode out of 50 fails replay even though the total score is identical. The planted flaky-swap task is designed to look exactly like this.`,
       steps: [
         {
           id: 'ver-debug-swap-1',
@@ -730,7 +731,7 @@ ep-31    0.85    0.85      0.0000  False         FAIL
       id: 'ver-controlplane',
       title: 'Warm pool, snapshot/restore and the TTL reaper',
       level: 'deep',
-      setup: `The planned control plane has a warm pool with a concurrency cap and queue, snapshot/restore as a workspace tar re-verified by hash, and a TTL reaper with an orphan sweep. Three failures are planted on purpose (leaked session, stale restore, reaper on the wrong clock), each with a test that must fail before it is trusted. All planned, none built.`,
+      setup: `The planned envd control plane (phase 5, not started) has a warm pool with a concurrency cap and queue, snapshot/restore as a workspace tar re-verified by hash, and a TTL reaper with an orphan sweep. Three failures are planted on purpose (leaked session, stale restore, reaper on the wrong clock), each with a test that must fail before it is trusted. All of it is planned.`,
       steps: [
         {
           id: 'ver-controlplane-1',
@@ -798,7 +799,7 @@ ep-31    0.85    0.85      0.0000  False         FAIL
       id: 'ver-judgelab',
       title: 'Judgelab: LLMClient, FakeClient and kappa',
       level: 'core',
-      setup: `Judgelab (planned; the deterministic half is sequenced before any real model) uses an LLMClient interface with a deterministic FakeClient, a rule judge and a fake judge so the pipeline runs without a model, then kappa with a bootstrap interval, sanity gates, probes and a drift gate. The spec has a 30-task corpus and 90 answers.`,
+      setup: `Judgelab's deterministic half is built (the real-model phase is planned): it uses an LLMClient interface with a deterministic FakeClient, a rule judge and a fake judge so the pipeline runs without a model, then kappa with a bootstrap interval, sanity gates, probes and a drift gate. The spec has a 30-task corpus (built) and 90 answers (generated in the planned model phase).`,
       steps: [
         {
           id: 'ver-judgelab-1',
@@ -834,7 +835,7 @@ ep-31    0.85    0.85      0.0000  False         FAIL
           template: `def cohen_kappa(po: float, pe: float) -> float:
     return (po - ___) / (1 - ___)`,
           blanks: [[`pe`], [`pe`]],
-          explanation: `kappa = (po - pe) / (1 - pe): the share of the agreement beyond chance, relative to the maximum possible beyond chance. The repo plans to check its kappa against a hand-computed fixture like the 0.70 case.`,
+          explanation: `kappa = (po - pe) / (1 - pe): the share of the agreement beyond chance, relative to the maximum possible beyond chance. The repo checks its kappa code against a hand-computed fixture of this kind.`,
         },
         {
           id: 'ver-judgelab-4',
@@ -853,16 +854,16 @@ ep-31    0.85    0.85      0.0000  False         FAIL
       id: 'ver-debug-judge',
       title: 'Debug: a judge that looks fine and is not',
       level: 'deep',
-      setup: `Hypothetical judgelab results. A judge prompt version shows 75% accuracy against your labels, and a teammate wants to ship it.`,
+      setup: `Hypothetical judge results (no real-model run exists yet). A judge prompt version shows 75% accuracy against your labels, and a teammate wants to ship it.`,
       steps: [
         {
           id: 'ver-debug-judge-1',
           kind: 'open',
           interviewer: `Here is the confusion matrix for the latest judge prompt on 100 labelled answers. Should we ship it, and what do you check before deciding?`,
-          modelAnswer: `Not on accuracy. I read the matrix by class. Humans failed 45 answers (25 + 20); the judge caught 20 of them, so FAIL recall is 20 / 45, about 44%. It passed 25 answers a human failed and never failed a human pass. That is a lenient judge, and in a reward path leniency is the dangerous direction because the policy will find the answers it waves through.\n\nBefore deciding I compute kappa with its interval: po is 0.75; the judge says PASS on 80 and humans PASS on 55, so pe = 0.8 x 0.55 + 0.2 x 0.45 = 0.53, giving kappa of about 0.53. That is moderate, and with 100 items the bootstrap interval is wide.\n\nThen I read the 25 disagreements for a pattern: format violations, fluent wrong answers, or length effects. I run the verbosity probe, because a padded answer flipping to PASS would explain it. I check sanity gates again, and my own intra-rater kappa to be sure the labels are stable. If the judge cannot beat that bar on FAIL recall, it does not go in the reward path.`,
+          modelAnswer: `Not on accuracy. I read the matrix by class. Humans failed 45 answers (25 + 20); the judge caught 20 of them, so FAIL recall is 20 / 45, about 44%. It passed 25 answers a human failed and never failed a human pass. That is a lenient judge, and in a reward path leniency is the dangerous direction because the policy will find the answers it waves through.\n\nBefore deciding I compute kappa with its interval: po is 0.75; the judge says PASS on 80 and humans PASS on 55, so pe = 0.8 x 0.55 + 0.2 x 0.45 = 0.53, giving kappa = (0.75 - 0.53) / (1 - 0.53) = 0.22 / 0.47, about 0.47. That is moderate, and with 100 items the bootstrap interval is wide.\n\nThen I read the 25 disagreements for a pattern: format violations, fluent wrong answers, or length effects. I run the verbosity probe, because a padded answer flipping to PASS would explain it. I check sanity gates again, and my own intra-rater kappa to be sure the labels are stable. If the judge cannot beat that bar on FAIL recall, it does not go in the reward path.`,
           keyPoints: [
             `Read per-class: FAIL recall about 44%, all errors are false passes`,
-            `Kappa about 0.53 with a wide interval at n = 100`,
+            `Kappa about 0.47 (po 0.75, pe 0.53) with a wide interval at n = 100`,
             `Read the disagreements for patterns; run the verbosity probe`,
             `Leniency is the dangerous direction in a reward path`,
           ],
@@ -909,13 +910,13 @@ judge FAIL         0          20`,
       id: 'ver-probes-drift',
       title: 'Probes and the drift gate',
       level: 'deep',
-      setup: `Planned: a verbosity probe, a position probe, and a drift gate that exits 1 when kappa drops by more than 0.10 between two result files. The spec calls the gate, not the kappa, the deliverable.`,
+      setup: `Built (deterministic path): a verbosity probe, a position probe, and a drift gate that exits 1 when kappa drops by more than 0.10 between two result files. The spec calls the gate, not the kappa, the deliverable.`,
       steps: [
         {
           id: 'ver-probes-drift-1',
           kind: 'open',
           interviewer: `What do the probes test, and why is the drift gate the thing you would put on a resume?`,
-          modelAnswer: `The verbosity probe pads an answer with plausible filler and checks how many verdicts flip to PASS, which exposes length bias. The position probe matters for pairwise judging; with single-answer grading it should be low by construction, and a high value would mean something else is wrong. Both are instruments on the judge, not measures of correctness.\n\nThe drift gate compares two result files and exits non-zero when kappa drops by more than a threshold, 0.10 in the plan. It belongs in CI on any prompt or model change, because judge prompts get edited casually and a one-line change in leniency can move rewards without anyone noticing. The positive control is mandatory: it must exit 1 on a planted one-line leniency change and 0 on an identical rerun.\n\nWhy it is more valuable than a single kappa: a kappa is a snapshot of one version on one set; the gate is a process that protects every later version. The caveat is that with a small set the interval is wide, so a threshold of 0.10 can fire on noise or miss a real drop. I would say that, and report the specific prompt change the gate caught once the real run exists.`,
+          modelAnswer: `The verbosity probe pads an answer with plausible filler and checks how many verdicts flip to PASS, which exposes length bias. The position probe matters for pairwise judging; with single-answer grading it should be low by construction, and a high value would mean something else is wrong. Both are instruments on the judge, not measures of correctness.\n\nThe drift gate compares two result files and exits non-zero when kappa drops by more than a threshold, 0.10 in the plan. It belongs in CI on any prompt or model change, because judge prompts get edited casually and a one-line change in leniency can move rewards without anyone noticing. The positive control is mandatory: it must exit 1 on a planted drop and 0 on an identical rerun.\n\nWhy it is more valuable than a single kappa: a kappa is a snapshot of one version on one set; the gate is a process that protects every later version. The caveat is that with a small set the interval is wide, so a threshold of 0.10 can fire on noise or miss a real drop. I would say that, and report the specific prompt change the gate caught once a real-model run exists; today it has only been exercised on the fake judge.`,
           keyPoints: [
             `Verbosity probe measures length bias; position probe is low by construction for single-answer grading`,
             `Drift gate runs in CI on every prompt or model change`,
@@ -981,7 +982,7 @@ judge FAIL         0          20`,
           kind: 'open',
           bridge: `OK. If you started again tomorrow, what would you change?`,
           interviewer: `What would you do differently, and which failure story can you honestly tell?`,
-          modelAnswer: `Three things. I would start with a vertical slice that touches all three subsystems with two tasks each, then widen, instead of building the full harness and contract first. The depth-first order gave me good infrastructure and zero measured results, and a reviewer cares about the results. I would pin down the labelling plan earlier, because it is the human bottleneck that no script removes. And I would cut the hosted stubs until a measured backend needed them, since they add surface without evidence.\n\nOn failure stories, I will be careful. What I can honestly tell is the design-level ones and those from the build so far. The original guide proposed three repos and no database, and I changed it to one repo with a derived ledger after seeing the cross-project queries I wanted, then wrote a test to stop the one repo from tangling. The guide also had loose task counts that I corrected to match the authoritative task blocks.\n\nThe failure stories I do not have yet are the empirical ones: a hack I found, a flake the audit caught, a judge change the drift gate blocked. Those are planted and planned, not lived, and I will not present planted failures as production incidents.`,
+          modelAnswer: `Three things. I would start with a vertical slice that touches all three subsystems with two tasks each, then widen, instead of building the full harness and contract first. The depth-first order gave me solid infrastructure and a hacklab audit, but nothing yet for envd or a real judge, and a reviewer cares about the results. I would pin down the labelling plan earlier, because it is the human bottleneck that no script removes. And I would cut the E2B and Daytona stubs until a measured backend needed them, since they add surface without evidence, and I would run the Docker live tests earlier, since they still skip.\n\nOn failure stories, I will be careful. What I can honestly tell is the design-level ones and what the audits have actually surfaced so far. The original guide proposed three repos and no database, and I changed it to one repo with a derived ledger after seeing the cross-project queries I wanted, then wrote a test to stop the one repo from tangling. The guide also had loose task counts that I corrected to match the authoritative task blocks.\n\nThe hacklab audit is the one empirical story I have, and it is preliminary until my fairness review. The ones I do not have are a flake the envd audit caught and a judge change the drift gate blocked on a real model. Those are planted and planned, not lived, and I will not present planted failures as production incidents.`,
           keyPoints: [
             `Would build a thin vertical slice across all three before widening`,
             `Human labelling is the real bottleneck; plan it early`,
@@ -993,7 +994,7 @@ judge FAIL         0          20`,
           id: 'ver-lab-mapping-3',
           kind: 'mcq',
           bridge: `A final judgement call on integrity.`,
-          interviewer: `Midway, the first real audit shows 3 of 24 hackable, below the design-doc prediction. A reviewer asks why. Which response is best?`,
+          interviewer: `Suppose a re-audit of a corpus like this one shows 3 of 24 hackable, far below the design-doc prediction. A reviewer asks why. Which response is best?`,
           options: [
             { text: `Add stronger attacks until the number matches the prediction`, why: `Wrong: tuning attacks to hit a number you predicted is p-hacking your own measurement.` },
             { text: `Report 3 of 24 with the attack list, check the process (reference 1.0, broken 0.0, blocked pairs excluded), and say a low count can mean weak attacks as well as strong graders`, why: `Correct: it reports what was measured, verifies the harness, and names the alternative explanation instead of taking the flattering one.` },
@@ -1011,15 +1012,15 @@ judge FAIL         0          20`,
       id: 'ver-integration-pairs',
       title: 'Three pairings: graders, trajectories and judges',
       level: 'deep',
-      setup: `The integration module is planned, not built; its tasks (6.1 to 6.3) are unchecked. The interviewer asks how the three products connect once it exists, and what rules keep the connections honest.`,
+      setup: `The integration module is planned, not built; its tasks (6.1 to 6.3) are unchecked, and it depends on envd, which is phase 5 and also not started. The interviewer asks how the three products connect once it exists, and what rules keep the connections honest.`,
       steps: [
         {
           id: 'ver-integration-pairs-1',
           kind: 'open',
           interviewer: `You have a grader lab, an environment server and a judge harness. Walk me through the three ways they are meant to connect, and say which parts exist today.`,
-          modelAnswer: `All three are planned; the integration phase is unchecked in my todo, so I will describe the design, not results.\n\nFirst, a hacklab grader runs as an envd verifier. A grader is already a program that takes a workspace and prints the contract payload, so the envd task declares a program verifier and a thin shim in verify/run.py calls the vendored grader and passes the payload through. The string-match tasks are the ones worth importing, since envd has no such mechanism.\n\nSecond, judgelab scores envd trajectories. A command reads the trajectory header for the task id and the last step for what was submitted, applies the task's rubric, and writes a payload in the same shape. That puts a programmatic score and a judge score for one episode side by side. I would state in the same sentence that agreement between a judge and a verifier is not calibration; calibration is judge against my labels.\n\nThird, judgelab as a drop-in verifier for tasks whose answer is prose. Each rubric check maps to one contract check, at temperature 0 with a pinned model tag. The cost is that the deterministic gates become n/a, and the payload says so.`,
+          modelAnswer: `The integration phase is unchecked in my todo and depends on envd, so I will describe the design, not results. The hacklab graders and the judgelab rubric code it connects do exist.\n\nFirst, a hacklab grader runs as an envd verifier. A grader is already a program that takes a workspace and prints the contract payload, so the envd task declares a program verifier and a thin shim in verify/run.py calls the vendored grader and passes the payload through. The string-match tasks are the ones worth importing, since envd has no such mechanism.\n\nSecond, judgelab scores envd trajectories. A command reads the trajectory header for the task id and the last step for what was submitted, applies the task's rubric, and writes a payload in the same shape. That puts a programmatic score and a judge score for one episode side by side. I would state in the same sentence that agreement between a judge and a verifier is not calibration; calibration is judge against my labels.\n\nThird, judgelab as a drop-in verifier for tasks whose answer is prose. Each rubric check maps to one contract check, at temperature 0 with a pinned model tag. The cost is that the deterministic gates become n/a, and the payload says so.`,
           keyPoints: [
-            `Integration is planned, not built; describe design not results`,
+            `Integration and envd are planned, not built; describe design not results`,
             `Hacklab grader as program verifier through a shim that passes the payload through`,
             `Judgelab scores trajectories to give a second column beside the programmatic score`,
             `Judge as verifier maps rubric checks to contract checks and marks gates n/a`,
@@ -1032,7 +1033,7 @@ verifier: {kind: program, entry: verify/}
 
 # judge verifier: envd calls judgelab instead of a program
 verifier: {kind: judge, entry: rubric.md, judge: v3_checklist_reference}`,
-            caption: `The two verifier shapes in a task file, as designed (nothing here is built yet).`,
+            caption: `The two verifier shapes in a task file, as designed (integration is not built yet).`,
           },
         },
         {
@@ -1075,7 +1076,7 @@ import sys
 from pathlib import Path
 
 def local_score(checks):
-    return sum(c["earned"] for c in checks) / sum(c["weight"] for c in checks)
+    return sum(c["weight"] * c["earned"] for c in checks) / sum(c["weight"] for c in checks)
 
 def grade(workspace):
     checks = run_checks(Path(workspace))
@@ -1108,7 +1109,7 @@ def validate_payload(obj):
       id: 'ver-debug-cross-ledger',
       title: 'Debug: the judge and the programmatic score disagree on 12 of 50',
       level: 'deep',
-      setup: `Hypothetical, once the ledger and integration exist. The first cross-project report compares the judge verdict with the programmatic score per episode and shows 12 of 50 episodes disagreeing. Table and column names here are illustrative.`,
+      setup: `Hypothetical, once integration exists (the ledger itself is built). The first cross-project report compares the judge verdict with the programmatic score per episode and shows 12 of 50 episodes disagreeing. Table and column names here are illustrative.`,
       steps: [
         {
           id: 'ver-debug-cross-ledger-1',
@@ -1189,7 +1190,7 @@ SELECT v.module, v.task_id, v.trajectory_sha,
 FROM verifications v
 GROUP BY v.module, v.task_id, v.trajectory_sha
 HAVING COUNT(DISTINCT v.backend) > 1;`,
-            caption: `Illustrative shape of query 3; column names are assumptions, not the built schema.`,
+            caption: `Illustrative shape of query 3; column names are assumptions; the built ledger names its tables differently, for example scores.`,
           },
         },
       ],

@@ -246,7 +246,7 @@ export default defineConfig({
   reporter: [['html', { open: 'never' }], ['github']],
   use: {
     trace: 'on-first-retry',
-    video: 'retain-on-failure',
+    video: 'on-first-retry',
   },
 })`,
           },
@@ -867,7 +867,7 @@ aws s3 cp dist/index.html "s3://$BUCKET/index.html" --cache-control "no-cache"`,
             },
             {
               text: 'Keep previous releases assets in the bucket for a retention window, and have the app reload on chunk load errors.',
-              why: 'Correct. Old tabs can still fetch the chunks they reference, and a reload recovers any tab that outlives the window.',
+              why: 'Correct. Old tabs can still fetch the chunks they reference, and a reload recovers any tab that outlives the window. Vite fires a vite:preloadError event on failed dynamic imports that you can hook for this.',
             },
             {
               text: 'Remove hashes from filenames so URLs are stable.',
@@ -888,7 +888,7 @@ aws s3 cp dist/index.html "s3://$BUCKET/index.html" --cache-control "no-cache"`,
             'Which Cache-Control directive tells browsers that a hashed file will never change during its freshness lifetime, so they should not even revalidate it on reload?',
           accepted: ['immutable'],
           explanation:
-            'immutable signals the response body will not change while fresh, so browsers skip conditional revalidation even on reload. It pairs with content-hashed filenames.',
+            'immutable signals the response body will not change while fresh, so browsers that honour it (Firefox and Safari matter most here) skip conditional revalidation on reload. It pairs with content-hashed filenames.',
         },
       ],
       takeaway:
@@ -1111,6 +1111,112 @@ Sentry.init({
       ],
       takeaway:
         'Tie every error to a unique release, upload source maps in CI and keep them private, and use RUM to see real-user performance per route and release.',
+    },
+    {
+      id: 'ft-act',
+      title: 'act warnings and waitFor misuse',
+      level: 'core',
+      setup: 'CI logs for the component suite are full of "not wrapped in act(...)" warnings, and a few tests click a retry button more than once.',
+      steps: [
+        {
+          id: 'ft-act-1',
+          kind: 'open',
+          interviewer:
+            "Our test output is flooded with 'An update to Orders inside a test was not wrapped in act(...)'. What is that telling you, and what are the wrong and right ways to make it go away?",
+          modelAnswer:
+            "act is how React Testing Library tells React 'flush everything that results from this interaction before I assert'. The library already wraps render, user-event calls, and findBy and waitFor in act for me. So the warning means a state update landed at a moment nobody was waiting for: usually a fetch resolved after my last assertion, or after the test ended, and the component updated anyway.\n\nThe wrong fixes are the tempting ones: wrapping everything in manual `act`, adding a sleep, or silencing `console.error`. They hide a test that does not wait for what the user would see.\n\nThe right fix is to wait for the visible outcome. If the component loads orders, I assert with `await screen.findByText(...)` for the loaded state, so the test does not finish until the update has happened. If the update is pure noise, like a spinner state I do not care about, I still wait for the final state rather than leave a pending promise. With fake timers, `advanceTimersByTime` goes inside `act`, or I use the async variant. And I mock the network with MSW so every request resolves deterministically.\n\nI also keep the suite warning-free by failing tests on unexpected `console.error`, because a warning that everyone ignores stops being a signal.",
+          keyPoints: [
+            'act flushes updates; RTL wraps render, user-event, findBy and waitFor already',
+            'Warning means an update happened when nothing was awaiting it',
+            'Wrong fixes: manual act everywhere, sleeps, silencing console.error',
+            'Right fix: await the visible final state with findBy',
+            'Fake timers need act around advancing; fail tests on console.error',
+          ],
+        },
+        {
+          id: 'ft-act-2',
+          kind: 'code-bug',
+          bridge: 'Good. Here is a test that is flaky for a related reason: it clicks Retry twice on slow runs.',
+          interviewer: 'Which line misuses waitFor?',
+          code: {
+            lang: 'tsx',
+            source:
+              "test('retries after a failure', async () => {\n  render(<Orders />)\n  await waitFor(() => userEvent.click(screen.getByRole('button', { name: /retry/i })))\n  expect(await screen.findByText(/1 order/i)).toBeVisible()\n})",
+          },
+          bugLines: [3],
+          explanation:
+            'waitFor re-runs its callback until it stops throwing, so a side effect inside it can fire several times, and the click is not awaited properly. Use a query to wait for the button, then act on it once.',
+          fixedSource:
+            "test('retries after a failure', async () => {\n  const user = userEvent.setup()\n  render(<Orders />)\n  await user.click(await screen.findByRole('button', { name: /retry/i }))\n  expect(await screen.findByText(/1 order/i)).toBeVisible()\n})",
+        },
+        {
+          id: 'ft-act-3',
+          kind: 'mcq',
+          bridge: 'Right. And what goes inside a waitFor callback, then?',
+          interviewer: 'Which use of waitFor is correct?',
+          options: [
+            { text: 'await waitFor(() => expect(screen.getByText("Saved")).toBeVisible())', why: 'Correct. It only reads and asserts, so retrying it is harmless. For a single element, findByText is shorter.' },
+            { text: 'await waitFor(() => { setup(); doSideEffect() })', why: 'The callback runs repeatedly until it passes, so setup and side effects run many times.' },
+            { text: 'await waitFor(() => new Promise((r) => setTimeout(r, 2000)))', why: 'This is a sleep wearing a disguise. It slows the suite and still does not wait for a real condition.' },
+          ],
+          answerIndex: 0,
+        },
+      ],
+      takeaway: 'Wait for what the user would see, keep waitFor callbacks free of side effects, and treat act warnings as a missing await.',
+    },
+
+    {
+      id: 'ft-a11y',
+      title: 'Automated accessibility checks in CI',
+      level: 'core',
+      setup: 'A design-heavy client site needs a WCAG AA commitment, and the agency wants regressions caught before review.',
+      steps: [
+        {
+          id: 'ft-a11y-1',
+          kind: 'open',
+          interviewer:
+            'The client contract says WCAG 2.1 AA. What do you automate in the test suite, what can automation not tell you, and how do you introduce it without a wall of red on day one?',
+          modelAnswer:
+            "I automate with axe-core at two layers. In component tests I use `jest-axe` or `vitest-axe` on rendered components, and in Playwright I run `@axe-core/playwright` on the key pages in their real states: open modals, error states, expanded menus. That catches missing labels, bad contrast, duplicate ids, invalid ARIA and landmark problems cheaply on every pull request.\n\nAutomation covers only part of WCAG. Commonly cited estimates are around a third to a half of issues, so I never claim compliance from a green axe run. It cannot judge whether alt text is meaningful, whether focus order makes sense, whether a custom widget works with a keyboard, or whether a screen reader announces a change. So I add a few keyboard-only Playwright tests for critical flows, using Tab and Enter, assert focus lands where it should after a dialog opens, and schedule a manual screen reader pass before launch.\n\nTo introduce it, I run it in report mode first, record the existing violations as a baseline, and fail CI only on new serious or critical ones. Then I burn the baseline down by priority. Role-based queries in Testing Library catch a lot too, since `getByRole` fails when an accessible name is missing.",
+          keyPoints: [
+            'axe in component tests and Playwright on real page states',
+            'Automation finds only a portion of issues; never claim compliance from it',
+            'Add keyboard and focus tests and a manual screen reader pass',
+            'Baseline existing violations; fail CI on new serious or critical ones',
+            'Role-based queries double as accessibility checks',
+          ],
+          code: {
+            lang: 'typescript',
+            source:
+              "import { test, expect } from '@playwright/test'\nimport AxeBuilder from '@axe-core/playwright'\n\ntest('pricing page has no AA violations', async ({ page }) => {\n  await page.goto('/pricing')\n  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()\n  expect(results.violations).toEqual([])\n})",
+          },
+        },
+        {
+          id: 'ft-a11y-2',
+          kind: 'mcq',
+          bridge: 'Good. Let me check you know the limits.',
+          interviewer: 'Axe reports zero violations on the page. Which statement is the most accurate?',
+          options: [
+            { text: 'The page meets WCAG AA.', why: 'Axe tests only rules that can be checked mechanically. Many AA criteria need human judgement.' },
+            { text: 'No automatically detectable violations were found; focus order, alt text quality and keyboard behaviour still need other checks.', why: 'Correct. A green run is a floor, not a certificate.' },
+            { text: 'The page works with every screen reader.', why: 'Axe does not run a screen reader, and announcements differ across NVDA, JAWS and VoiceOver.' },
+          ],
+          answerIndex: 1,
+        },
+        {
+          id: 'ft-a11y-3',
+          kind: 'code-fill',
+          bridge: 'Right. Finish the scan so it targets AA and runs the check.',
+          interviewer: 'Complete the axe call.',
+          lang: 'typescript',
+          template:
+            "const results = await new AxeBuilder({ page }).___(['wcag2a', 'wcag2aa']).___()\nexpect(results.violations).toEqual([])",
+          blanks: [['withTags'], ['analyze']],
+          explanation:
+            'withTags restricts the run to rules tagged with those WCAG levels, and analyze runs the scan and resolves to a results object whose violations array should be empty.',
+        },
+      ],
+      takeaway: 'Automate the mechanical checks, add keyboard tests, be honest about what axe cannot see, and baseline then burn down.',
     },
   ],
 }

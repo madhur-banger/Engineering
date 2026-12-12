@@ -22,7 +22,7 @@ export const topic: Topic = {
           interviewer:
             'Our GitHub Actions deploy job uses an IAM user access key that has not been rotated in two years. How would you get rid of it, and what actually happens on the wire when the job gets AWS access?',
           modelAnswer:
-            "I would replace the key with OIDC federation. In AWS I create an IAM OIDC identity provider for `token.actions.githubusercontent.com` and a deploy role whose trust policy allows `sts:AssumeRoleWithWebIdentity` from that provider.\n\nAt runtime the job asks GitHub for a short-lived signed JWT, which needs `permissions: id-token: write`. The token carries claims such as `iss`, `aud`, and `sub`, where sub encodes the repo and ref or environment. The job sends that token to STS, STS verifies the signature against GitHub's published keys, evaluates the role's trust policy conditions against the claims, and returns temporary credentials that last about an hour at most.\n\nThe win is that there is nothing to leak, rotate or forget: no secret exists at rest, and the credentials die on their own. The risk moves into the trust policy, because if it is loose, any repository on GitHub that can mint a token might assume my role. So I pin `aud` and `sub` tightly, and I would verify it in CloudTrail by checking `AssumeRoleWithWebIdentity` events and the subject that appears there.",
+            "I would replace the key with OIDC federation. In AWS I create an IAM OIDC identity provider for `token.actions.githubusercontent.com` and a deploy role whose trust policy allows `sts:AssumeRoleWithWebIdentity` from that provider.\n\nAt runtime the job asks GitHub for a short-lived signed JWT, which needs `permissions: id-token: write`. The token carries claims such as `iss`, `aud`, and `sub`, where sub encodes the repo and ref or environment. The job sends that token to STS, STS verifies the signature against GitHub's published keys, evaluates the role's trust policy conditions against the claims, and returns temporary credentials, one hour by default, with the role's max session duration as the ceiling.\n\nThe win is that there is nothing to leak, rotate or forget: no secret exists at rest, and the credentials die on their own. The risk moves into the trust policy, because if it is loose, any repository on GitHub that can mint a token might assume my role. So I pin `aud` and `sub` tightly, and I would verify it in CloudTrail by checking `AssumeRoleWithWebIdentity` events and the subject that appears there.",
           keyPoints: [
             'OIDC provider plus role with AssumeRoleWithWebIdentity trust',
             'Job requests a short-lived JWT (id-token: write) and exchanges it at STS',
@@ -213,7 +213,7 @@ export const topic: Topic = {
           interviewer: 'Which version of the EC2 instance metadata service requires a session token obtained with a PUT request, making simple SSRF much harder to exploit?',
           accepted: ['IMDSv2', 'IMDS v2', 'metadata service v2', 'v2'],
           explanation:
-            'IMDSv2 requires a PUT to obtain a session token and then a header on each GET. A typical SSRF that can only trigger GET requests cannot do the PUT, and the default hop limit of 1 also stops containers on the host from reaching it. Enforce it by setting HttpTokens to required.',
+            'IMDSv2 requires a PUT to obtain a session token and then a header on each GET. A typical SSRF that can only trigger GET requests cannot do the PUT, and a hop limit of 1 also stops containers on the host from reaching it (check the hop limit your AMI or launch template actually sets, because some defaults are 2). Enforce it by setting HttpTokens to required, and use an account-level default so new instances inherit it.',
         },
         {
           id: 'sec-instance-roles-3',
@@ -248,7 +248,7 @@ export const topic: Topic = {
           interviewer:
             'Your service runs fine on a laptop with a local profile but throws NoCredentialsError inside the ECS container. Walk me through how you find the cause.',
           modelAnswer:
-            "I'd start from the **default credential chain**. The SDK checks environment variables, then shared config files, then web identity, and finally container or instance credentials. On ECS the container credentials come from a URI in `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, which only exists if the task definition has a **task role**. Note that the execution role is a different thing: it lets ECS pull images and read secrets, but the application doesn't use it.\n\nSo first I check the task definition for a `taskRoleArn`, and then I run `env | grep AWS_` inside the container to see whether the relative URI is set. If it is, I curl it from inside the container and see if credentials return. If the variable is missing, the task was launched with an older revision or no task role.\n\nA second suspect is a stale environment variable, such as an empty `AWS_ACCESS_KEY_ID`, that short-circuits the chain. I'd also check that the role's trust policy lists `ecs-tasks.amazonaws.com`. To prevent a repeat I would add a startup check that calls `sts get-caller-identity` and logs the role ARN, never the credentials.",
+            "I'd start from the **default credential chain**. Each SDK checks environment variables, shared config and profiles, web identity, then container or instance credentials; the exact order differs a little by SDK, so check yours. On ECS the container credentials come from a URI in `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, which only exists if the task definition has a **task role**. Note that the execution role is a different thing: it lets ECS pull images and read secrets, but the application doesn't use it.\n\nSo first I check the task definition for a `taskRoleArn`, and then I run `env | grep AWS_` inside the container to see whether the relative URI is set. If it is, I curl it from inside the container and see if credentials return. If the variable is missing, the task was launched with an older revision or no task role.\n\nA second suspect is a stale environment variable, such as an empty `AWS_ACCESS_KEY_ID`, that short-circuits the chain. I'd also check that the role's trust policy lists `ecs-tasks.amazonaws.com`. To prevent a repeat I would add a startup check that calls `sts get-caller-identity` and logs the role ARN, never the credentials.",
           keyPoints: [
             'Explains the default credential chain order',
             'Task role versus execution role distinction',
@@ -720,13 +720,13 @@ export const topic: Topic = {
           code: {
             lang: 'python',
             source:
-              'import logging\nimport psycopg\nlog = logging.getLogger("payments")\n\ndef connect():\n    cfg = {"host": os.environ["DB_HOST"], "user": "app", "password": read_secret("db-password")}\n    log.info("connecting with %s", cfg)\n    return psycopg.connect(**cfg)',
+              'import logging\nimport os\nimport psycopg\nlog = logging.getLogger("payments")\n\ndef connect():\n    cfg = {"host": os.environ["DB_HOST"], "user": "app", "password": read_secret("db-password")}\n    log.info("connecting with %s", cfg)\n    return psycopg.connect(**cfg)',
           },
-          bugLines: [7],
+          bugLines: [8],
           explanation:
-            'The whole config dict, including the password, is written to the log at info level, so it ends up in the log pipeline, dashboards and backups. Log only non-sensitive fields such as host and user. Also add a redaction filter as defence in depth. (The snippet also omits the os import, which a real review would catch.)',
+            'The whole config dict, including the password, is written to the log at info level, so it ends up in the log pipeline, dashboards and backups. Log only non-sensitive fields such as host and user. Also add a redaction filter as defence in depth.',
           fixedSource:
-            'import logging\nimport psycopg\nlog = logging.getLogger("payments")\n\ndef connect():\n    cfg = {"host": os.environ["DB_HOST"], "user": "app", "password": read_secret("db-password")}\n    log.info("connecting to %s as %s", cfg["host"], cfg["user"])\n    return psycopg.connect(**cfg)',
+            'import logging\nimport os\nimport psycopg\nlog = logging.getLogger("payments")\n\ndef connect():\n    cfg = {"host": os.environ["DB_HOST"], "user": "app", "password": read_secret("db-password")}\n    log.info("connecting to %s as %s", cfg["host"], cfg["user"])\n    return psycopg.connect(**cfg)',
         },
         {
           id: 'sec-env-logs-4',
@@ -793,9 +793,9 @@ export const topic: Topic = {
           },
           bugLines: [9, 10],
           explanation:
-            'The KMS statement grants every KMS action on every key in the account, including key deletion and policy changes, and lets the role decrypt anything. Scope it to the one key ARN and only the actions needed for writing encrypted objects, such as kms:GenerateDataKey and kms:Encrypt, plus kms:Decrypt only if it also reads.',
+            'The KMS statement grants every KMS action on every key in the account, including key deletion and policy changes, and lets the role decrypt anything. Scope it to the one key ARN and the actions S3 needs to write SSE-KMS objects: kms:GenerateDataKey, plus kms:Decrypt if the service uses multipart uploads or also reads. Test it, because the exact set depends on how the bucket encrypts.',
           fixedSource:
-            'data "aws_iam_policy_document" "uploader" {\n  statement {\n    effect    = "Allow"\n    actions   = ["s3:PutObject"]\n    resources = ["arn:aws:s3:::acme-uploads/*"]\n  }\n  statement {\n    effect    = "Allow"\n    actions   = ["kms:GenerateDataKey", "kms:Encrypt"]\n    resources = [aws_kms_key.uploads.arn]\n  }\n}',
+            'data "aws_iam_policy_document" "uploader" {\n  statement {\n    effect    = "Allow"\n    actions   = ["s3:PutObject"]\n    resources = ["arn:aws:s3:::acme-uploads/*"]\n  }\n  statement {\n    effect    = "Allow"\n    actions   = ["kms:GenerateDataKey", "kms:Decrypt"]\n    resources = [aws_kms_key.uploads.arn]\n  }\n}',
         },
         {
           id: 'sec-least-privilege-3',
@@ -912,7 +912,7 @@ export const topic: Topic = {
           interviewer:
             'We have 80 accounts and teams manage their own IAM. How do you ensure nobody can grant themselves admin or disable logging?',
           modelAnswer:
-            "I'd use layered guardrails that don't depend on every team being careful. At the top, **Service Control Policies** in AWS Organizations set the maximum permissions for each account, regardless of what its admins attach. SCPs can deny disabling CloudTrail or GuardDuty, leaving the organisation, using unapproved regions, creating IAM users with access keys, or removing the guardrails themselves. Remember that SCPs never grant anything; they only filter.\n\nInside accounts, **permissions boundaries** cap what roles created by delegated admins can have, so a team can create roles for its services but never above the boundary. I'd require the boundary on role creation using a condition on `iam:PermissionsBoundary`.\n\nThen detection: Access Analyzer, Config rules and CloudTrail alerts for IAM changes, with an automated ticket to the owner. Infrastructure changes go through pipelines that run policy checks before apply.\n\nThe trade-off is friction and debuggability: SCP denials are confusing without good error documentation, so I'd publish a guide and test changes on one OU first. I'd track the number of non-compliant findings and the time to remediation.",
+            "I'd use layered guardrails that don't depend on every team being careful. At the top, **Service Control Policies** in AWS Organizations set the maximum permissions for each account, regardless of what its admins attach. SCPs can deny disabling CloudTrail or GuardDuty, leaving the organisation, using unapproved regions, creating IAM users with access keys, or removing the guardrails themselves. Remember that SCPs never grant anything, they only filter, and they do not apply to the management account, so I keep workloads out of it.\n\nInside accounts, **permissions boundaries** cap what roles created by delegated admins can have, so a team can create roles for its services but never above the boundary. I'd require the boundary on role creation using a condition on `iam:PermissionsBoundary`.\n\nThen detection: Access Analyzer, Config rules and CloudTrail alerts for IAM changes, with an automated ticket to the owner. Infrastructure changes go through pipelines that run policy checks before apply.\n\nThe trade-off is friction and debuggability: SCP denials are confusing without good error documentation, so I'd publish a guide and test changes on one OU first. I'd track the number of non-compliant findings and the time to remediation.",
           keyPoints: [
             'SCPs set account ceilings and protect logging and guardrails',
             'SCPs filter and never grant',
@@ -1003,6 +1003,236 @@ export const topic: Topic = {
       ],
       takeaway:
         'Trust identity, not network position. SPIFFE gives workloads verifiable short-lived identities, and a mesh is one way to enforce them, not the only way.',
+    },
+
+    // ───────────────────────── M. Stolen AWS credentials ─────────────────────────
+    {
+      id: 'sec-cred-incident',
+      title: 'Stolen AWS credentials at 3 a.m.',
+      level: 'core',
+      setup:
+        'You are on call. GuardDuty fires a finding that credentials from one of your EC2 instance roles are being used from an IP address outside AWS.',
+      steps: [
+        {
+          id: 'sec-cred-incident-1',
+          kind: 'open',
+          interviewer:
+            'GuardDuty says the temporary credentials of an instance role are being used from an unknown external IP. What do you do in the first thirty minutes, and why is deleting the access key not an option here?',
+          modelAnswer:
+            "There is no long-lived access key to delete. These are STS session credentials, so the move is to **revoke the sessions**: in the IAM console, \"Revoke active sessions\" on the role attaches an inline deny policy with an `aws:TokenIssueTime` condition, so every token issued before now is rejected while new sessions from the legitimate instance still work.\n\nThen I scope what the attacker did. In CloudTrail I filter on the session's access key ID (it starts with `ASIA`) or the role session name, and look at everything after the first foreign IP: `iam:Create*` and `AttachUserPolicy` for persistence, `sts:AssumeRole` hops into other accounts, `ec2:RunInstances` in odd regions, S3 reads if data events are on, and `GetSecretValue`. If they created IAM users or keys, those survive the revocation, so I delete them.\n\nThird, find the leak. Was it SSRF against IMDSv1, a stolen container, a dumped environment? I'd quarantine or replace the instance rather than clean it, and enforce IMDSv2 afterwards. Finally I rotate any secret the role could read, because I have to assume they were read.\n\nI'd measure time from finding to revocation, and I'd practise this as a runbook, because nobody remembers the deny-policy trick at 3 a.m.",
+          keyPoints: [
+            'Role sessions cannot be deactivated like an IAM user key; revoke sessions with an aws:TokenIssueTime deny',
+            'Scope with CloudTrail by access key ID or session name, looking for persistence and role hops',
+            'Delete persistence the attacker created, since it survives revocation',
+            'Find and fix the leak path, replace the host, enforce IMDSv2',
+            'Rotate anything the role could read; track time to revoke',
+          ],
+        },
+        {
+          id: 'sec-cred-incident-2',
+          kind: 'mcq',
+          bridge: 'Good. Let me check you pick the right lever for the credential type.',
+          interviewer:
+            'The stolen credentials were issued by AssumeRole and are valid for another 50 minutes. Which action actually invalidates them?',
+          options: [
+            {
+              text: 'Deactivate the access key shown in the CloudTrail event',
+              why: 'Temporary keys beginning with ASIA belong to a session, not to an IAM user, so there is nothing to deactivate. That works for AKIA keys only.',
+            },
+            {
+              text: 'Delete the EC2 instance',
+              why: 'The credentials already left the instance. Terminating it does not stop anyone using the copied token until it expires.',
+            },
+            {
+              text: 'Add a deny to the role for sessions issued before now, using aws:TokenIssueTime',
+              why: 'This is what Revoke active sessions does. Every token issued earlier is denied, while sessions created after the cutoff are unaffected.',
+            },
+            {
+              text: 'Wait; one hour is short enough',
+              why: 'An attacker can do a great deal in an hour, including creating persistence that outlives the session.',
+            },
+          ],
+          answerIndex: 2,
+        },
+        {
+          id: 'sec-cred-incident-3',
+          kind: 'code-fill',
+          bridge: 'Right. Write the revocation policy you would attach to the role.',
+          interviewer: 'Complete the inline policy statement so it denies every session issued before the given time.',
+          lang: 'text',
+          template:
+            '{\n  "Effect": "Deny",\n  "Action": "*",\n  "Resource": "*",\n  "Condition": {\n    "___": {\n      "___": "2026-12-12T03:00:00Z"\n    }\n  }\n}',
+          blanks: [['DateLessThan'], ['aws:TokenIssueTime']],
+          explanation:
+            'DateLessThan on aws:TokenIssueTime matches any session whose token was issued before the timestamp, which is exactly the set the attacker could hold. New sessions get a later issue time and pass. Remove the policy afterwards or it will linger as a confusing deny.',
+        },
+        {
+          id: 'sec-cred-incident-4',
+          kind: 'oneword',
+          bridge: 'Fine. Last, what raised the alarm in the first place?',
+          interviewer: 'Which AWS managed threat detection service flags instance credentials being used from outside AWS?',
+          accepted: ['GuardDuty', 'Amazon GuardDuty', 'AWS GuardDuty'],
+          explanation:
+            'GuardDuty has findings for instance credential exfiltration, where credentials issued to an instance are used from another IP. It works from CloudTrail, VPC flow and DNS logs, so it needs to be on in every account and region you use, with findings routed to a pager.',
+        },
+      ],
+      takeaway:
+        'Temporary credentials are revoked by session cutoff, not by deleting a key. Scope with CloudTrail, remove persistence, fix the leak path, then rotate what was reachable.',
+    },
+
+    // ───────────────────────── N. Kubernetes Secrets ─────────────────────────
+    {
+      id: 'sec-k8s-secrets',
+      title: 'Kubernetes Secrets: etcd, RBAC and blast radius',
+      level: 'core',
+      setup:
+        'A cluster security review. The auditor asks how well the Secrets in your Kubernetes cluster are actually protected.',
+      steps: [
+        {
+          id: 'sec-k8s-secrets-1',
+          kind: 'open',
+          interviewer:
+            'Are Kubernetes Secrets secure by default? Tell me where they can be read from and what you would harden.',
+          modelAnswer:
+            "Not really. A Secret is base64 in etcd, and unless **encryption at rest** is configured it sits in etcd and its backups in plaintext. On a self-managed cluster I'd configure an `EncryptionConfiguration` with a KMS provider so each value is envelope-encrypted; on a managed service such as EKS, GKE or AKS I'd check how it is encrypted by default and turn on customer-managed KMS keys if policy requires it. Check your version for the details.\n\nBut encryption at rest only protects against stolen disks and backups. The API server decrypts for anyone it authorises, so the bigger risk is **RBAC**. `list` and `watch` on secrets return the values, not just names, which surprises people. Anyone who can create a pod in a namespace can mount any Secret in it, and a `ClusterRoleBinding` with secrets access is a cluster-wide read. A compromised node also exposes the secrets of pods scheduled there.\n\nSo: minimal RBAC with no wildcard on secrets, `resourceNames` where possible, no secret access for CI service accounts that only need to deploy, audit logging at Metadata level for secret reads, and short-lived values from an external store (ESO, Vault) so that what leaks is already rotating.\n\nI'd check by running `kubectl auth can-i list secrets --as=...` for every service account, and scanning for bindings that grant it.",
+          keyPoints: [
+            'Base64 in etcd; encryption at rest with a KMS provider protects disks and backups only',
+            'RBAC is the real boundary: list and watch expose values',
+            'Pod create in a namespace implies read of its Secrets',
+            'Audit logging and external stores with rotation',
+            'Verify with kubectl auth can-i across service accounts',
+          ],
+          code: {
+            lang: 'bash',
+            caption: 'Who can read secrets cluster-wide? Start here.',
+            source:
+              'kubectl get clusterrolebindings -o json | jq -r \'.items[] | select(.roleRef.kind=="ClusterRole") | [.metadata.name, .roleRef.name] | @tsv\'\nkubectl auth can-i list secrets -A --as=system:serviceaccount:ci:deployer',
+          },
+        },
+        {
+          id: 'sec-k8s-secrets-2',
+          kind: 'code-bug',
+          bridge: 'Good. This ClusterRole was added so a dashboard could show deployment status. Review it.',
+          interviewer: 'Which line gives the dashboard far more access than it needs?',
+          code: {
+            lang: 'yaml',
+            source:
+              'apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: status-dashboard\nrules:\n  - apiGroups: [""]\n    resources: ["pods", "events", "secrets"]\n    verbs: ["get", "list", "watch"]',
+          },
+          bugLines: [7],
+          explanation:
+            'Listing secrets cluster-wide returns every value in every namespace, so a read-only dashboard becomes a credential dump if it is compromised. Drop secrets from the resources. If something really needs one Secret, grant get on it with resourceNames in a namespaced Role.',
+          fixedSource:
+            'apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: status-dashboard\nrules:\n  - apiGroups: [""]\n    resources: ["pods", "events"]\n    verbs: ["get", "list", "watch"]',
+        },
+        {
+          id: 'sec-k8s-secrets-3',
+          kind: 'mcq',
+          bridge: 'Yes. Now the question auditors love to ask about etcd encryption.',
+          interviewer:
+            'You enable KMS encryption for Secrets in etcd. Which of these attacks does that mitigate?',
+          options: [
+            {
+              text: 'A user with RBAC permission to get secrets reading them through the API',
+              why: 'The API server decrypts transparently for authorised callers, so RBAC users still see plaintext. Encryption at rest does not change that.',
+            },
+            {
+              text: 'Someone obtaining an etcd snapshot or the underlying disk without access to the KMS key',
+              why: 'The stored values are ciphertext and need the KMS key to decrypt, so a stolen backup or volume does not reveal the Secrets.',
+            },
+            {
+              text: 'A compromised pod that mounts the Secret as a volume',
+              why: 'The kubelet delivers decrypted data to the pod, so the pod sees plaintext regardless.',
+            },
+            {
+              text: 'A secret printed in application logs',
+              why: 'That is an application leak, unrelated to how etcd stores the object.',
+            },
+          ],
+          answerIndex: 1,
+        },
+      ],
+      takeaway:
+        'Encryption at rest covers stolen disks; RBAC, audit and external rotating stores cover everything else. Treat list on secrets as read of all values.',
+    },
+
+    // ───────────────────────── O. KMS and envelope encryption ─────────────────────────
+    {
+      id: 'sec-kms-envelope',
+      title: 'KMS, envelope encryption and key lifecycle',
+      level: 'deep',
+      setup:
+        'A senior round on encryption in practice. The interviewer wants the mechanics, the access model, and what goes wrong operationally.',
+      steps: [
+        {
+          id: 'sec-kms-envelope-1',
+          kind: 'open',
+          interviewer:
+            'Explain envelope encryption with AWS KMS. Why not just call Encrypt on the data, and how does access to the key actually get decided?',
+          modelAnswer:
+            "KMS `Encrypt` only handles small payloads, around 4 KB, and I do not want to ship large data to KMS anyway. So I call `GenerateDataKey`, which returns a plaintext data key and the same key encrypted under my KMS key. I encrypt locally with AES-GCM, throw the plaintext key away, and store the encrypted data key next to the ciphertext. To read, I call `Decrypt` on the small encrypted key and decrypt locally. KMS never sees my data and the key material never leaves KMS.\n\nAccess is decided by the **key policy first**. IAM policies only matter if the key policy delegates to the account, which the default statement does; cross-account use needs both the key policy and the caller's IAM policy to allow. I also bind an **encryption context**, such as tenant ID, so a ciphertext only decrypts with the same context, and it appears in CloudTrail, which makes audit and conditions possible.\n\nOperationally: every Decrypt is an API call with a per-region request quota and a small per-request cost, so high-volume paths use caching of data keys or S3 bucket keys. Deleting a key is data loss, so I disable it first, watch for failures, and rely on the waiting period (7 to 30 days) before deletion. Check current pricing and quotas for your region.",
+          keyPoints: [
+            'GenerateDataKey: plaintext key used locally, encrypted key stored with data',
+            'Encrypt is for small payloads; KMS never sees the bulk data',
+            'Key policy is the root of authorisation; IAM works only if the key policy allows it',
+            'Encryption context for binding and audit',
+            'Quotas and cost at volume; disable before delete',
+          ],
+        },
+        {
+          id: 'sec-kms-envelope-2',
+          kind: 'oneword',
+          bridge: 'Good. You mentioned a value bound to the ciphertext. What is it called?',
+          interviewer: 'What is the non-secret set of key-value pairs passed to KMS that must match on decrypt and is logged in CloudTrail called?',
+          accepted: ['encryption context', 'encryptioncontext'],
+          explanation:
+            'The encryption context is additional authenticated data. It is not encrypted and not secret, but a Decrypt with a different context fails, and policies can require specific context values. It is also visible in CloudTrail, which helps audit who decrypted which tenant data.',
+        },
+        {
+          id: 'sec-kms-envelope-3',
+          kind: 'code-bug',
+          bridge: 'Fine. A teammate wrote this envelope helper. What is wrong with it?',
+          interviewer: 'Find the line that defeats the point of envelope encryption.',
+          code: {
+            lang: 'python',
+            source:
+              'import os, boto3\nfrom cryptography.hazmat.primitives.ciphers.aead import AESGCM\nkms = boto3.client("kms")\n\ndef seal(payload: bytes, key_id: str) -> dict:\n    dk = kms.generate_data_key(KeyId=key_id, KeySpec="AES_256")\n    nonce = os.urandom(12)\n    ct = AESGCM(dk["Plaintext"]).encrypt(nonce, payload, None)\n    return {"nonce": nonce, "ct": ct, "key": dk["Plaintext"]}',
+          },
+          bugLines: [9],
+          explanation:
+            'The record stores the plaintext data key next to the ciphertext, so anyone who reads the record can decrypt it without ever touching KMS. Store dk["CiphertextBlob"] instead and discard the plaintext. A further improvement is passing an EncryptionContext to generate_data_key and the matching associated data to AESGCM.',
+          fixedSource:
+            'import os, boto3\nfrom cryptography.hazmat.primitives.ciphers.aead import AESGCM\nkms = boto3.client("kms")\n\ndef seal(payload: bytes, key_id: str) -> dict:\n    dk = kms.generate_data_key(KeyId=key_id, KeySpec="AES_256")\n    nonce = os.urandom(12)\n    ct = AESGCM(dk["Plaintext"]).encrypt(nonce, payload, None)\n    return {"nonce": nonce, "ct": ct, "key": dk["CiphertextBlob"]}',
+        },
+        {
+          id: 'sec-kms-envelope-4',
+          kind: 'mcq',
+          bridge: 'Right. Last, an operational decision.',
+          interviewer:
+            'Cost review finds a KMS key nobody recognises. A teammate wants to schedule its deletion today. What is the safest approach?',
+          options: [
+            {
+              text: 'Schedule deletion with the minimum waiting period; it can always be restored',
+              why: 'Once the waiting period ends the key material is gone and anything encrypted under it is unrecoverable. The waiting period is your only safety net, not something to minimise.',
+            },
+            {
+              text: 'Disable the key, watch CloudTrail and alarms for failed Decrypt calls for a few weeks, then schedule deletion with a long waiting period',
+              why: 'Disabling is reversible and surfaces hidden dependencies, such as old backups or rarely run jobs, before anything is destroyed.',
+            },
+            {
+              text: 'Delete the key alias only',
+              why: 'Aliases are just names. The key and its usage continue, and anything referring to the alias will break.',
+            },
+            {
+              text: 'Rotate the key, which makes the old material unusable',
+              why: 'Automatic rotation keeps old key material so previous ciphertext still decrypts. It does not invalidate anything.',
+            },
+          ],
+          answerIndex: 1,
+        },
+      ],
+      takeaway:
+        'Envelope encryption keeps bulk data out of KMS; the key policy decides access; disable before you delete because deletion is data loss.',
     },
   ],
 }

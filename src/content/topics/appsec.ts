@@ -22,7 +22,7 @@ export const topic: Topic = {
           interviewer:
             "A customer reports they changed the number in /api/invoices/1042 to 1043 and saw another company's invoice. What happened, why is this so common, and how do you fix it properly rather than for this one endpoint?",
           modelAnswer:
-            "That's an insecure direct object reference, also called broken object level authorization. The endpoint authenticated the caller, so it knew who they were, but it never checked that this caller is allowed to touch invoice 1043. Authentication passed, authorization was skipped. It's the most common real-world bug because every new endpoint needs the check, and sequential IDs make guessing trivial.\n\nPatching one endpoint doesn't fix the class. I would make the check structural. Every data access goes through a function that takes the caller's tenant or user from the verified session, never from the request, and puts it in the query: `WHERE id = $1 AND tenant_id = $2`. Row-level security in Postgres is a good second layer, because a forgotten WHERE clause then returns nothing instead of everything.\n\nI'd also return 404 rather than 403 for objects outside the caller's scope, so IDs can't be enumerated. Opaque IDs like UUIDs are defence in depth, not a fix. And I'd add a test per endpoint that logs in as tenant B and requests tenant A's objects.",
+            "That's an insecure direct object reference, also called broken object level authorization. The endpoint authenticated the caller, so it knew who they were, but it never checked that this caller is allowed to touch invoice 1043. Authentication passed, authorization was skipped. It's the most common real-world bug because every new endpoint needs the check, and sequential IDs make guessing trivial.\n\nPatching one endpoint doesn't fix the class. I would make the check structural. Every data access goes through a function that takes the caller's tenant or user from the verified session, never from the request, and puts it in the query: `WHERE id = $1 AND tenant_id = $2`. Row-level security in Postgres is a good second layer, because a forgotten WHERE clause then returns nothing instead of everything. The catch I've seen bite: the table owner and superusers bypass RLS unless you `FORCE ROW LEVEL SECURITY`, so the app must connect as a separate non-owner role, and a policy that reads a session setting must fail closed when it is unset.\n\nI'd also return 404 rather than 403 for objects outside the caller's scope, so IDs can't be enumerated. Opaque IDs like UUIDs are defence in depth, not a fix. And I'd add a test per endpoint that logs in as tenant B and requests tenant A's objects.",
           keyPoints: [
             'Authentication is not authorization: the object-level check was missing',
             'Scope every query by the tenant or user from the session',
@@ -136,7 +136,7 @@ export const topic: Topic = {
           code: {
             lang: 'python',
             source:
-              '@app.get("/tasks/search")\ndef search(q: str, user: User = Depends(current_user)):\n    sql = f"SELECT id, title FROM tasks WHERE tenant_id = %s AND title ILIKE \'%{q}%\'"\n    rows = db.execute(sql, (user.tenant_id,)).fetchall()\n    return rows',
+              '@app.get("/tasks/search")\ndef search(q: str, user: User = Depends(current_user)):\n    sql = f"SELECT id, title FROM tasks WHERE tenant_id = %s AND title ILIKE \'%%{q}%%\'"\n    rows = db.execute(sql, (user.tenant_id,)).fetchall()\n    return rows',
           },
           bugLines: [3],
           explanation:
@@ -369,7 +369,7 @@ export const topic: Topic = {
           interviewer:
             'How should passwords be stored, and why is SHA-256 with a salt not good enough? What parameters would you tune?',
           modelAnswer:
-            "I'd store a hash from a purpose-built password hashing function: Argon2id first, with bcrypt or scrypt as acceptable alternatives. Each has a unique random salt built into the stored string.\n\nSHA-256 with a salt is wrong because it's designed to be fast. After a database leak an attacker computes enormous numbers of guesses per second on GPUs, so anything but strong passwords falls quickly. Salting only prevents precomputed rainbow tables and shared work across users. Password hashes are deliberately slow and, for Argon2 and scrypt, memory-hard, which makes parallel hardware cracking expensive.\n\nI'd tune the cost so a single verification takes tens to a few hundred milliseconds on production hardware, balancing user latency and login-endpoint CPU load. For Argon2id that's memory, iterations and parallelism, starting from the library's recommended defaults and the OWASP guidance. I'd store the parameters inside the hash so I can raise them later and rehash transparently when a user logs in. A pepper held in a secret store is optional defence in depth. I would also cap password length to avoid DoS and check new passwords against breached lists.",
+            "I'd store a hash from a purpose-built password hashing function: Argon2id first, with bcrypt or scrypt as acceptable alternatives. Each has a unique random salt built into the stored string.\n\nSHA-256 with a salt is wrong because it's designed to be fast. After a database leak an attacker computes enormous numbers of guesses per second on GPUs, so anything but strong passwords falls quickly. Salting only prevents precomputed rainbow tables and shared work across users. Password hashes are deliberately slow and, for Argon2 and scrypt, memory-hard, which makes parallel hardware cracking expensive.\n\nI'd tune the cost so a single verification takes tens to a few hundred milliseconds on production hardware, balancing user latency and login-endpoint CPU load. For Argon2id that's memory, iterations and parallelism, starting from the library's recommended defaults and the OWASP guidance. I'd store the parameters inside the hash so I can raise them later and rehash transparently when a user logs in. A pepper held in a secret store is optional defence in depth. I would also cap password length (a few hundred characters, to avoid hashing DoS) and check new passwords against breached lists. If I'm on bcrypt, I remember it only uses the first 72 bytes, so I don't naively pre-hash or concatenate a pepper without understanding that.",
           keyPoints: [
             'Argon2id, bcrypt or scrypt, never a fast general-purpose hash',
             'Unique salt per password; salt stops rainbow tables, not brute force',
@@ -432,7 +432,7 @@ export const topic: Topic = {
           ],
           code: {
             lang: 'typescript',
-            caption: 'Fixed-window counter in Redis, one key per account.',
+            caption: 'Fixed-window counter in Redis, one key per account. Sketch only: incr then expire is not atomic (a crash between them leaves a key that never expires), so use a Lua script or SET NX EX in production, and use the count to add delay or a challenge rather than to hard-lock.',
             source:
               "async function tooManyAttempts(redis: Redis, email: string): Promise<boolean> {\n  const key = 'login:fail:' + email.toLowerCase()\n  const count = await redis.incr(key)\n  if (count === 1) await redis.expire(key, 900)\n  return count > 10\n}",
           },
@@ -831,7 +831,7 @@ export const topic: Topic = {
           interviewer:
             'Pick three OWASP Top 10 categories other than injection and access control that you have seen cause real incidents, and explain how you would prevent each.',
           modelAnswer:
-            "First, vulnerable and outdated components. A single known library flaw can give remote code execution across many services, as with Log4Shell and Equifax. Prevention is knowing what I run: an up-to-date lockfile and SBOM, automated dependency PRs, an SCA gate in CI, and a defined time to patch for critical issues. I'd also remove unused dependencies, since each one is attack surface.\n\nSecond, security misconfiguration: debug mode in production, default credentials, public cloud storage buckets, verbose stack traces, permissive CORS, admin interfaces on the internet. Prevention is repeatable infrastructure as code with secure defaults, policy checks in CI, hardened baselines, and a scan that compares what's deployed to what's declared.\n\nThird, insecure deserialization and integrity failures: untrusted data turned into objects, or code and updates pulled without verification. Prevention is never deserializing untrusted native formats, using data-only formats such as JSON with schema validation, and verifying signatures or checksums on artifacts.\n\nWhat ties these together is that they are systemic, so I'd fix them with guardrails and automation rather than one-off reviews, and measure patch latency and drift.",
+            "First, vulnerable and outdated components (the 2025 OWASP list folds this into a broader software-supply-chain-failures category, which also covers build and registry compromise). A single known library flaw can give remote code execution across many services, as with Log4Shell and Equifax. Prevention is knowing what I run: an up-to-date lockfile and SBOM, automated dependency PRs, an SCA gate in CI, and a defined time to patch for critical issues. I'd also remove unused dependencies, since each one is attack surface.\n\nSecond, security misconfiguration: debug mode in production, default credentials, public cloud storage buckets, verbose stack traces, permissive CORS, admin interfaces on the internet. Prevention is repeatable infrastructure as code with secure defaults, policy checks in CI, hardened baselines, and a scan that compares what's deployed to what's declared.\n\nThird, insecure deserialization and integrity failures: untrusted data turned into objects, or code and updates pulled without verification. Prevention is never deserializing untrusted native formats, using data-only formats such as JSON with schema validation, and verifying signatures or checksums on artifacts.\n\nWhat ties these together is that they are systemic, so I'd fix them with guardrails and automation rather than one-off reviews, and measure patch latency and drift.",
           keyPoints: [
             'Vulnerable components: SBOM, automated updates, SCA gate, patch SLAs',
             'Misconfiguration: IaC with secure defaults, policy checks, drift detection',
@@ -905,6 +905,322 @@ export const topic: Topic = {
       ],
       takeaway:
         'Allowlist writable fields, keep a patch and exception process for components, make secure configuration the default, and sequence security work by impact with tests that stay in CI.',
+    },
+
+    // ───────────────────────── 12. JWT validation ─────────────────────────
+    {
+      id: 'app-jwt',
+      title: 'JWT validation pitfalls',
+      level: 'core',
+      setup: 'The API accepts bearer JWTs minted by your identity provider. The interviewer has reviewed enough of these verifiers to have a short list of things they check first.',
+      steps: [
+        {
+          id: 'app-jwt-1',
+          kind: 'open',
+          interviewer:
+            'You are reviewing a service that verifies JWTs from the identity provider. What exactly must the verifier check before it trusts any claim in the token?',
+          modelAnswer:
+            "Signature first, but with the algorithm and key chosen by me, never by the token. The header is attacker-controlled, so I pin the allowed algorithms, say RS256 or ES256, and I look up the key from my own JWKS by `kid`. I ignore `jku`, `jwk` and `x5u` headers entirely, since they let the token point at a key the attacker hosts. The historic failures are `alg: none` and key confusion, where an RSA public key gets used as an HMAC secret. Modern libraries mostly block both, but only if I don't hand them a permissive algorithm list.\n\nThen the claims, which the signature does not validate for me: `iss` must be my IdP, `aud` must be this service, otherwise a token minted for another app of the same IdP works here, and `exp` and `nbf` with a small clock skew. If the service makes decisions on roles or scopes, I read them from the verified claims, never from a decoded-but-unverified payload.\n\nThe other classic is verifying `aud` in one service and forgetting it in the next one. I'd put verification in one shared middleware and test it with a token signed by the wrong key, an expired one, one with the wrong audience, and an unsigned one. Each must return 401.",
+          keyPoints: [
+            'Pin algorithms and select the key from your own JWKS by kid; ignore jku/jwk/x5u',
+            'Reject alg none and RSA-as-HMAC key confusion',
+            'Validate iss, aud, exp and nbf, because the signature alone does not',
+            'Authorize from verified claims only',
+            'One shared verifier with negative tests: wrong key, expired, wrong aud, unsigned',
+          ],
+        },
+        {
+          id: 'app-jwt-2',
+          kind: 'code-bug',
+          bridge: 'That is the list. Here is a verifier that looks like it follows it, including the expiry check.',
+          interviewer: 'Which line makes this authentication bypassable?',
+          code: {
+            lang: 'typescript',
+            source:
+              "import jwt from 'jsonwebtoken'\n\nexport function authenticate(token: string): Claims {\n  const claims = jwt.decode(token) as Claims\n  if (claims.exp * 1000 < Date.now()) throw new Error('expired')\n  return claims\n}",
+          },
+          bugLines: [4],
+          explanation:
+            "jwt.decode only base64-decodes the payload; it never checks the signature. Anyone can forge a token with any role and a far-future exp and this passes. The expiry check makes it look careful, which is why it survives review. Use jwt.verify with a pinned algorithms list, the issuer and the audience.",
+          fixedSource:
+            "import jwt from 'jsonwebtoken'\n\nexport function authenticate(token: string): Claims {\n  return jwt.verify(token, PUBLIC_KEY, { algorithms: ['RS256'], issuer: ISSUER, audience: 'task-api' }) as Claims\n}",
+        },
+        {
+          id: 'app-jwt-3',
+          kind: 'mcq',
+          bridge: 'Right, decode is not verify. Now a token with a hostile header.',
+          interviewer:
+            "A token arrives whose header contains a jku URL pointing at attacker.example, with a valid signature under the key found there. What should your verifier do?",
+          options: [
+            {
+              text: 'Fetch the JWKS from the jku URL and verify against it, since the signature is valid',
+              why: 'The attacker signed it with their own key. A valid signature from a key you did not already trust proves nothing.',
+            },
+            {
+              text: 'Ignore the jku header, resolve the key by kid from the issuer JWKS you configured, and reject the token when the signature fails',
+              why: 'Correct. Key sources come from your configuration, never from the token being verified.',
+            },
+            {
+              text: 'Accept it if the URL is HTTPS',
+              why: 'TLS authenticates the attacker host, not the key. It does nothing to establish trust.',
+            },
+            {
+              text: 'Accept it but log a warning for the security team',
+              why: 'Logging does not stop the forged identity from being used. It must fail closed.',
+            },
+          ],
+          answerIndex: 1,
+        },
+        {
+          id: 'app-jwt-4',
+          kind: 'code-fill',
+          bridge: 'Good. Complete the correct verification call.',
+          interviewer: 'Fill in the two jsonwebtoken options that pin the signing algorithm and ensure the token was issued for this service.',
+          lang: 'typescript',
+          template:
+            "const claims = jwt.verify(token, PUBLIC_KEY, {\n  ___: ['RS256'],\n  issuer: ISSUER,\n  ___: 'task-api',\n})",
+          blanks: [['algorithms'], ['audience']],
+          explanation:
+            'algorithms restricts which signing algorithms are accepted so the token header cannot choose, and audience rejects tokens minted for a different service by the same issuer.',
+        },
+      ],
+      takeaway:
+        'The token is attacker input until verified. Pin the algorithm, take keys only from your own configuration, check iss and aud as well as exp, and never read claims from a decode.',
+    },
+
+    // ───────────────────────── 13. Race conditions ─────────────────────────
+    {
+      id: 'app-race',
+      title: 'Race conditions and check-then-act bugs',
+      level: 'deep',
+      setup: 'A finance engineer tells you a promo code marked single-use was redeemed 40 times in one second. The interviewer wants your take as the security reviewer.',
+      steps: [
+        {
+          id: 'app-race-1',
+          kind: 'open',
+          interviewer:
+            'The single-use coupon was redeemed many times by firing parallel requests. Why did the code allow it, and how do you fix it properly rather than adding a lock in the app?',
+          modelAnswer:
+            "It's a time-of-check to time-of-use race. The handler reads the coupon, sees it is unused, applies the discount, then marks it used. With 40 concurrent requests all 40 read 'unused' before any of them writes. Same shape as double-spend on balances, duplicate refunds, and exceeding rate or quota limits. Unit tests never find it because they run requests one at a time.\n\nThe fix is to make the check and the claim one atomic operation in the database, which is the only place that actually serializes the writers. A conditional `UPDATE ... WHERE redeemed_at IS NULL RETURNING id`, then I only proceed if a row came back. Alternatives are `SELECT ... FOR UPDATE` inside a transaction, a unique constraint such as one redemption per coupon and order, or serializable isolation with retries. I avoid an in-process mutex because it breaks the moment there are two instances.\n\nFor anything that moves money I also require an idempotency key so client retries don't double-apply. To test it I fire a burst of concurrent requests in CI, with something like `asyncio.gather` or a tool such as Turbo Intruder in a manual review, and assert that exactly one succeeds.",
+          keyPoints: [
+            'Identifies check-then-act (TOCTOU) across concurrent requests',
+            'Fix is atomic in the database: conditional update, row lock, unique constraint or serializable',
+            'In-process locks fail with multiple instances',
+            'Idempotency keys for money-moving operations',
+            'Test with a concurrent burst and assert exactly one success',
+          ],
+          code: {
+            lang: 'python',
+            caption: 'Concurrency test: exactly one of twenty parallel redemptions may succeed.',
+            source:
+              "import asyncio\n\nasync def test_coupon_single_use(client):\n    results = await asyncio.gather(*[client.post('/coupons/SAVE10/redeem') for _ in range(20)])\n    assert sum(r.status_code == 200 for r in results) == 1",
+          },
+        },
+        {
+          id: 'app-race-2',
+          kind: 'code-bug',
+          bridge: 'Yes. Here is the same class on account balances. Find the line that loses money.',
+          interviewer: 'Which line makes concurrent withdrawals overdraw the account?',
+          code: {
+            lang: 'typescript',
+            source:
+              "async function withdraw(id: string, amount: number): Promise<void> {\n  const { rows } = await pool.query('SELECT balance FROM accounts WHERE id = $1', [id])\n  if (rows[0].balance < amount) throw new Error('insufficient funds')\n  await pool.query('UPDATE accounts SET balance = $1 WHERE id = $2', [rows[0].balance - amount, id])\n}",
+          },
+          bugLines: [4],
+          explanation:
+            'The new balance is computed in the application from a stale read and written back as an absolute value, so two concurrent withdrawals both read 100, both pass the check, and both write 100 - amount. Do the arithmetic and the guard in one statement: UPDATE accounts SET balance = balance - $1 WHERE id = $2 AND balance >= $1, and treat rowCount 0 as insufficient funds.',
+          fixedSource:
+            "async function withdraw(id: string, amount: number): Promise<void> {\n  const res = await pool.query('UPDATE accounts SET balance = balance - $1 WHERE id = $2 AND balance >= $1', [amount, id])\n  if (res.rowCount === 0) throw new Error('insufficient funds')\n}",
+        },
+        {
+          id: 'app-race-3',
+          kind: 'code-fill',
+          bridge: 'Good. Now the atomic claim for the coupon itself.',
+          interviewer: 'Fill in the condition so only one concurrent request can claim the coupon.',
+          lang: 'sql',
+          template:
+            'UPDATE coupons\nSET redeemed_at = now()\nWHERE code = $1 AND redeemed_at ___\nRETURNING id;',
+          blanks: [['IS NULL']],
+          explanation:
+            'The WHERE clause is evaluated against the latest committed row under the row lock, so exactly one concurrent UPDATE matches and returns a row. The others return zero rows and must be rejected.',
+        },
+        {
+          id: 'app-race-4',
+          kind: 'mcq',
+          bridge: 'Fine. Last, a design choice for payment webhooks and client retries.',
+          interviewer:
+            'A payment provider can deliver the same webhook two or three times, and your handler credits an account. What is the most robust way to make it safe?',
+          options: [
+            {
+              text: 'Check in the handler whether the event id was already processed, then process it',
+              why: 'That is the same check-then-act race when two deliveries arrive together.',
+            },
+            {
+              text: 'Insert the event id into a table with a unique constraint in the same transaction as the credit, and treat a conflict as already handled',
+              why: 'Correct. The database arbitrates the race, and the credit and the dedupe record commit or roll back together.',
+            },
+            {
+              text: 'Delay processing by a random few seconds so duplicates are spread out',
+              why: 'Jitter only shifts the race window, it does not remove it.',
+            },
+            {
+              text: 'Rate-limit the webhook endpoint per source IP',
+              why: 'Duplicates come from the same legitimate sender, and limiting does not make processing idempotent.',
+            },
+          ],
+          answerIndex: 1,
+        },
+      ],
+      takeaway:
+        'Concurrency bugs are security bugs when they break a limit. Make the check and the state change one atomic database operation, add idempotency keys, and test with a parallel burst.',
+    },
+
+    // ───────────────────────── 14. OAuth / OIDC login and open redirects ─────────────────────────
+    {
+      id: 'app-oauth',
+      title: 'OAuth login flows and open redirects',
+      level: 'core',
+      setup: 'You are adding "Sign in with Google" to the web app, and the interviewer wants to see what you worry about beyond getting the happy path working.',
+      steps: [
+        {
+          id: 'app-oauth-1',
+          kind: 'open',
+          interviewer:
+            'You are implementing OpenID Connect login with the authorization code flow. What are the ways this goes wrong, and what do you put in place?',
+          modelAnswer:
+            "Four places I check. First, the `state` parameter: I generate a random value, bind it to the user's session cookie before redirecting, and reject the callback if it doesn't match. Without it, an attacker can feed a victim a callback URL carrying the attacker's code and log them into the attacker's account, which is login CSRF.\n\nSecond, PKCE. Even for a confidential web client it's cheap, and for SPAs and mobile it is required, because it binds the code to the client that started the flow so an intercepted code is useless.\n\nThird, the redirect URI. The IdP must do an exact string match against registered URIs, no wildcards and no pattern matching, since a loose match turns an open redirect on my domain into token theft. I register only what I use.\n\nFourth, validating the ID token like any JWT: issuer, audience equal to my client id, expiry, and the `nonce` I sent. And for account linking, I match on the stable `sub` plus issuer, and only trust an email if it is marked verified. Linking by email alone is how people get account takeover when one provider doesn't verify addresses. I avoid the implicit flow, which is deprecated in current OAuth security guidance.",
+          keyPoints: [
+            'state bound to the session defends against login CSRF',
+            'PKCE binds the authorization code to the initiating client',
+            'Exact-match registered redirect URIs, no wildcards',
+            'Validate ID token iss, aud, exp and nonce',
+            'Link accounts on issuer plus sub; trust email only if verified; avoid implicit flow',
+          ],
+        },
+        {
+          id: 'app-oauth-2',
+          kind: 'oneword',
+          bridge: 'Good. Terminology check on the code-interception defence.',
+          interviewer:
+            'Which four-letter acronym names the extension where the client sends a hashed secret with the authorization request and the plain secret when redeeming the code?',
+          accepted: ['PKCE', 'proof key for code exchange'],
+          explanation:
+            'PKCE (Proof Key for Code Exchange, pronounced pixie) ties the code to the client that requested it, so a stolen code cannot be redeemed without the original verifier.',
+        },
+        {
+          id: 'app-oauth-3',
+          kind: 'mcq',
+          bridge: 'Now the redirect that happens after login, which is where open redirects creep in.',
+          interviewer:
+            'After login the app redirects to a next query parameter. A pen tester reports an open redirect even though you only allow values starting with a slash. What is the likely hole?',
+          options: [
+            {
+              text: 'Browsers refuse relative redirects, so the check cannot work at all',
+              why: 'Relative redirects work fine. That is why the check was written.',
+            },
+            {
+              text: 'A value like //evil.com starts with a slash but is a protocol-relative URL that the browser sends to another host',
+              why: 'Correct. Also watch for /\\evil.com, since many browsers normalise the backslash. Parse against your own origin and compare, rather than testing prefixes.',
+            },
+            {
+              text: 'Slashes are URL-encoded automatically, so the attacker bypasses the check',
+              why: 'Encoding is not the issue. The raw string //evil.com passes a startsWith check and is interpreted as a host.',
+            },
+            {
+              text: 'Open redirects only matter on HTTP, not HTTPS',
+              why: 'Open redirects are exploited over HTTPS and are especially useful for phishing and for stealing OAuth codes.',
+            },
+          ],
+          answerIndex: 1,
+        },
+        {
+          id: 'app-oauth-4',
+          kind: 'code-bug',
+          bridge: 'Show me you can spot it in code.',
+          interviewer: 'Which line allows a redirect to an attacker-controlled site?',
+          code: {
+            lang: 'typescript',
+            source:
+              "app.get('/login/done', (req, res) => {\n  const next = String(req.query.next ?? '/')\n  res.redirect(next.startsWith('/') ? next : '/')\n})",
+          },
+          bugLines: [3],
+          explanation:
+            "A value of //evil.com or /\\evil.com satisfies startsWith('/') and is treated by the browser as another host. Resolve the value with new URL(next, APP_ORIGIN) and require the resulting origin to equal your own, or only accept a fixed allowlist of paths.",
+          fixedSource:
+            "app.get('/login/done', (req, res) => {\n  const target = new URL(String(req.query.next ?? '/'), APP_ORIGIN)\n  res.redirect(target.origin === APP_ORIGIN ? target.pathname + target.search : '/')\n})",
+        },
+      ],
+      takeaway:
+        'OAuth login needs state, PKCE, exact redirect URIs and full ID token validation. Parse redirect targets against your own origin instead of checking string prefixes.',
+    },
+
+    // ───────────────────────── 15. Incident response for an app vuln ─────────────────────────
+    {
+      id: 'app-incident',
+      title: 'Responding to an exploited vulnerability',
+      level: 'deep',
+      setup: 'It is 3am. A bug bounty researcher emails that they can read other customers\' exports through an endpoint, and the logs suggest someone else found it first.',
+      steps: [
+        {
+          id: 'app-incident-1',
+          kind: 'open',
+          interviewer:
+            'You are on call and the report looks real. What do you do in the first hour, in order, and what decisions need other people?',
+          modelAnswer:
+            "First I confirm it myself in staging, or in production with my own two test accounts, so I know the exact endpoint and parameter. I don't start by fixing. I open an incident channel, name an incident lead, and start a timeline, because decisions made at 3am are the ones people question later.\n\nThen contain. The fastest low-risk move is usually to disable the endpoint or put a WAF or gateway rule in front of it, not to ship a hurried code change. I preserve evidence before anything rotates: snapshot the relevant access logs, and make sure retention doesn't delete them.\n\nThen scope. From the access logs I look for requests to that route where the authenticated tenant differs from the object's tenant, or where one account walks sequential IDs. That tells me who was affected and whether anyone besides the reporter used it. If personal data left, legal and the privacy lead get pulled in now, since notification clocks such as GDPR's 72 hours run from awareness, not from a root cause.\n\nOnly then the real fix, with a regression test, a second reviewer, and a search for the same pattern in sibling endpoints. Afterwards a blameless review, asking why no test caught it.",
+          keyPoints: [
+            'Confirm, then name an incident lead and keep a timeline',
+            'Contain by disabling the route or gateway rule before shipping a rushed fix',
+            'Preserve logs and evidence before rotating or changing things',
+            'Scope from logs: cross-tenant access, ID walking; involve legal early for notification clocks',
+            'Fix with a regression test, hunt sibling bugs, run a blameless review',
+          ],
+          code: {
+            lang: 'bash',
+            caption: 'Sketch: find accounts hitting many distinct export IDs, assuming JSON access logs with these field names.',
+            source:
+              "jq -r 'select(.path | startswith(\"/exports/\")) | [.user_id, .path] | @tsv' access.log \\\n  | sort -u | cut -f1 | sort | uniq -c | sort -rn | head -20",
+          },
+        },
+        {
+          id: 'app-incident-2',
+          kind: 'mcq',
+          bridge: 'Reasonable ordering. Now a judgment call under pressure.',
+          interviewer:
+            'Your teammate wants to restart all servers and rotate every secret immediately "to be safe" before anyone has looked at the logs. Your response?',
+          options: [
+            {
+              text: 'Agree, speed matters more than anything else in an incident',
+              why: 'Restarts can wipe in-memory state and rotated keys can break evidence trails and production. Speed on containment is good, destroying evidence is not.',
+            },
+            {
+              text: 'Contain the exposed route first, preserve logs and snapshots, then rotate only the credentials the evidence suggests are at risk',
+              why: 'Correct. For an authorization bug no secret was necessarily exposed, so blanket rotation adds risk and noise without reducing exposure.',
+            },
+            {
+              text: 'Wait for the full root cause before doing anything',
+              why: 'Data may be leaking now. Containment should not wait for a complete analysis.',
+            },
+            {
+              text: 'Tell customers immediately before verifying the scope',
+              why: 'Notification matters, but it should be coordinated with legal and based on a verified scope, otherwise you may send inaccurate statements.',
+            },
+          ],
+          answerIndex: 1,
+        },
+        {
+          id: 'app-incident-3',
+          kind: 'oneword',
+          bridge: 'Good. Finally, the follow-up that stops it recurring.',
+          interviewer:
+            'After the fix, what kind of automated test do you add that fails if the exact exploit ever works again? Two words are fine, but name the kind.',
+          accepted: ['regression test', 'regression', 'regression tests', 'security regression test'],
+          explanation:
+            'A regression test that replays the exploit, here a cross-tenant export request expecting 404, lives in CI so the bug cannot quietly return. Pair it with a search for the same pattern in similar endpoints.',
+        },
+      ],
+      takeaway:
+        'Confirm, contain, preserve evidence, scope from logs, involve legal early, then fix with a regression test and look for the same bug elsewhere.',
     },
   ],
 }

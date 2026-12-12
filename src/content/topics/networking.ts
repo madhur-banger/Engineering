@@ -531,12 +531,12 @@ export const topic: Topic = {
           interviewer:
             "Your load balancer can either terminate TLS or pass it through to the backends. Which would you choose for a typical internal web service, and what changes if compliance requires encryption all the way to the pod?",
           modelAnswer:
-            "For most services I'd **terminate at the load balancer**. It holds the certificate, often from ACM, which handles issuance and renewal, and because it sees plaintext HTTP it can do path and host routing, WAF rules, header injection and good access logs. Backends are simpler and certificate management is centralised.\n\nThe cost is that traffic past the load balancer is unencrypted unless I add a second hop. When compliance demands end-to-end encryption, I have two options. One is **re-encryption**: terminate at the load balancer, then open a new TLS connection to the backend, which keeps layer 7 features but means managing certificates on every backend, even private-CA ones. The other is **passthrough** at layer 4 with an NLB. The LB forwards bytes untouched, backends own the certificate, and the LB can route only on IP, port and SNI, so no WAF, no path routing and no X-Forwarded-For.\n\nI'd pick re-encryption if I still need layer 7 features, and passthrough or mTLS through a mesh if I need the backend to see client certificates. Either way I'd monitor certificate expiry centrally and alert well ahead of renewal.",
+            "For most services I'd **terminate at the load balancer**. It holds the certificate, often from ACM, which handles issuance and renewal, and because it sees plaintext HTTP it can do path and host routing, WAF rules, header injection and good access logs. Backends are simpler and certificate management is centralised.\n\nThe cost is that traffic past the load balancer is unencrypted unless I add a second hop. When compliance demands end-to-end encryption, I have two options. One is **re-encryption**: terminate at the load balancer, then open a new TLS connection to the backend, which keeps layer 7 features but means managing certificates on every backend, even private-CA ones. The other is **passthrough** at layer 4 with an NLB. The LB forwards bytes untouched, backends own the certificate, and the LB sees only IP and port (SNI-based routing needs a proxy like HAProxy or Envoy), so no WAF, no path routing and no X-Forwarded-For header.\n\nI'd pick re-encryption if I still need layer 7 features, and passthrough or mTLS through a mesh if I need the backend to see client certificates. Either way I'd monitor certificate expiry centrally and alert well ahead of renewal.",
           keyPoints: [
             'Termination centralises certs and enables layer 7 features',
             'Plaintext past the LB unless re-encrypted',
             'Re-encryption keeps L7 routing but needs certs on backends',
-            'Passthrough means the LB sees only SNI, so no path routing or WAF',
+            'Passthrough means the LB sees only bytes (at most SNI, with an SNI-aware proxy), so no path routing or WAF',
             'Mentions monitoring certificate expiry',
           ],
         },
@@ -1274,5 +1274,168 @@ export const topic: Topic = {
       takeaway:
         'Debug connectivity one layer at a time with a tool per question. A silent timeout means a drop somewhere in the path, while an immediate RST means the host answered and said no.',
     },
+    // ───────────────────────── P. MTU and PMTUD ─────────────────────────
+    {
+      id: 'net-mtu-pmtud',
+      title: 'MTU, MSS and the path MTU black hole',
+      level: 'deep',
+      setup:
+        'A classic that eats days: small requests work, large ones hang, and ping looks healthy. The interviewer wants to see if you think of packet size.',
+      steps: [
+        {
+          id: 'net-mtu-pmtud-1',
+          kind: 'open',
+          interviewer:
+            'Since a VPN tunnel was added between two networks, health checks and small API calls work, but uploads and large responses hang. TLS handshakes to some hosts stall after the ClientHello. ping works. What is your theory and how do you prove it?',
+          modelAnswer:
+            "That pattern, small packets fine and large ones silently dying, is an MTU problem. The tunnel adds header overhead, so the path MTU is smaller than the usual 1500 bytes. Normally a router that can't forward a packet with the Don't Fragment bit set sends back an ICMP 'fragmentation needed' message, and the sender lowers its segment size. That's path MTU discovery. If a firewall or security group drops that ICMP, the sender never learns, keeps sending full-size packets, and they vanish: a **PMTUD black hole**. The TCP handshake and small requests work because they fit, and the large TLS server certificate flight is exactly what doesn't.\n\nTo prove it, I ping with the DF bit set and a chosen payload: `ping -M do -s 1472 host` should pass on a 1500 MTU path, since 1472 plus 28 bytes of headers is 1500. I step the size down until it passes, which gives me the real path MTU, and `tracepath` can show where it drops.\n\nFixes: allow ICMP type 3 code 4 through, which is the right one, and clamp the TCP MSS on the tunnel so endpoints never send oversized segments. Lowering the interface MTU is the blunt option. I'd re-test with a large transfer afterwards.",
+          keyPoints: [
+            'Small works, large hangs, ping fine: suspect MTU',
+            'Tunnels and overlays reduce the path MTU below 1500',
+            'PMTUD depends on ICMP fragmentation-needed reaching the sender; filtering it creates a black hole',
+            'Proves with ping -M do and a payload size; 1472 plus 28 equals 1500',
+            'Fixes: allow the ICMP type, clamp MSS, or lower interface MTU',
+          ],
+          code: {
+            lang: 'bash',
+            caption: 'Find the largest unfragmented payload, and clamp MSS on a Linux gateway.',
+            source:
+              'ping -c 3 -M do -s 1472 10.20.0.15\ntracepath 10.20.0.15\n\nsudo iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu',
+          },
+        },
+        {
+          id: 'net-mtu-pmtud-2',
+          kind: 'code-fill',
+          bridge: 'That is the theory I wanted. Now do the arithmetic and the command.',
+          interviewer: 'Fill in the ping flag value that forbids fragmentation, and the largest payload that fits in a 1500 byte MTU (20 byte IP header, 8 byte ICMP header).',
+          lang: 'bash',
+          template: 'ping -c 3 -M ___ -s ___ 10.20.0.15',
+          blanks: [['do'], ['1472']],
+          explanation:
+            'On Linux, -M do sets the Don\'t Fragment bit, so an oversized packet is dropped and reported instead of being fragmented. The payload is 1500 minus 20 for the IP header and 8 for the ICMP header, which is 1472. If that fails and a smaller size passes, the path MTU is below 1500.',
+        },
+        {
+          id: 'net-mtu-pmtud-3',
+          kind: 'mcq',
+          bridge: 'Right. A security engineer proposes blocking all ICMP at the perimeter to reduce attack surface.',
+          interviewer: 'Which ICMP message must still be allowed for path MTU discovery to work?',
+          options: [
+            {
+              text: 'Echo request and echo reply (ping)',
+              why: 'These support diagnostics but play no part in discovering the path MTU.',
+            },
+            {
+              text: 'Time exceeded',
+              why: 'This is what traceroute relies on, to report an expired TTL. It does not carry MTU information.',
+            },
+            {
+              text: 'Destination unreachable, fragmentation needed (type 3, code 4)',
+              why: 'Correct. A router sends this when a packet with DF set is too big, and it states the next-hop MTU. For IPv6 the equivalent is Packet Too Big, and it must never be filtered.',
+            },
+            {
+              text: 'Redirect',
+              why: 'Redirects advise a better next hop for routing and have nothing to do with packet size.',
+            },
+          ],
+          answerIndex: 2,
+        },
+        {
+          id: 'net-mtu-pmtud-4',
+          kind: 'oneword',
+          bridge: 'Good. And the workaround on the tunnel itself rewrites a TCP option in the SYN.',
+          interviewer: 'Which TCP option, negotiated in the handshake, tells the peer the largest segment you will accept?',
+          accepted: ['mss', 'maximum segment size', 'tcp mss'],
+          explanation:
+            'The MSS option, maximum segment size, is advertised in the SYN. A gateway that clamps it lowers the value so both ends send segments that fit through the tunnel, avoiding the need for working PMTUD at all.',
+        },
+      ],
+      takeaway:
+        'Small works and large hangs means MTU. Prove it with ping -M do, allow ICMP fragmentation-needed, and clamp MSS on tunnels.',
+    },
+
+    // ───────────────────────── Q. Kubernetes DNS ─────────────────────────
+    {
+      id: 'net-k8s-dns',
+      title: 'Kubernetes DNS: ndots, CoreDNS and conntrack',
+      level: 'deep',
+      setup:
+        'Services in a cluster show random 5 second latency spikes and occasional "temporary failure in name resolution". The interviewer asks how you would narrow it down.',
+      steps: [
+        {
+          id: 'net-k8s-dns-1',
+          kind: 'open',
+          interviewer:
+            'Pods in your cluster see occasional 5 second delays and sporadic name resolution failures when calling external APIs. CoreDNS looks healthy. What do you suspect and what do you check?',
+          modelAnswer:
+            "Three things, in order of how often I've seen them. First, the **search path and ndots**. A pod's resolv.conf by default has `ndots:5` and several search domains, so a name with fewer than five dots, like `api.partner.example.com`, is tried with each cluster suffix first, such as `.svc.cluster.local`, before the name as written. With A and AAAA queries that is many lookups, mostly NXDOMAIN, for every new connection. That multiplies load on CoreDNS and adds latency.\n\nSecond, **CoreDNS capacity**: CPU throttling, too few replicas, or high cache miss rates. I'd check its request duration and error metrics and the pod's CPU limits.\n\nThird, the **conntrack race** on UDP: parallel A and AAAA queries from one socket can hit a kernel race, depending on kernel version, where a packet is dropped and the client waits out its 5 second timeout. `conntrack -S` showing insert_failed on the node is the sign.\n\nMitigations: use fully qualified names with a trailing dot for hot external hosts, lower `ndots` to 2 for workloads that mostly call external names, run NodeLocal DNSCache so queries stay on the node, scale CoreDNS, and reuse connections so you resolve less often. I'd measure DNS latency from a pod before and after.",
+          keyPoints: [
+            'ndots:5 plus search domains multiplies queries for external names',
+            'CoreDNS capacity, throttling and cache miss rate',
+            'UDP conntrack race can cause 5 second timeouts, kernel dependent',
+            'Mitigations: FQDN with trailing dot, lower ndots, NodeLocal DNSCache, scale CoreDNS',
+            'Reuse connections to resolve less; measure from inside a pod',
+          ],
+          code: {
+            lang: 'yaml',
+            caption: 'Per-pod resolver tuning. Keep dnsPolicy ClusterFirst so cluster service names still resolve.',
+            source:
+              'spec:\n  dnsPolicy: ClusterFirst\n  dnsConfig:\n    options:\n      - name: ndots\n        value: "2"\n  containers:\n    - name: api\n      image: registry.example.com/api:1.4',
+          },
+        },
+        {
+          id: 'net-k8s-dns-2',
+          kind: 'code-bug',
+          bridge: 'Good. A teammate tried to cut DNS overhead by changing the policy, and now the app cannot find its own database service.',
+          interviewer: 'Which line broke in-cluster service discovery?',
+          code: {
+            lang: 'yaml',
+            source:
+              'spec:\n  dnsPolicy: Default\n  dnsConfig:\n    options:\n      - name: ndots\n        value: "2"\n  containers:\n    - name: api\n      image: registry.example.com/api:1.4',
+          },
+          bugLines: [2],
+          explanation:
+            'Despite the name, dnsPolicy Default is not the default; it makes the pod inherit the node resolver configuration, which knows nothing about cluster.local, so service names like orders-db.prod.svc stop resolving. The real default is ClusterFirst. Keep ClusterFirst and tune behaviour through dnsConfig options.',
+          fixedSource:
+            'spec:\n  dnsPolicy: ClusterFirst\n  dnsConfig:\n    options:\n      - name: ndots\n        value: "2"\n  containers:\n    - name: api\n      image: registry.example.com/api:1.4',
+        },
+        {
+          id: 'net-k8s-dns-3',
+          kind: 'mcq',
+          bridge: 'Fixed. Now check your reading of the search path.',
+          interviewer: 'With ndots:5, what does the resolver do first when a pod looks up api.partner.example.com (three dots)?',
+          options: [
+            {
+              text: 'Queries the name as written, and only falls back to search domains on failure',
+              why: 'That happens only when the name has at least ndots dots, or ends with a trailing dot. Three dots is fewer than five.',
+            },
+            {
+              text: 'Appends each search domain in turn, such as .default.svc.cluster.local, and tries the bare name last',
+              why: 'Correct. A name with fewer dots than ndots is treated as possibly relative, so the search list is tried first. Each miss is an extra round trip, which is why a trailing dot or a lower ndots helps.',
+            },
+            {
+              text: 'Switches to TCP because the name is long',
+              why: 'Transport choice depends on response size or truncation, not on name length.',
+            },
+            {
+              text: 'Asks only CoreDNS for AAAA and skips A records',
+              why: 'Resolvers normally ask for both A and AAAA, which is part of why the query count multiplies.',
+            },
+          ],
+          answerIndex: 1,
+        },
+        {
+          id: 'net-k8s-dns-4',
+          kind: 'oneword',
+          bridge: 'Last piece. Which add-on would you deploy so most lookups never leave the node?',
+          interviewer: 'What is the Kubernetes add-on called that runs a DNS cache on every node to reduce CoreDNS load and conntrack pressure?',
+          accepted: ['nodelocal dnscache', 'node local dns cache', 'nodelocaldns', 'node local dns', 'nodelocal dns cache', 'nodelocal dns', 'nodelocal'],
+          explanation:
+            'NodeLocal DNSCache runs a caching agent as a DaemonSet on each node, so pods query a local address and misses go upstream to CoreDNS, which cuts latency and avoids many conntrack entries for UDP DNS.',
+        },
+      ],
+      takeaway:
+        'Random DNS delays in Kubernetes are usually ndots search-path amplification, CoreDNS limits or the UDP conntrack race. Use FQDNs, tune ndots, and add NodeLocal DNSCache.',
+    },
+
   ],
 }

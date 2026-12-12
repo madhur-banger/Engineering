@@ -21,7 +21,7 @@ export const topic: Topic = {
           interviewer:
             "A teammate says 'React re-renders the whole DOM whenever state changes.' Correct them. What actually triggers a render, what does rendering do, and what gets written to the DOM?",
           modelAnswer:
-            "That conflates two things. A render is React calling my component functions to produce a new tree of elements, which is just JavaScript objects. A commit is the later phase where React diffs that tree against the previous one and applies only the minimal DOM mutations.\n\nA render is triggered by a state update from `useState` or `useReducer`, by a context value changing for a consumer, or by the parent rendering. That last one is the default: when a parent renders, all its children render too, unless I wrap them in `React.memo` and their props are shallow-equal.\n\nSo rendering is cheap-ish pure computation, and the DOM only changes where the output differs. A child can re-run its function and cause zero DOM writes. That is why I don't reach for memoization on reflex. I profile first, because the real cost is usually expensive render work or huge lists, not DOM churn.\n\nOne more detail: setting state to a value that is `Object.is` equal to the current one bails out, so it doesn't commit anything.",
+            "That conflates two things. A render is React calling my component functions to produce a new tree of elements, which is just JavaScript objects. React diffs that new tree against the previous one as part of rendering, and the commit is the later phase where it applies only the minimal DOM mutations that diff produced.\n\nA render is triggered by a state update from `useState` or `useReducer`, by a context value changing for a consumer, or by the parent rendering. That last one is the default: when a parent renders, all its children render too, unless I wrap them in `React.memo` and their props are shallow-equal.\n\nSo rendering is cheap-ish pure computation, and the DOM only changes where the output differs. A child can re-run its function and cause zero DOM writes. That is why I don't reach for memoization on reflex. I profile first, because the real cost is usually expensive render work or huge lists, not DOM churn.\n\nOne more detail: setting state to a value that is `Object.is` equal to the current one bails out, so it doesn't commit anything.",
           keyPoints: [
             'Separates render (calling components) from commit (DOM mutation)',
             'Lists triggers: state update, context change, parent render',
@@ -1042,7 +1042,7 @@ export const topic: Topic = {
           code: {
             lang: 'typescript',
             source:
-              "import { z } from 'zod'\n\nconst MetricsSchema = z.object({\n  cpu: z.number(),\n  series: z.array(z.object({ ts: z.number(), value: z.number() })),\n})\nexport type Metrics = z.infer<typeof MetricsSchema>\n\nexport async function getJson<S extends z.ZodTypeAny>(url: string, schema: S): Promise<z.infer<S>> {\n  const res = await fetch(url)\n  if (!res.ok) throw new Error('HTTP ' + res.status)\n  return schema.parse(await res.json())\n}",
+              "import { z } from 'zod'\n\nconst MetricsSchema = z.object({\n  cpu: z.number(),\n  series: z.array(z.object({ ts: z.number(), value: z.number() })),\n})\nexport type Metrics = z.infer<typeof MetricsSchema>\n\nexport async function getJson<S extends z.ZodType>(url: string, schema: S): Promise<z.infer<S>> {\n  const res = await fetch(url)\n  if (!res.ok) throw new Error('HTTP ' + res.status)\n  return schema.parse(await res.json())\n}",
           },
         },
         {
@@ -1101,6 +1101,115 @@ export const topic: Topic = {
       ],
       takeaway:
         'Never assert API data into a type. Parse at the boundary with a schema, derive the type from it, and fail loudly where the bad data enters.',
+    },
+    {
+      id: 'rx-hydration',
+      title: 'Hydration mismatches in production',
+      level: 'core',
+      setup: 'Error tracking shows a spike of hydration errors on the SSR storefront after a release. Conversion on mobile dipped at the same time.',
+      steps: [
+        {
+          id: 'rx-hydration-1',
+          kind: 'open',
+          interviewer:
+            "Sentry is full of 'Hydration failed because the server rendered HTML didn't match the client'. What causes it, what does it cost us, and how do you hunt it down?",
+          modelAnswer:
+            "Hydration expects the first client render to produce the same tree as the HTML the server sent. Anything that differs between the two environments breaks that: `Date.now()`, `Math.random()`, time zone or locale formatting, reading `window` or `localStorage` during render, invalid HTML nesting like a `div` inside a `p` that the browser repairs before React sees it, and browser extensions or CDN HTML transforms that rewrite the DOM.\n\nThe cost is real. React 18 and later recovers by throwing away the server HTML for the nearest Suspense boundary, or the whole root, and client-rendering it. So I pay for SSR and still get the slow path, usually with a visible flash and worse INP, and the error noise hides real bugs.\n\nTo hunt it I reproduce in dev, where the message names the mismatching text or attribute (newer React versions print a diff), then look at the component for non-deterministic input. The fix is to render the same thing first, then update after mount: keep the value in state, set it in `useEffect`, or use `useSyncExternalStore` with a `getServerSnapshot`. For ids I use `useId`. I only use `suppressHydrationWarning` on a single text node like a timestamp, never as a blanket fix.\n\nAfterwards I watch the hydration error rate per release in error tracking.",
+          keyPoints: [
+            'First client render must equal the server HTML',
+            'Common causes: time, random, locale, window reads, invalid nesting, extensions',
+            'Mismatch forces client re-render of a boundary, losing the SSR benefit',
+            'Fix by rendering deterministically then updating after mount',
+            'suppressHydrationWarning is a narrow escape hatch',
+          ],
+        },
+        {
+          id: 'rx-hydration-2',
+          kind: 'code-bug',
+          bridge: 'Good. Here is the component the stack trace points at. Where does the mismatch come from?',
+          interviewer: 'Which line makes server and client HTML differ?',
+          code: {
+            lang: 'tsx',
+            source:
+              "function SaleBanner({ endsAt }: { endsAt: number }) {\n  const label = new Date(endsAt).toLocaleString()\n  return <p>Sale ends {label}</p>\n}",
+          },
+          bugLines: [2],
+          explanation:
+            'toLocaleString uses the runtime locale and time zone. The server (often UTC, en-US) and the visitor differ, so the text differs. Format with a fixed locale and time zone, or render a placeholder first and set the local string in an effect after mount.',
+          fixedSource:
+            "function SaleBanner({ endsAt }: { endsAt: number }) {\n  const label = new Date(endsAt).toLocaleString('en-US', { timeZone: 'UTC' })\n  return <p>Sale ends {label} UTC</p>\n}",
+        },
+        {
+          id: 'rx-hydration-3',
+          kind: 'mcq',
+          bridge: 'Right. Now a layout decision that tempts people into the same trap.',
+          interviewer: 'A component needs to render differently on narrow screens. Which approach avoids a mismatch and extra work?',
+          options: [
+            { text: 'Check typeof window !== "undefined" in render and read window.innerWidth.', why: 'The server takes the false branch and the client the true one, so the first client render differs from the HTML. This is the classic cause.' },
+            { text: 'Add suppressHydrationWarning on the root.', why: 'It only silences the warning on that element. The DOM can still be wrong, and it does not extend to children.' },
+            { text: 'Use CSS media or container queries so both render the same markup, and only use JS for what CSS cannot express.', why: 'Correct. The markup is identical on server and client, and no JS runs for the layout switch.' },
+          ],
+          answerIndex: 2,
+        },
+        {
+          id: 'rx-hydration-4',
+          kind: 'oneword',
+          bridge: 'Good. Last one, for the label and input pairs we generate.',
+          interviewer: 'Which React hook generates ids that match between server and client, for linking a label to an input?',
+          accepted: ['useid', 'use id'],
+          explanation: 'useId produces an id that is stable across server and client renders. A counter or Math.random would differ between the two and cause a mismatch.',
+        },
+      ],
+      takeaway: 'Make the first client render identical to the server HTML, then diverge after mount. Treat a rising hydration error rate as a release regression.',
+    },
+
+    {
+      id: 'rx-error-boundaries',
+      title: 'Error boundaries and what they miss',
+      level: 'core',
+      setup: 'One failing widget took down the entire dashboard with a white screen last week.',
+      steps: [
+        {
+          id: 'rx-error-boundaries-1',
+          kind: 'open',
+          interviewer:
+            'A chart component threw during render and the whole app went blank. How do you contain that, and which errors would your fix still not catch?',
+          modelAnswer:
+            "In React an error thrown during render, with no boundary above it, unmounts the whole tree. That is the white screen. An error boundary catches errors thrown while rendering, in lifecycle methods and in constructors of everything below it, and renders a fallback instead. Boundaries are still class components with `getDerivedStateFromError` and `componentDidCatch`, so I use the `react-error-boundary` package rather than writing one.\n\nPlacement is a product decision. One at the route level so a bad page keeps the shell and navigation, and one around each independent widget, like a chart, so one failure does not blank its neighbours. The fallback needs a retry that resets state, usually via `resetKeys` or changing a `key`.\n\nWhat boundaries do not catch: errors in event handlers, in async code such as promises and `setTimeout`, in server-side rendering, and in the boundary itself. For those I use try/catch and report, plus a global `window.onerror` and `unhandledrejection` handler. With TanStack Query I can set `throwOnError` so fetch errors surface to the boundary.\n\nEvery caught error goes to error tracking with the component stack. I check that the fallback actually renders by throwing in a test.",
+          keyPoints: [
+            'Uncaught render error unmounts the whole tree',
+            'Boundaries catch render, lifecycle and constructor errors of descendants',
+            'Place at route and widget level with a reset path',
+            'Not caught: event handlers, async code, SSR, the boundary itself',
+            'Report with component stack; global handlers for the rest',
+          ],
+        },
+        {
+          id: 'rx-error-boundaries-2',
+          kind: 'mcq',
+          bridge: 'Good. Let me check the edge you listed.',
+          interviewer: 'Inside a widget under an error boundary, an onClick handler calls an async save function that rejects. What happens?',
+          options: [
+            { text: 'The boundary catches it and shows the fallback.', why: 'Boundaries only catch errors thrown during rendering and lifecycle, not in event handlers or promise rejections.' },
+            { text: 'The boundary does not see it. It becomes an unhandled promise rejection unless the handler catches and reports it.', why: 'Correct. You need try/catch in the handler, then set error state or report. Rethrowing from state during render would route it to the boundary if you want that.' },
+            { text: 'React retries the handler once, then shows the fallback.', why: 'React does not retry handlers or promise rejections.' },
+          ],
+          answerIndex: 1,
+        },
+        {
+          id: 'rx-error-boundaries-3',
+          kind: 'code-fill',
+          bridge: 'Right. Wire it up so a retry works after the user switches accounts.',
+          interviewer: 'Complete the boundary with a fallback and a reset trigger.',
+          lang: 'tsx',
+          template:
+            "<ErrorBoundary ___={<ChartFailed />} onError={reportToSentry} ___={[accountId]}>\n  <RevenueChart accountId={accountId} />\n</ErrorBoundary>",
+          blanks: [['fallback'], ['resetKeys']],
+          explanation:
+            'fallback is what renders after an error, and resetKeys clears the error state when any listed value changes, so switching accounts retries the chart instead of staying stuck on the fallback.',
+        },
+      ],
+      takeaway: 'Contain failures with boundaries at route and widget level, and handle event and async errors explicitly.',
     },
   ],
 }

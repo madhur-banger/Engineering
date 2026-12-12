@@ -636,7 +636,7 @@ export const topic: Topic = {
           lang: 'bash',
           template:
             'cat /sys/fs/cgroup/cpu.stat | grep ___\ncat /sys/fs/cgroup/___',
-          blanks: [['nr_throttled', 'throttled_usec'], ['cpu.max']],
+          blanks: [['nr_throttled'], ['cpu.max']],
           explanation:
             'cpu.stat reports nr_periods, nr_throttled and throttled_usec; rising nr_throttled means the container used its quota early in a period and was paused. cpu.max holds "quota period", for example 50000 100000 for half a CPU. On cgroup v1 the equivalents are cpu.cfs_quota_us and cpu.stat.',
         },
@@ -924,6 +924,65 @@ export const topic: Topic = {
       ],
       takeaway:
         'Memory leaks end in a kernel OOM kill with climbing VmRSS, socket leaks end in EMFILE with a climbing fd count; the evidence tells you which, and a good postmortem records it.',
+    },
+
+    // ───────────────────────── L. Disk full ─────────────────────────
+    {
+      id: 'linux-disk-full',
+      title: 'Disk full, inodes and deleted-but-open files',
+      level: 'core',
+      setup:
+        "It is 3am and a host is throwing 'No space left on device'. The interviewer wants the checks in the order you would run them.",
+      steps: [
+        {
+          id: 'linux-disk-full-1',
+          kind: 'open',
+          interviewer:
+            "Writes fail with 'No space left on device'. df -h shows /var at 100% but du -sh /var adds up to maybe a fifth of that. Separately, on another host df -h shows plenty of free space and writes still fail. Explain both.",
+          modelAnswer:
+            "Two different things. When df says full and du doesn't add up, the usual cause is **deleted-but-still-open files**. Someone ran `rm` on a big log while the process kept its file descriptor, so the directory entry is gone, du can't see it, but the inode and its blocks stay allocated until the last fd closes. I find them with `lsof +L1` or `lsof -nP | grep '(deleted)'`, then restart or signal the owning process so it reopens its logs. If I can't restart, I can truncate through the fd with `: > /proc/PID/fd/N`.\n\nWhen df shows free blocks but writes fail, I run `df -i`. A filesystem has a fixed number of inodes on ext4, and millions of tiny files, such as session files, mail spool or a runaway cache directory, can exhaust them before blocks run out. The fix is deleting the files, and the lasting fix is a retention job. XFS allocates inodes dynamically, so it mostly avoids this.\n\nOther suspects: ext4 reserves around 5 percent of blocks for root, so non-root writes fail while root still works. On container hosts, check `docker system df` and the json-file container logs under `/var/lib/docker`, which grow without bound unless you set `max-size` and `max-file`. Also check journald with `journalctl --disk-usage`.",
+          keyPoints: [
+            'df full but du small: deleted files still held open by a process',
+            'Find them with lsof +L1; restart the process or truncate via /proc/PID/fd',
+            'df -i checks inode exhaustion when blocks are free',
+            'Reserved root blocks, container logs and journald are the other usual suspects',
+            'Fix with retention and log rotation, not one-off cleanup',
+          ],
+          code: {
+            lang: 'bash',
+            caption: 'The order I run these in.',
+            source:
+              'df -h; df -i\nsudo lsof +L1\nsudo du -xh --max-depth=1 /var | sort -h | tail\ndocker system df\njournalctl --disk-usage',
+          },
+        },
+        {
+          id: 'linux-disk-full-2',
+          kind: 'oneword',
+          bridge: 'Right, so what do you type to list open files that have already been unlinked?',
+          interviewer: 'Which lsof option lists open files whose link count is below one, meaning deleted but still held open?',
+          accepted: ['+L1', 'L1', 'lsof +L1'],
+          explanation:
+            'lsof +L1 selects open files with a link count under 1, which are exactly the deleted-but-open files. The space comes back when the holder closes the fd or exits.',
+        },
+        {
+          id: 'linux-disk-full-3',
+          kind: 'code-bug',
+          bridge: 'Good. Here is the cron job someone wrote after the last incident. Does it fix it?',
+          interviewer: 'This job is meant to keep the app log under 1 GB, yet the disk keeps filling. Which line is the problem?',
+          code: {
+            lang: 'bash',
+            source:
+              '#!/bin/bash\nset -e\nLOG=/var/log/app/app.log\nif [ "$(stat -c %s "$LOG")" -gt 1073741824 ]; then\n  rm "$LOG"\nfi',
+          },
+          bugLines: [5],
+          explanation:
+            'The app still holds the old file open, so rm only unlinks the name and the blocks stay allocated while the app keeps writing to the invisible file. Truncate in place (or use logrotate with copytruncate, or have the app reopen its log on a signal).',
+          fixedSource:
+            '#!/bin/bash\nset -e\nLOG=/var/log/app/app.log\nif [ "$(stat -c %s "$LOG")" -gt 1073741824 ]; then\n  truncate -s 0 "$LOG"\nfi',
+        },
+      ],
+      takeaway:
+        'df full with a small du means deleted-but-open files (lsof +L1); free space with failing writes means inodes (df -i); fix the retention, not just the symptom.',
     },
   ],
 }

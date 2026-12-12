@@ -452,7 +452,7 @@ export const topic: Topic = {
           interviewer:
             "How would you make the cluster reject unsigned images? Compare Kyverno and OPA Gatekeeper for this job, and tell me how you'd roll it out without breaking production.",
           modelAnswer:
-            "I would use an admission webhook that intercepts Pod creation, resolves the image to a digest, and verifies the signature and attestations before admitting. Kyverno has this built in with verifyImages rules, including keyless verification with identity and issuer, and it can mutate tags to digests. Gatekeeper is a general policy engine using Rego, and by itself it cannot reach the registry to verify signatures. It needs an external data provider such as Ratify. So for this specific job Kyverno is less moving parts. If we already run Gatekeeper for lots of other policy, I would weigh consistency against adding a provider.\n\nFor rollout I would start in audit mode, collect violations for a couple of weeks, and fix or exempt each one. Then I would enforce namespace by namespace, starting with the ones we own, and exclude system namespaces explicitly.\n\nThe operational risk is the webhook itself. If it fails closed and goes down, no pods can start, including the controller's own. I would run multiple replicas, exclude the policy engine's namespace, and decide the failure policy deliberately. I would watch admission latency and the denial rate.",
+            "I would use an admission webhook that intercepts Pod creation, resolves the image to a digest, and verifies the signature and attestations before admitting. Kyverno has this built in with verifyImages rules, including keyless verification with identity and issuer, and it can mutate tags to digests. Gatekeeper is a general policy engine using Rego, and by itself it cannot reach the registry to verify signatures. It needs an external data provider such as Ratify. So for this specific job Kyverno is less moving parts. If we already run Gatekeeper for lots of other policy, I would weigh consistency against adding a provider.\n\nFor rollout I would start in audit mode, collect violations for a couple of weeks, and fix or exempt each one. Then I would enforce namespace by namespace, starting with the ones we own, and exclude system namespaces explicitly.\n\nOne version caveat: newer Kyverno releases are steering people from ClusterPolicy toward the CEL-based policy types such as ImageValidatingPolicy, so check which API your version prefers before writing new policies.\n\nThe operational risk is the webhook itself. If it fails closed and goes down, no pods can start, including the controller's own. I would run multiple replicas, exclude the policy engine's namespace, and decide the failure policy deliberately. I would watch admission latency and the denial rate.",
           keyPoints: [
             'Admission webhook verifies signature before the pod is admitted',
             'Kyverno verifyImages is built in; Gatekeeper needs an external data provider',
@@ -758,8 +758,8 @@ export const topic: Topic = {
               why: 'This is the base repository name, set by the repo owner rather than the contributor, so it is not controllable by the PR author.',
             },
             {
-              text: 'github.event.head_commit.message',
-              why: 'Commit messages are written by the committer, so they are attacker-controlled input.',
+              text: 'github.event.pull_request.body',
+              why: 'The description is free text written by the PR author, so it is attacker-controlled input.',
             },
           ],
           answerIndex: 2,
@@ -1010,7 +1010,7 @@ export const topic: Topic = {
           interviewer:
             "You've shown the demo. A product team asks, 'what does this cost us, and what do we get?' How do you answer, and how do you roll it out across 50 services?",
           modelAnswer:
-            "I would be concrete about cost: a few minutes of added pipeline time for SBOM, scan and signing, a small amount of YAML that lives in a shared reusable workflow rather than in each repo, and occasional build failures from fixable high-severity findings. What they get: a hard guarantee that only images built by our pipeline reach production, fast answers to the next big CVE, and a documented path for customer security questionnaires.\n\nFor rollout, I would not ask 50 teams to copy YAML. I would publish a reusable workflow that does build, scan, sign and attest, and move services onto it with a PR from the platform team. Because the workflow is shared, improvements like a new scanner version roll out centrally.\n\nOn the enforcement side, I would start in audit mode cluster-wide and publish a weekly report of services that would be blocked, which gives teams a deadline and a worklist. Then enforce for the production namespaces first.\n\nI would track adoption as the percentage of workloads with verified provenance, the number of exceptions and their age, and pipeline duration, so I can show we are not slowing teams down. If duration climbs, I cache the vulnerability database.",
+            "I would be concrete about cost: a few minutes of added pipeline time for SBOM, scan and signing, a small amount of YAML that lives in a shared reusable workflow rather than in each repo, and occasional build failures from fixable high-severity findings. What they get: strong assurance that only images built by our pipeline reach production, as long as enforcement has no unreviewed exceptions, fast answers to the next big CVE, and a documented path for customer security questionnaires.\n\nFor rollout, I would not ask 50 teams to copy YAML. I would publish a reusable workflow that does build, scan, sign and attest, and move services onto it with a PR from the platform team. Because the workflow is shared, improvements like a new scanner version roll out centrally.\n\nOn the enforcement side, I would start in audit mode cluster-wide and publish a weekly report of services that would be blocked, which gives teams a deadline and a worklist. Then enforce for the production namespaces first.\n\nI would track adoption as the percentage of workloads with verified provenance, the number of exceptions and their age, and pipeline duration, so I can show we are not slowing teams down. If duration climbs, I cache the vulnerability database.",
           keyPoints: [
             'Quantifies cost honestly: pipeline time and occasional failures',
             'States concrete benefits: provenance guarantee, CVE response, questionnaires',
@@ -1022,6 +1022,142 @@ export const topic: Topic = {
       ],
       takeaway:
         'Scan before you sign, operate on digests, verify exact signer identity at admission, and roll out through a shared reusable workflow with audit-first enforcement.',
+    },
+    // ───────────────────────── M. Package manager attacks ─────────────────────────
+    {
+      id: 'sc-pkg-attacks',
+      title: 'Install scripts, dependency confusion and stolen maintainer tokens',
+      level: 'core',
+      setup:
+        "The interviewer's company consumes thousands of npm and PyPI packages and also publishes a few internal ones under names that are not registered publicly.",
+      steps: [
+        {
+          id: 'sc-pkg-attacks-1',
+          kind: 'open',
+          interviewer:
+            "Walk me through how a malicious package actually executes on a developer laptop or CI runner, and what you'd change so a bad install is survivable.",
+          modelAnswer:
+            "The usual execution path is the install itself. npm runs preinstall, install and postinstall lifecycle scripts, and Python source distributions run arbitrary setup code at build time. So the attacker does not need you to import anything; installing is enough. The payload typically reads environment variables, ~/.npmrc, cloud credentials and SSH keys, and exfiltrates them. Recent npm worms used stolen publish tokens to push malicious versions of the victim's own packages, which is how they spread.\n\nThere are two entry routes. Typosquats and compromised maintainers I covered. The other is **dependency confusion**: you have an internal package named acme-billing, the build also consults a public index, and the resolver prefers the higher version number, so an attacker publishes acme-billing 99.0.0 publicly.\n\nWhat I change: install in CI with `--ignore-scripts` where the project allows it and run the few scripts that are genuinely needed explicitly; resolve through one internal proxy registry that serves internal names only from internal sources and uses scopes for npm; give installs no secrets and a network egress allowlist; and use a short cooldown on brand-new releases, since malicious versions are usually pulled within hours or days. Check your package manager version for built-in release-age settings.",
+          keyPoints: [
+            'Install-time execution via lifecycle scripts and build code',
+            'Payload targets environment secrets and tokens on the machine',
+            'Dependency confusion: higher public version wins when indexes are mixed',
+            'Controls: ignore-scripts, single proxy registry with scopes, no secrets at install',
+            'Cooldown on new releases as cheap insurance',
+          ],
+        },
+        {
+          id: 'sc-pkg-attacks-2',
+          kind: 'code-bug',
+          bridge: "You named dependency confusion, so find it in this Dockerfile.",
+          interviewer:
+            'The team publishes acme-billing to an internal index. Click the line that lets an attacker win with a higher public version.',
+          code: {
+            lang: 'text',
+            source:
+              'FROM python:3.12-slim@sha256:<digest>\nCOPY requirements.txt .\nRUN pip install --extra-index-url https://pypi.internal.acme.dev/simple -r requirements.txt\nCOPY . .',
+          },
+          bugLines: [3],
+          explanation:
+            'With --extra-index-url pip considers both PyPI and the internal index and picks the best matching version across them, so a public acme-billing 99.0.0 wins. Point --index-url at one internal proxy that mirrors PyPI and serves internal names only from internal storage, and add --require-hashes with a hashed lockfile.',
+          fixedSource:
+            'RUN pip install --index-url https://pypi.internal.acme.dev/simple --require-hashes -r requirements.txt',
+        },
+        {
+          id: 'sc-pkg-attacks-3',
+          kind: 'code-fill',
+          bridge: "Good. Now the npm side of containing install-time code.",
+          interviewer:
+            'Complete the command so CI installs exactly from the lockfile and does not run dependency lifecycle scripts.',
+          lang: 'bash',
+          template: 'npm ci --___',
+          blanks: [['ignore-scripts']],
+          explanation:
+            'npm ci installs strictly from the lockfile, and --ignore-scripts skips lifecycle scripts of dependencies. Packages that need a build step, such as native modules, must then be rebuilt explicitly, for example with npm rebuild for the specific package.',
+        },
+      ],
+      takeaway:
+        'Installing is execution. Use one proxy registry, scopes for internal names, hashed lockfiles, no secrets at install time, and treat scripts as opt-in.',
+    },
+
+    // ───────────────────────── N. Compromised action incident ─────────────────────────
+    {
+      id: 'sc-action-incident',
+      title: 'Responding to a compromised third-party action',
+      level: 'deep',
+      setup:
+        "A popular third-party GitHub Action your org uses was just reported compromised: its tags were repointed to code that prints runner secrets into the workflow logs, as happened with tj-actions/changed-files in 2025.",
+      steps: [
+        {
+          id: 'sc-action-incident-1',
+          kind: 'open',
+          interviewer:
+            "It's 3am, the advisory is public and about 300 repos in our org might use that action. What do you do in the first hours, in order?",
+          modelAnswer:
+            "First, find exposure, not fix it. I search the org for workflows referencing the action, with code search or by cloning and grepping, and then list which runs executed in the compromise window. That tells me which repos actually ran the bad code and which secrets those jobs could see, including ones passed via env and the GITHUB_TOKEN.\n\nSecond, stop the bleeding. Disable or block the action through the org's allowed-actions setting, which is faster than 300 pull requests. Then pin the replacement to a full commit SHA that predates the compromise, or remove the dependency.\n\nThird, assume any secret available to an affected run is burned. I rotate those, starting with cloud and publish credentials, and I look at the logs of those runs for printed secrets. In the 2025 incident they were written to logs in an encoded form, and public repo logs are readable by anyone, so I also treat those as disclosed. For cloud access that used OIDC, I check the audit trail for use of the role from unexpected places.\n\nLast, afterwards: SHA pinning enforced by linter or org policy, and tighter default token permissions. I would track time to a complete exposure list, since that is the number that was slow.",
+          keyPoints: [
+            'Scopes exposure by workflow search and run history in the compromise window',
+            'Blocks the action org-wide before fixing individual repos',
+            'Rotates every secret reachable by affected runs, publish and cloud first',
+            'Checks logs and cloud audit trails for misuse; public logs count as disclosed',
+            'Follow-up: SHA pinning, minimal token permissions',
+          ],
+        },
+        {
+          id: 'sc-action-incident-2',
+          kind: 'mcq',
+          bridge: "Reasonable. One of your teams says they are safe because they pin to v4.",
+          interviewer:
+            'A team references the action as @v4 and says the pin protects them. Why is that wrong, and what would have protected them?',
+          options: [
+            {
+              text: 'v4 is a branch, so it always points at the newest code; SHA pinning is unrelated',
+              why: 'Version tags are usually tags, and the problem is that tags are mutable, not that they are branches.',
+            },
+            {
+              text: 'The tag was repointed to the malicious commit, so their next run executed it; a full commit SHA reference would have stayed on the old content',
+              why: 'A tag is just a movable pointer. A full SHA names immutable content, so repointing tags does not change what a pinned workflow runs, provided the SHA itself predates the compromise.',
+            },
+            {
+              text: 'Pinning protects only private repositories',
+              why: 'Pinning works the same for public and private repositories.',
+            },
+            {
+              text: 'They are safe, because GitHub scans tags for malware before each run',
+              why: 'There is no such pre-run scan of third-party actions; trust comes from the reference you choose.',
+            },
+          ],
+          answerIndex: 1,
+        },
+        {
+          id: 'sc-action-incident-3',
+          kind: 'mcq',
+          bridge: "Right. Last point: which exposure do you rotate first?",
+          interviewer:
+            'The affected job had a short-lived GITHUB_TOKEN, an npm publish token stored as a secret, and an OIDC role for deploying to production. Which do you deal with first?',
+          options: [
+            {
+              text: 'The GITHUB_TOKEN, because it is the most powerful',
+              why: 'It expires when the job ends, so it matters only if the attacker used it during the run. Check, but it is not the first thing to rotate.',
+            },
+            {
+              text: 'The npm publish token and a review of the production role trust and audit logs; they outlive the run or grant production reach',
+              why: 'A durable publish token can be used at any time by whoever saw it. The OIDC role gives no stored secret, but you should confirm its trust policy is pinned to the repository and ref and look for unexpected role assumptions.',
+            },
+            {
+              text: 'Nothing, since the logs were deleted',
+              why: 'Deleting logs afterwards does not undo disclosure; the data may already have been copied.',
+            },
+            {
+              text: 'Only secrets that appear in the advisory',
+              why: 'Advisories list indicators, not your exposure. You rotate by what the job could access.',
+            },
+          ],
+          answerIndex: 1,
+        },
+      ],
+      takeaway:
+        'Scope by what each affected run could access, block the action centrally, rotate durable secrets first, and pin actions by SHA so tag repointing cannot reach you.',
     },
   ],
 }

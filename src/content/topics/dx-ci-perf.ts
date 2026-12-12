@@ -105,7 +105,7 @@ jobs:
           lang: 'yaml',
           template: `- uses: actions/setup-node@v4
   with:
-    node-version: 20
+    node-version: 22
     cache: ___
 - run: ___`,
           blanks: [['npm'], ['npm ci']],
@@ -143,7 +143,7 @@ jobs:
             lang: 'text',
             caption: 'Dependencies in their own layer, source last.',
             source: `# syntax=docker/dockerfile:1
-FROM node:20-slim
+FROM node:22-slim
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
@@ -159,7 +159,7 @@ CMD ["node", "dist/server.js"]`,
           interviewer: 'Click the line that makes every code change reinstall dependencies.',
           code: {
             lang: 'text',
-            source: `FROM node:20-slim
+            source: `FROM node:22-slim
 WORKDIR /app
 COPY . .
 RUN npm ci
@@ -249,7 +249,7 @@ COPY . .`,
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: npx turbo run build test`,
@@ -268,7 +268,7 @@ COPY . .`,
             },
             {
               text: 'The environment variable was not declared as a task input, so changing it did not change the hash',
-              why: 'If the hash does not include the variable, the task looks unchanged and the old output is replayed. Declaring the variable as an input fixes it.',
+              why: 'If the hash does not include the variable, the task looks unchanged and the old output is replayed. Declaring the variable as an input fixes it. Newer Turborepo versions filter undeclared env vars out of the task by default, so the same gap can instead show up as a missing value, which is why the env list in the task config matters.',
             },
             {
               text: 'Remote caching only works for tests, not for builds',
@@ -358,7 +358,7 @@ COPY . .`,
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
@@ -1140,6 +1140,71 @@ command -v docker >/dev/null || { echo "docker not found: install Docker Desktop
       ],
       takeaway:
         'Consistent commands, actionable errors and docs verified by CI cut toil more than another framework would.',
+    },
+
+    // ───────────────────────── 12. Merge queue ─────────────────────────
+    {
+      id: 'dx-merge-queue',
+      title: 'Merge queues and keeping main green',
+      level: 'core',
+      setup:
+        "Two PRs were each green on their own, and main went red as soon as both merged. The interviewer asks how you stop that.",
+      steps: [
+        {
+          id: 'dx-merge-queue-1',
+          kind: 'open',
+          interviewer:
+            "Main breaks about twice a week because two PRs that each passed CI conflict semantically once both land. How do you fix that, and what does it cost?",
+          modelAnswer:
+            "Each PR was tested against the main of an hour ago, not against main plus the PRs merged since. A **merge queue** fixes exactly that: when a PR is approved, it joins a queue, the queue builds a temporary branch of current main plus that PR (and the PRs ahead of it), runs CI on that combination, and only merges if it's green. Main only ever receives commits that were tested in their final position.\n\nThe costs are real. CI runs again on every queued change, so CI spend and queue latency go up. To contain that I'd tune the queue: batch several PRs per build with a group size, so one run validates a few changes, and run only the required checks in the queue, with the slow suites kept on a nightly. The other cost is bisecting when a batch fails: the queue ejects the offender and retests the rest.\n\nThe gotcha that stalls everyone the first time: required workflows must also trigger on the `merge_group` event, otherwise the queue entry waits forever for statuses that never get reported. And path filters interact badly with it, so the required check names must report in both contexts.\n\nI'd weigh it against the alternative of requiring branches to be up to date before merging. That is simpler but serializes everyone into rebase-and-wait loops, which is worse beyond a handful of contributors. I'd measure red-main minutes per week and median time from approval to merge.",
+          keyPoints: [
+            'PRs tested against stale main cause semantic conflicts',
+            'Queue builds main plus the PR, merges only if green',
+            'Costs: extra CI runs and queue latency, mitigated by batching and a trimmed required set',
+            'Workflows must trigger on merge_group',
+            'Compares against require-up-to-date branches and measures red-main time',
+          ],
+          code: {
+            lang: 'yaml',
+            source:
+              "on:\n  pull_request:\n  merge_group:\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: npm ci && npm test",
+          },
+        },
+        {
+          id: 'dx-merge-queue-2',
+          kind: 'code-bug',
+          bridge: "Right. Here is a team that enabled the queue and now every PR sits in it forever.",
+          interviewer: 'Click the line that makes queue entries wait forever for the required check.',
+          code: {
+            lang: 'yaml',
+            source:
+              "name: ci\non:\n  pull_request:\n  push:\n    branches: [main]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test",
+          },
+          bugLines: [3],
+          explanation:
+            'The merge queue runs checks on a temporary merge_group branch, and this workflow has no merge_group trigger, so the required test check is never reported and the queue entry times out. Add merge_group to the on: block.',
+          fixedSource:
+            "  pull_request:\n  merge_group:",
+        },
+        {
+          id: 'dx-merge-queue-3',
+          kind: 'open',
+          bridge: "Good. Different angle: it is Monday and main has been red for an hour with people queuing behind it.",
+          interviewer:
+            "Main is red right now, nobody can merge, and three people say it is not their change. What do you do, and what policy do you put in place so it is shorter next time?",
+          modelAnswer:
+            "First, restore green, then find who owns it. I look at the first failing commit on main, not the latest, and if the cause is a recent merge, I **revert it** right away rather than debugging on a red trunk. A revert PR is quick to review and gets everyone unblocked. If the failure doesn't line up with a commit, I suspect infrastructure or a flake: an expired token, a registry outage, a moved base image tag, or a test that depends on the date. I'd rerun on the previous green commit to tell the two apart.\n\nWhile that's going, I announce it in the team channel so nobody keeps merging into red, and pause the queue or require a green main if that's configurable.\n\nFor the policy: a written rule that a broken main is top priority, with the author of the culprit commit responsible for revert or fix within a fixed time, say thirty minutes. Revert first is the default. I'd also make it hard to get here: merge queue, required checks that really cover the build, and alerts when main is red for more than ten minutes, routed to whoever merged last.\n\nThe measures are minutes of red main per week and time to revert. The goal is that a red main is rare and short, and that nobody needs a hero to fix it.",
+          keyPoints: [
+            'Finds the first failing commit and reverts first',
+            'Distinguishes a bad change from infrastructure or flaky causes by rerunning a known-good commit',
+            'Tells the team and pauses merges into a red trunk',
+            'Written policy with owner and time limit for fixing main',
+            'Prevention with a merge queue, alerts, and metrics on red-main time',
+          ],
+        },
+      ],
+      takeaway:
+        'Test the merge result, not the branch: a merge queue with merge_group triggers keeps main green, and a revert-first policy keeps red spells short.',
     },
   ],
 }

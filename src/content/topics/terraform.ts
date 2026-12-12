@@ -20,7 +20,7 @@ export const topic: Topic = {
           interviewer:
             "A team commits terraform.tfstate to the repo and two people applied last week and clobbered each other. Explain what state is for, and what you'd move them to.",
           modelAnswer:
-            "State is Terraform's record of which real object each resource block maps to, plus the attributes it last saw. Without it, Terraform can't tell that `aws_s3_bucket.logs` is bucket acme-logs, so it can't compute a diff or know what to destroy. It also caches attributes and tracks dependencies so plan is fast.\n\nGit is the wrong home for it. There's no locking, so two concurrent applies race and one overwrites the other. And state contains every attribute of every resource in plain text, including database passwords and generated keys, even when the variables are marked sensitive. Anyone with repo read access gets them.\n\nI would move to a remote backend: an S3 bucket with versioning, encryption and a locked-down bucket policy, plus locking. Classically that's a DynamoDB table; newer Terraform versions can lock with a lock file in S3 itself. Then access to state becomes an IAM question, and I can audit it. I'd also remove the old file from git history if it held secrets, and rotate those secrets, because deleting the file doesn't un-leak them.",
+            "State is Terraform's record of which real object each resource block maps to, plus the attributes it last saw. Without it, Terraform can't tell that `aws_s3_bucket.logs` is bucket acme-logs, so it can't compute a diff or know what to destroy. It also caches attributes and tracks dependencies so plan is fast.\n\nGit is the wrong home for it. There's no locking, so two concurrent applies race and one overwrites the other. And state contains every attribute of every resource in plain text, including database passwords and generated keys, even when the variables are marked sensitive. Anyone with repo read access gets them.\n\nI would move to a remote backend: an S3 bucket with versioning, encryption and a locked-down bucket policy, plus locking. Classically that's a DynamoDB table; current Terraform can lock with a lock file in S3 itself (`use_lockfile`), and the DynamoDB option is deprecated, so I'd use that on new setups and check the version I'm on. Then access to state becomes an IAM question, and I can audit it. I'd also remove the old file from git history if it held secrets, and rotate those secrets, because deleting the file doesn't un-leak them.",
           keyPoints: [
             'State maps config addresses to real resource IDs and caches attributes',
             'Git has no locking, so concurrent applies race',
@@ -30,9 +30,9 @@ export const topic: Topic = {
           ],
           code: {
             lang: 'hcl',
-            caption: 'Remote state with encryption and a lock table.',
+            caption: 'Remote state with encryption and native S3 locking (older setups use dynamodb_table instead).',
             source:
-              'terraform {\n  backend "s3" {\n    bucket         = "acme-tf-state"\n    key            = "prod/network.tfstate"\n    region         = "eu-west-1"\n    encrypt        = true\n    dynamodb_table = "tf-locks"\n  }\n}',
+              'terraform {\n  backend "s3" {\n    bucket       = "acme-tf-state"\n    key          = "prod/network.tfstate"\n    region       = "eu-west-1"\n    encrypt      = true\n    use_lockfile = true\n  }\n}',
           },
         },
         {
@@ -103,7 +103,7 @@ export const topic: Topic = {
           interviewer:
             "You're splitting a monolith config in two. A bucket, a queue and an IAM role must move to the new config without being destroyed. Walk me through how you'd do it safely.",
           modelAnswer:
-            "The goal is to change which state owns the objects without touching the real infrastructure. First I'd take a backup with `terraform state pull`. Then the resources get adopted by the new config: write the resource blocks there, and import each one, either with `terraform import` or, better, with `import` blocks so the adoption is reviewed in a plan. Then I remove them from the old state with `terraform state rm`, or with a `removed` block using `destroy = false`, so Terraform forgets them without deleting them.\n\nOrder matters. I'd import into the new state first, confirm the new plan is empty, and only then remove from the old one. If I removed first and the import failed, I'd have unmanaged resources and a dangerous window where somebody could re-create them.\n\nInside one state, renames are handled with `moved` blocks, which are declarative, reviewable and work for module consumers too, instead of manual `state mv`. I'd run a plan after each step and require it to show no changes. I'd also do it with a lock held and announce a freeze on both configs.",
+            "The goal is to change which state owns the objects without touching the real infrastructure. First I'd take a backup with `terraform state pull`. Then the resources get adopted by the new config: write the resource blocks there, and import each one, either with `terraform import` or, better, with `import` blocks so the adoption is reviewed in a plan. Then I remove them from the old state with `terraform state rm`, or with a `removed` block containing `lifecycle { destroy = false }`, so Terraform forgets them without deleting them.\n\nOrder matters. I'd import into the new state first, confirm the new plan is empty, and only then remove from the old one. If I removed first and the import failed, I'd have unmanaged resources and a dangerous window where somebody could re-create them.\n\nInside one state, renames are handled with `moved` blocks, which are declarative, reviewable and work for module consumers too, instead of manual `state mv`. I'd run a plan after each step and require it to show no changes. I'd also do it with a lock held and announce a freeze on both configs.",
           keyPoints: [
             'Backup first with state pull; state versioning as the safety net',
             'Import into the new state before removing from the old',
@@ -229,13 +229,13 @@ export const topic: Topic = {
           id: 'tf-state-recovery-4',
           kind: 'code-fill',
           bridge: 'Good. To close, tighten the backend so this class of problem is easier to survive.',
-          interviewer: 'Fill in the S3 backend so state is encrypted and uses a DynamoDB table for locking.',
+          interviewer: 'Fill in the S3 backend so state is encrypted and locked with a lock file in the bucket itself, no DynamoDB table.',
           lang: 'hcl',
           template:
-            'terraform {\n  backend "s3" {\n    bucket         = "acme-tf-state"\n    key            = "prod/network.tfstate"\n    region         = "eu-west-1"\n    encrypt        = ___\n    ___ = "tf-locks"\n  }\n}',
-          blanks: [['true'], ['dynamodb_table']],
+            'terraform {\n  backend "s3" {\n    bucket = "acme-tf-state"\n    key    = "prod/network.tfstate"\n    region = "eu-west-1"\n    encrypt = ___\n    ___ = true\n  }\n}',
+          blanks: [['true'], ['use_lockfile']],
           explanation:
-            'encrypt = true turns on server-side encryption for the state object, and dynamodb_table names the table whose item is used as the lock. Recent Terraform versions can also lock using a lock file in the bucket, which removes the table.',
+            'encrypt = true turns on server-side encryption for the state object, and use_lockfile = true makes Terraform write a lock object next to the state in S3, which removes the DynamoDB table. It needs a recent Terraform version, so check yours; older setups use dynamodb_table and it is deprecated in current releases.',
         },
       ],
       takeaway:
@@ -760,7 +760,7 @@ export const topic: Topic = {
           bridge: 'Good. Drift is after the fact. How do you prevent bad changes before they are applied?',
           interviewer: 'Explain policy as code for Terraform. What tools exist, what do they check, and where in the pipeline do they run?',
           modelAnswer:
-            "There are two layers. Static scanners like Checkov, tfsec or Trivy and tflint read the HCL, or the plan JSON, and flag known bad patterns: public S3 buckets, unencrypted volumes, security groups open to the world. Those are quick, come with large built-in rule sets, and I run them on every PR.\n\nFor organization-specific rules I use a policy engine evaluating the plan itself. `terraform show -json tfplan` gives the planned resource changes, and OPA with Conftest, or Sentinel if the team is on HCP Terraform or Terraform Enterprise, can enforce things like required tags, allowed regions, instance size limits, or no IAM wildcard. Evaluating the plan matters because it sees resolved values, not just expressions.\n\nI'd run them in the PR as a blocking check, with a documented exception path, and make failures say how to fix it. The trade-off is that rules need owners and maintenance, and too many false positives will lead people to suppress everything. I'd start with a small set of high-severity rules, track the suppression count, and treat the policies as code with their own tests. Policy is a guardrail, not a replacement for review.",
+            "There are two layers. Static scanners like Checkov, Trivy (which absorbed tfsec) and tflint read the HCL, or the plan JSON, and flag known bad patterns: public S3 buckets, unencrypted volumes, security groups open to the world. Those are quick, come with large built-in rule sets, and I run them on every PR.\n\nFor organization-specific rules I use a policy engine evaluating the plan itself. `terraform show -json tfplan` gives the planned resource changes, and OPA with Conftest, or Sentinel if the team is on HCP Terraform or Terraform Enterprise, can enforce things like required tags, allowed regions, instance size limits, or no IAM wildcard. Evaluating the plan matters because it sees resolved values, not just expressions.\n\nI'd run them in the PR as a blocking check, with a documented exception path, and make failures say how to fix it. The trade-off is that rules need owners and maintenance, and too many false positives will lead people to suppress everything. I'd start with a small set of high-severity rules, track the suppression count, and treat the policies as code with their own tests. Policy is a guardrail, not a replacement for review.",
           keyPoints: [
             'Static scanners such as Checkov and tflint check HCL or plan JSON',
             'Policy engines such as OPA/Conftest or Sentinel evaluate the plan JSON',
@@ -1035,6 +1035,77 @@ export const topic: Topic = {
       ],
       takeaway:
         'The deliverable is the whole system: small modules with narrow interfaces, versioned releases, a reviewed and gated pipeline, and a scheduled check that tells you when reality diverges.',
+    },
+    {
+      id: 'tf-provider-pinning',
+      title: 'Provider pinning, the lock file and -target',
+      level: 'core',
+      setup: 'A pipeline that passed yesterday now shows unexpected changes, and nobody touched the code. The interviewer asks what you check.',
+      steps: [
+        {
+          id: 'tf-provider-pinning-1',
+          kind: 'open',
+          interviewer:
+            'A plan that was clean on Friday shows dozens of changes on Monday and nobody merged anything. What are your suspects, and how do you make that class of surprise impossible?',
+          modelAnswer:
+            "First suspect is the **provider version**. If `required_providers` has no constraint, or a loose one like `>= 5.0`, a fresh `init` on a new runner pulls the latest provider, and a new major or minor can change defaults, split a resource, or start reading attributes differently. Second is drift, which I can separate by running `plan -refresh-only`. Third is a module pinned to a branch, and fourth is a data source whose result changed, like an AMI lookup returning a newer image.\n\nTo make provider surprises impossible, I constrain versions in `required_providers` with a pessimistic range like `~> 5.40`, and I **commit `.terraform.lock.hcl`**, which records the exact provider version and checksums. `init` then installs exactly those, and upgrades happen only on purpose with `init -upgrade` in a PR that shows the plan. Because the lock file only has checksums for the platform where it was generated, I run `terraform providers lock` for the platforms the team and CI use, typically linux_amd64 and darwin_arm64, so CI doesn't fail verification or silently skip it.\n\nI'd have Renovate bump providers one at a time so a diff can be attributed. For AMI lookups I pin the image ID or only update it deliberately.",
+          keyPoints: [
+            'Suspects: unpinned provider, drift, branch-pinned module, data source results',
+            'Constrain providers in required_providers and commit .terraform.lock.hcl',
+            'init -upgrade only on purpose, in a PR with a plan',
+            'terraform providers lock for every platform you run on',
+            'Bot PRs one provider at a time',
+          ],
+          code: {
+            lang: 'hcl',
+            source:
+              'terraform {\n  required_version = "~> 1.9"\n\n  required_providers {\n    aws = {\n      source  = "hashicorp/aws"\n      version = "~> 5.40"\n    }\n  }\n}\n\n# terraform providers lock -platform=linux_amd64 -platform=darwin_arm64',
+          },
+        },
+        {
+          id: 'tf-provider-pinning-2',
+          kind: 'code-bug',
+          bridge: 'Good. Here is the CI script for the plan job. It is part of why Monday looked different.',
+          interviewer: 'Which line lets the provider version move without anyone reviewing it?',
+          code: {
+            lang: 'bash',
+            source:
+              'set -euo pipefail\nterraform init -upgrade -input=false\nterraform plan -input=false -out=tfplan',
+          },
+          bugLines: [2],
+          explanation:
+            'init -upgrade ignores the versions recorded in the lock file and installs the newest provider allowed by the constraints, so every CI run can use a different provider than the one reviewed. Use plain init in CI so the committed lock file decides, and run init -upgrade deliberately in a dedicated PR.',
+          fixedSource:
+            'set -euo pipefail\nterraform init -input=false\nterraform plan -input=false -out=tfplan',
+        },
+        {
+          id: 'tf-provider-pinning-3',
+          kind: 'mcq',
+          bridge: 'Right. Now the shortcut people reach for when a big apply is scary.',
+          interviewer: 'A teammate wants to run terraform apply -target=aws_instance.web in the pipeline to ship just one fix. What is the right reaction?',
+          options: [
+            {
+              text: 'Fine, -target is the supported way to deploy a subset of resources.',
+              why: 'Terraform documents -target as an exception for recovery or special cases. Routine use leaves the rest of the config unapplied and state out of step with the code.',
+            },
+            {
+              text: 'Avoid it for routine delivery, because it skips the rest of the graph and can leave dependent resources and outputs stale. Use it only for incident recovery, then follow with a full plan.',
+              why: 'Correct. Terraform even prints a warning that the result may be incomplete. Split stacks by lifecycle so you do not need it.',
+            },
+            {
+              text: '-target is faster because it skips the state lock.',
+              why: 'Locking still applies. -target limits which resources are planned, not how state is locked.',
+            },
+            {
+              text: '-target also protects every other resource from being changed in any way.',
+              why: 'It only narrows the plan to the target and its dependencies. Other resources are simply not evaluated, which is exactly the risk.',
+            },
+          ],
+          answerIndex: 1,
+        },
+      ],
+      takeaway:
+        'Pin providers, commit the lock file, upgrade on purpose, and keep -target for emergencies, so a Monday plan matches the Friday one.',
     },
   ],
 }

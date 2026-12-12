@@ -74,7 +74,7 @@ export const topic: Topic = {
           interviewer:
             'Our API holds long-lived websocket connections, and every rolling deploy drops clients and causes a reconnect storm. How do you make a rolling update gentle?',
           modelAnswer:
-            "The goal is that no pod disappears while it still has work, and no new pod receives traffic before it is ready. On Kubernetes I would set `maxUnavailable: 0` with a modest `maxSurge`, so capacity never dips below what we have now. A real readiness probe makes sure a new pod only joins the endpoints when it can serve.\n\nOn the way down, the pod gets a SIGTERM and is removed from endpoints at about the same time, and those two are not synchronized. A short `preStop` sleep gives the load balancer time to stop sending new connections. Then the app handles SIGTERM by refusing new work, telling websocket clients to reconnect with jitter, and draining. `terminationGracePeriodSeconds` has to be longer than the drain.\n\nI would also make clients reconnect with exponential backoff and jitter, so a deploy cannot become a thundering herd. To confirm, I would watch the connection count, reconnect rate and 5xx rate during a deploy, and compare against a baseline day. If connections are very long-lived I might deploy in smaller waves, or move to blue/green and drain the old side slowly.",
+            "The goal is that no pod disappears while it still has work, and no new pod receives traffic before it is ready. On Kubernetes I would set `maxUnavailable: 0` with a modest `maxSurge`, so capacity never dips below what we have now. A real readiness probe makes sure a new pod only joins the endpoints when it can serve.\n\nOn the way down, the pod gets a SIGTERM and is removed from endpoints at about the same time, and those two are not synchronized. A short `preStop` sleep gives the load balancer time to stop sending new connections. Two details people miss: the `sleep` binary has to exist in the image (distroless images lack it, and newer Kubernetes versions have a native sleep lifecycle action, so check yours), and the preStop time counts against `terminationGracePeriodSeconds`. Then the app handles SIGTERM by refusing new work, telling websocket clients to reconnect with jitter, and draining. `terminationGracePeriodSeconds` has to be longer than the drain.\n\nI would also make clients reconnect with exponential backoff and jitter, so a deploy cannot become a thundering herd. To confirm, I would watch the connection count, reconnect rate and 5xx rate during a deploy, and compare against a baseline day. If connections are very long-lived I might deploy in smaller waves, or move to blue/green and drain the old side slowly.",
           keyPoints: [
             'maxUnavailable 0 plus readiness probe protects capacity',
             'preStop delay covers endpoint removal lag',
@@ -942,7 +942,7 @@ jobs:
           interviewer:
             'What are the DORA metrics, what does each tell you, and how would you improve them?',
           modelAnswer:
-            "There are four core ones, in two groups. **Deployment frequency** and **lead time for changes**, from commit to running in production, measure throughput. **Change failure rate**, the share of deployments that cause a failure needing remediation, and **time to restore service** measure stability. Recent versions of the research also discuss a reliability dimension alongside these, so I would not treat the four as the whole picture.\n\nThe main finding is that speed and stability are not a trade-off: good teams are strong on both, because they ship small changes often.\n\nTo improve them, I attack batch size first. Smaller changes, trunk-based development and flags raise frequency and cut lead time. A fast, reliable pipeline and automated testing cut lead time and failure rate. Progressive delivery with automatic rollback reduces blast radius and time to restore, and good observability with runbooks cuts detection and diagnosis time.\n\nI would measure these from systems of record, such as the deploy tool and the incident tracker, not from surveys. And I would warn against using them to rank individuals or teams: once a metric is a target, people game it, for instance by splitting deploys or by not declaring incidents. They are for finding bottlenecks in the system.",
+            "There are four core ones, in two groups. **Deployment frequency** and **lead time for changes**, from commit to running in production, measure throughput. **Change failure rate**, the share of deployments that cause a failure needing remediation, and **time to restore service** measure stability. The more recent DORA reports renamed the last one failed deployment recovery time and added deployment rework rate, with reliability tracked as a separate dimension, so I would check which version of the model a scorecard follows and not treat the four as the whole picture.\n\nThe main finding is that speed and stability are not a trade-off: good teams are strong on both, because they ship small changes often.\n\nTo improve them, I attack batch size first. Smaller changes, trunk-based development and flags raise frequency and cut lead time. A fast, reliable pipeline and automated testing cut lead time and failure rate. Progressive delivery with automatic rollback reduces blast radius and time to restore, and good observability with runbooks cuts detection and diagnosis time.\n\nI would measure these from systems of record, such as the deploy tool and the incident tracker, not from surveys. And I would warn against using them to rank individuals or teams: once a metric is a target, people game it, for instance by splitting deploys or by not declaring incidents. They are for finding bottlenecks in the system.",
           keyPoints: [
             'Four metrics: deploy frequency, lead time, change failure rate, time to restore',
             'Throughput versus stability, and they correlate',
@@ -1032,12 +1032,14 @@ jobs:
           ],
           code: {
             lang: 'yaml',
-            caption: 'AnalysisTemplate checking the canary error ratio.',
+            caption: 'AnalysisTemplate checking the canary error ratio. The Rollout analysis step passes canary-hash, for example from podTemplateHashValue: Latest.',
             source: `apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
   name: error-rate
 spec:
+  args:
+    - name: canary-hash
   metrics:
     - name: error-ratio
       interval: 1m
@@ -1121,6 +1123,151 @@ spec:
       ],
       takeaway:
         'An AnalysisTemplate turns the SLO into an automated judge: promote on healthy metrics, abort and return to stable on failure, and reconcile Git through a revert or a fix-forward commit.',
+    },
+
+    // ───────────────────────── M. Rollback triage ─────────────────────────
+    {
+      id: 'rel-rollback-triage',
+      title: 'Ten minutes after a deploy: roll back or roll forward',
+      level: 'core',
+      setup:
+        "The pager goes off ten minutes after a release and error rates are climbing. The interviewer wants your first five moves.",
+      steps: [
+        {
+          id: 'rel-rollback-triage-1',
+          kind: 'open',
+          interviewer:
+            "Checkout 5xx jumped right after a deploy went out. You are the incident commander. What do you do in the first ten minutes, and how do you decide between rolling back and rolling forward?",
+          modelAnswer:
+            "Mitigate first, diagnose second. The cheapest question is: did anything ship near the start of the problem? I check the deploy markers on the error graph and the change feed, including feature flag flips and config changes, not just code. If one lines up, that change is my prime suspect.\n\nThen I pick the fastest safe mitigation, in this order: turn off a flag if the change was behind one, roll back the deploy, and only then think about fixing forward. Rollback is my default because it's a known-good state and takes minutes, whereas a fix-forward needs a diagnosis, a review and a full pipeline run while users are failing.\n\nI roll forward only when rolling back is unsafe: the release included a destructive migration or a data format change that the old version can't read, or the previous version has its own known bug. That's why compatibility with the previous version is a release gate, not a nicety.\n\nWhile one person does the mitigation, someone else posts status and keeps a timeline. After the rollback I confirm recovery on the SLI, not on the deploy tool saying done, keep the bad build quarantined, and only then start root cause. For Kubernetes the rollback is `rollout undo`, for Helm `helm rollback`, and with Argo CD I revert in Git, since an auto-synced app would just reapply the bad commit.",
+          keyPoints: [
+            'Mitigate before diagnosing; correlate with deploys, flags and config changes',
+            'Order of mitigations: flag off, rollback, then fix forward',
+            'Roll forward only when rollback is unsafe, such as destructive migrations',
+            'Verify recovery on the SLI, with separate roles for fixing and communicating',
+            'In GitOps, rollback means a Git revert',
+          ],
+          code: {
+            lang: 'bash',
+            source:
+              'kubectl rollout history deployment/api\nkubectl rollout undo deployment/api\nkubectl rollout status deployment/api --timeout=5m\nhelm rollback payments 14 --wait',
+          },
+        },
+        {
+          id: 'rel-rollback-triage-2',
+          kind: 'code-fill',
+          bridge: "Good. Show me the Kubernetes command you reach for.",
+          interviewer: 'Fill in the subcommand that reverts a Deployment to its previous ReplicaSet.',
+          lang: 'bash',
+          template: 'kubectl rollout ___ deployment/api',
+          blanks: [['undo']],
+          explanation:
+            'rollout undo reverts to the previous revision, or to a specific one with --to-revision. It relies on retained ReplicaSet history, so revisionHistoryLimit must not be zero, and under GitOps the cluster will drift from Git until you also revert the commit.',
+        },
+        {
+          id: 'rel-rollback-triage-3',
+          kind: 'mcq',
+          bridge: "Right. Now the GitOps wrinkle.",
+          interviewer:
+            'The app is managed by Argo CD with automated sync and self-heal on. You run the Kubernetes undo on the Deployment. What happens, and what is the correct rollback?',
+          options: [
+            {
+              text: 'The undo sticks, because Argo CD only reacts to Git changes',
+              why: 'Self-heal reverts out-of-band changes to live state, so the bad revision comes back within minutes.',
+            },
+            {
+              text: 'Argo CD reverts the undo to match Git, so the correct rollback is a Git revert of the bad commit, or pausing auto-sync first as a break-glass step',
+              why: 'Correct. Git is the desired state. Revert the commit and let Argo sync it, or pause automation explicitly if you need a faster manual path, and follow up in Git.',
+            },
+            {
+              text: 'The Deployment is deleted and recreated from Git',
+              why: 'Argo reapplies the manifest, it does not delete and recreate on drift.',
+            },
+            {
+              text: 'Argo CD ignores changes to Deployments by default',
+              why: 'It does not ignore them. Differences are flagged, and self-heal reverts them unless you configure ignoreDifferences.',
+            },
+          ],
+          answerIndex: 1,
+        },
+      ],
+      takeaway:
+        'Mitigate first: flag off, then rollback, roll forward only when the old version cannot run. Under GitOps the rollback is a Git revert.',
+    },
+
+    // ───────────────────────── N. Signing and provenance ─────────────────────────
+    {
+      id: 'rel-signing-provenance',
+      title: 'Signing images and verifying provenance before deploy',
+      level: 'deep',
+      setup:
+        "The interviewer asks how you would prove, at deploy time, that the image in production came from your pipeline and nobody swapped it.",
+      steps: [
+        {
+          id: 'rel-signing-provenance-1',
+          kind: 'open',
+          interviewer:
+            "How do you prove the image running in prod was built by our CI from our repo, and not pushed by someone with registry access? Cover signing, provenance and where verification happens.",
+          modelAnswer:
+            "Digests tell me an image is unchanged, but not who built it. So I add a signature and an attestation to the digest.\n\nIn CI, after pushing, I sign the image **by digest** with cosign using keyless signing: the job's OIDC token gets exchanged for a short-lived certificate tied to the workflow identity, and the signature lands in a transparency log. No long-lived signing key sits in a secret. I also attach an SBOM and a build provenance attestation, for example in the SLSA provenance format, which records the repo, commit and workflow that built it.\n\nSigning alone proves nothing until something checks it, so verification must be enforced where it matters: an admission policy in the cluster, such as Kyverno or Sigstore's policy controller, that rejects images without a valid signature from the expected identity. The key detail is the policy pins the **certificate identity and issuer**, meaning this repo's release workflow, not just any valid Sigstore signature, because anyone can get a valid signature for their own identity.\n\nThe limits: it proves origin and integrity, not that the code is safe, so I still scan for vulnerabilities. It also needs a break-glass path and a rollout in audit mode first, since enforcing on day one will block legitimate system images.",
+          keyPoints: [
+            'Digest gives integrity; signature and provenance give origin',
+            'Keyless cosign signing with the job OIDC identity, by digest',
+            'SBOM and provenance attestations attached',
+            'Admission policy verifies signature and pins certificate identity and issuer',
+            'Roll out in audit mode first; signing does not mean the code is safe',
+          ],
+          code: {
+            lang: 'bash',
+            source:
+              'cosign sign --yes ghcr.io/acme/api@sha256:<digest>\ncosign verify ghcr.io/acme/api@sha256:<digest> \\\n  --certificate-identity-regexp "^https://github.com/acme/api/.github/workflows/release.yml@" \\\n  --certificate-oidc-issuer https://token.actions.githubusercontent.com',
+          },
+        },
+        {
+          id: 'rel-signing-provenance-2',
+          kind: 'code-bug',
+          bridge: "Good. Here is a release job that signs the image. A reviewer says the signature can end up on the wrong bits.",
+          interviewer: 'Click the line that makes the signature unreliable.',
+          code: {
+            lang: 'yaml',
+            source:
+              "permissions:\n  contents: read\n  id-token: write\n  packages: write\nsteps:\n  - id: push\n    run: ./build-and-push.sh\n  - run: cosign sign --yes ghcr.io/acme/api:latest",
+          },
+          bugLines: [8],
+          explanation:
+            'Signing a tag signs whatever the tag points to when the command resolves it, and tags can move between build and sign. Sign the digest returned by the push step, such as ghcr.io/acme/api@ followed by the digest output of the push step.',
+          fixedSource:
+            "  - run: cosign sign --yes ghcr.io/acme/api@\${{ steps.push.outputs.digest }}",
+        },
+        {
+          id: 'rel-signing-provenance-3',
+          kind: 'mcq',
+          bridge: "Right. Now the policy side, where teams get it wrong.",
+          interviewer:
+            'Your admission policy accepts any image with a valid Sigstore signature. Why is that not enough?',
+          options: [
+            {
+              text: 'Valid signatures expire after an hour, so deploys will fail',
+              why: 'The short-lived certificate matters at signing time, and verification uses the transparency log record. Expiry is not the core problem.',
+            },
+            {
+              text: 'Anyone can obtain a valid keyless signature for their own identity, so the policy must pin the expected workflow identity and OIDC issuer',
+              why: 'Correct. A signature proves who signed, so you have to say which identity you trust, otherwise an attacker signs a malicious image with their own account.',
+            },
+            {
+              text: 'Signatures only work for images under 100 MB',
+              why: 'Signatures attach to the digest and do not depend on image size.',
+            },
+            {
+              text: 'Sigstore signatures cannot be verified inside a cluster',
+              why: 'Admission controllers such as Kyverno and the Sigstore policy controller verify them in-cluster.',
+            },
+          ],
+          answerIndex: 1,
+        },
+      ],
+      takeaway:
+        'Sign the digest, attach provenance, and enforce verification at admission with a pinned workflow identity. Roll out in audit mode first.',
     },
   ],
 }

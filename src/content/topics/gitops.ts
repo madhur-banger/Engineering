@@ -126,7 +126,7 @@ export const topic: Topic = {
           kind: 'mcq',
           bridge: "That's a clear split. Now a scenario to see if the knobs are straight in your head.",
           interviewer:
-            'A teammate deletes the legacy-cron CronManifest file from the config repo and merges the PR. Auto-sync is on with prune off. What happens to the CronJob in the cluster?',
+            'A teammate deletes the legacy-cron.yaml CronJob manifest from the config repo and merges the PR. Auto-sync is on with prune off. What happens to the CronJob in the cluster?',
           options: [
             {
               text: 'It is deleted on the next sync because Git no longer declares it',
@@ -195,7 +195,7 @@ export const topic: Topic = {
           interviewer:
             'We need the schema migration Job to complete before the new Deployment rolls out, and a config resource to exist before either. How do sync waves and hooks help, and how does Argo CD know a wave is done?',
           modelAnswer:
-            "By default Argo CD applies everything in a sync roughly together. **Sync waves** let me order it: each resource gets an integer annotation, and Argo applies lower waves first, waits for them to be healthy, then moves on. Default is wave 0 and negatives are allowed. So a ConfigMap or Secret goes in wave -1, and the Deployment in a later wave.\n\n**Hooks** attach resources to phases of the sync: PreSync, Sync, PostSync, plus SyncFail. A migration Job as a PreSync hook runs and must succeed before the main sync begins. If it fails, the sync stops and the old version keeps serving, which is exactly what I want.\n\nArgo decides a wave is done using its **health assessment**: built-in checks for Deployments, StatefulSets, Jobs and so on, such as a Deployment having its updated replicas available. For custom resources, there is no built-in knowledge, so I would add a custom health check, written in Lua, or the wave will either not wait properly or hang.\n\nCaveat: the migration must be backwards compatible with the old app version, because old pods keep running during it. Hooks give ordering, not zero-downtime schema changes.",
+            "By default Argo CD applies everything in a sync roughly together. **Sync waves** let me order it: each resource gets an integer annotation, and Argo applies lower waves first, waits for them to be healthy, then moves on. Default is wave 0 and negatives are allowed. So a ConfigMap or Secret goes in wave -1, and the Deployment in a later wave.\n\n**Hooks** attach resources to phases of the sync: PreSync, Sync, PostSync, plus SyncFail. A migration Job as a PreSync hook runs and must succeed before the main sync begins. If it fails, the sync stops and the old version keeps serving, which is exactly what I want.\n\nArgo decides a wave is done using its **health assessment**: built-in checks for Deployments, StatefulSets, Jobs and so on, such as a Deployment having its updated replicas available. For custom resources, there is no built-in knowledge, so I would add a custom health check, written in Lua, or the wave will either not wait properly or hang.\n\nOne ordering trap: hooks run in their own phase before the main sync, so a PreSync Job cannot depend on a ConfigMap or Secret that ships in the same sync unless that resource is also a PreSync hook in an earlier wave. Second caveat: the migration must be backwards compatible with the old app version, because old pods keep running during it. Hooks give ordering, not zero-downtime schema changes.",
           keyPoints: [
             'Sync wave annotation orders resources; lower waves apply first and must be healthy',
             'PreSync, Sync, PostSync and SyncFail hooks attach work to sync phases',
@@ -413,7 +413,7 @@ export const topic: Topic = {
             },
             {
               text: 'helm upgrade --install --atomic --wait',
-              why: 'Correct. --install creates the release if missing, --wait blocks until resources are ready, and --atomic rolls back if the upgrade fails.',
+              why: 'Correct. --install creates the release if missing, --wait blocks until resources are ready, and --atomic rolls back if the upgrade fails (Helm 4 renames it --rollback-on-failure, so check your version).',
             },
             {
               text: 'helm template | kubectl apply -f -',
@@ -769,7 +769,7 @@ export const topic: Topic = {
             'apiVersion: external-secrets.io/v1beta1\nkind: ExternalSecret\nmetadata:\n  name: payments-db\nspec:\n  refreshInterval: 1h\n  secretStoreRef:\n    name: aws-secrets-manager\n    kind: ___\n  target:\n    name: payments-db\n  data:\n    - secretKey: password\n      ___:\n        key: prod/payments/db',
           blanks: [['ClusterSecretStore', 'SecretStore'], ['remoteRef']],
           explanation:
-            'secretStoreRef.kind selects a namespaced SecretStore or a cluster-wide ClusterSecretStore, and remoteRef points at the key in the external store. The apiVersion differs between ESO releases, so check the one installed.',
+            'secretStoreRef.kind selects a namespaced SecretStore or a cluster-wide ClusterSecretStore, and remoteRef points at the key in the external store. The apiVersion differs between ESO releases (recent ones serve external-secrets.io/v1 and are retiring v1beta1), so check the one installed.',
         },
         {
           id: 'gitops-secrets-4',
@@ -949,6 +949,134 @@ export const topic: Topic = {
       ],
       takeaway:
         'Give each mutable field exactly one owner, bootstrap with a root app, and remember Git covers desired state but not secrets keys or persistent data.',
+    },
+
+    // ───────────────────────── L. Sync debugging ─────────────────────────
+    {
+      id: 'gitops-sync-debug',
+      title: 'Argo CD sync stuck: what you check first',
+      level: 'core',
+      setup:
+        "It is 3 a.m. and an Argo CD app has been OutOfSync or SyncFailed for an hour. The interviewer asks you to narrate your triage.",
+      steps: [
+        {
+          id: 'gitops-sync-debug-1',
+          kind: 'open',
+          interviewer:
+            "An Argo CD app is stuck, either permanently OutOfSync right after a successful sync or failing with a sync error. Walk me through how you triage it, in order.",
+          modelAnswer:
+            "I first separate three different problems: Argo cannot produce manifests, Argo cannot apply them, or Argo applied them but keeps seeing a diff.\n\nFor the first, the app's conditions show a **ComparisonError** and the repo-server log has the Helm or Kustomize error: a bad chart value, an unreachable repo, a missing credential. A hard refresh, `argocd app get <app> --hard-refresh`, clears the manifest cache so I know I'm not looking at stale output.\n\nFor apply failures I read the sync result per resource. The usual suspects are a validating webhook rejecting the object, a CRD that isn't installed yet because ordering is wrong, RBAC on the Argo service account or AppProject restrictions, and the classic `metadata.annotations: Too long` on big CRDs, which is fixed with the `ServerSideApply=true` sync option.\n\nFor permanent OutOfSync after a clean sync, `argocd app diff <app>` shows the exact field. It's almost always a controller or admission webhook mutating the object, like defaulted fields, an injected sidecar, or an HPA owning replicas. I fix it with a narrow `ignoreDifferences` entry rather than disabling self-heal.\n\nOnly after that do I look at Argo's own health: repo-server or application-controller OOM kills and reconcile queue length in its metrics.",
+          keyPoints: [
+            'Separates manifest generation, apply, and permanent-diff failures',
+            'ComparisonError and repo-server logs; hard refresh to clear cache',
+            'Apply failures: webhooks, missing CRDs, RBAC or project limits, annotation size',
+            'argocd app diff finds the mutated field; fix with narrow ignoreDifferences',
+            'Checks Argo component health last',
+          ],
+          code: {
+            lang: 'bash',
+            source:
+              'argocd app get payments --hard-refresh\nargocd app diff payments\nargocd app sync payments --dry-run\nkubectl -n argocd logs deploy/argocd-repo-server --tail=100',
+          },
+        },
+        {
+          id: 'gitops-sync-debug-2',
+          kind: 'mcq',
+          bridge: "That is the order I use too. Let me check you know the annotation error.",
+          interviewer:
+            'Syncing a large CRD fails with "metadata.annotations: Too long: must have at most 262144 bytes". What is the cause and the fix?',
+          options: [
+            {
+              text: 'Client-side apply stores the whole manifest in the last-applied-configuration annotation; enable ServerSideApply=true so that annotation is not needed',
+              why: 'Correct. The annotation limit is about 256 KiB, big CRDs exceed it under client-side apply, and server-side apply tracks ownership in managedFields instead.',
+            },
+            {
+              text: 'The etcd database is full, so you must compact it',
+              why: 'An etcd space problem produces a different error. This one is a per-object annotation size limit.',
+            },
+            {
+              text: 'The Git repo file is too large, so split the CRD across several files',
+              why: 'Splitting the file does not shrink the single object that Kubernetes receives.',
+            },
+            {
+              text: 'Argo CD throttles syncs that exceed its rate limit, so wait and retry',
+              why: 'Rate limiting does not produce an annotation size error.',
+            },
+          ],
+          answerIndex: 0,
+        },
+        {
+          id: 'gitops-sync-debug-3',
+          kind: 'code-fill',
+          bridge: "Good. Put it in the Application.",
+          interviewer: 'Fill in the sync option that switches the app to server-side apply.',
+          lang: 'yaml',
+          template: 'spec:\n  syncPolicy:\n    syncOptions:\n      - ___=true',
+          blanks: [['ServerSideApply']],
+          explanation:
+            'ServerSideApply=true makes Argo use server-side apply, which avoids the last-applied annotation. It can also be set per resource with an annotation. Be aware it changes field ownership semantics, so test it on a non-critical app first.',
+        },
+      ],
+      takeaway:
+        'Triage in order: can Argo render, can Argo apply, why does it still diff. Hard refresh, app diff, and a narrow ignoreDifferences cover most 3 a.m. cases.',
+    },
+
+    // ───────────────────────── M. Deletion safety ─────────────────────────
+    {
+      id: 'gitops-delete-safety',
+      title: 'Cascading deletes: finalizers, prune and protecting stateful resources',
+      level: 'deep',
+      setup:
+        "A teammate deleted the root app-of-apps Application during a cleanup. The interviewer asks what could have happened and how you prevent it.",
+      steps: [
+        {
+          id: 'gitops-delete-safety-1',
+          kind: 'open',
+          interviewer:
+            "Someone deleted a parent Application and a namespace with a database volume in it disappeared. How can Argo CD cause that, and how do you design so one mistaken delete or prune can't take out stateful resources?",
+          modelAnswer:
+            "There are two paths. One is **prune**: a manifest removed from Git, or a path refactor that makes resources vanish from the render, gets pruned on the next sync. The other is the **resources finalizer** on an Application. With `resources-finalizer.argocd.argoproj.io` set, deleting the Application also deletes everything it manages, and with app-of-apps that cascades through the children. Without the finalizer, deleting the Application leaves the workloads running, which is the safer default for a root app.\n\nMy guardrails are layered. Root and platform apps don't carry the cascading finalizer. Stateful resources like PVCs and namespaces get the sync option annotation `argocd.argoproj.io/sync-options: Prune=false`, and `Delete=false` to survive an app deletion. In the ApplicationSet I set a deletion policy so removing an element doesn't remove the app. AppProjects restrict which destinations and kinds an app can touch, and RBAC limits who can delete Applications in prod.\n\nBeyond Argo, the volume's reclaim policy should be Retain and there should be tested backups, because guardrails fail. And the drill: delete a staging root app and check what survives.",
+          keyPoints: [
+            'Two paths: prune of resources missing from the render, and the resources finalizer cascade',
+            'Root and platform apps should not carry the cascading finalizer',
+            'Prune=false and Delete=false sync-option annotations on stateful resources',
+            'AppProject limits and RBAC on who can delete Applications',
+            'Retain reclaim policy and tested backups as the last line of defense',
+          ],
+          code: {
+            lang: 'yaml',
+            source:
+              "apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: payments-data\n  annotations:\n    argocd.argoproj.io/sync-options: Prune=false,Delete=false\nspec:\n  accessModes: [ReadWriteOnce]\n  resources:\n    requests:\n      storage: 50Gi",
+          },
+        },
+        {
+          id: 'gitops-delete-safety-2',
+          kind: 'oneword',
+          bridge: "Right. And what do you set on the volume itself so the data survives a deleted claim?",
+          interviewer: 'Which PersistentVolume reclaim policy keeps the underlying volume and data after its claim is deleted? One word.',
+          accepted: ['retain'],
+          explanation:
+            'Retain leaves the PersistentVolume and its data in place after the claim is deleted, so an operator can recover it. Delete, the default for dynamically provisioned storage classes in many setups, removes the backing volume.',
+        },
+        {
+          id: 'gitops-delete-safety-3',
+          kind: 'code-bug',
+          bridge: "Good. Here is a review for an app that is meant to keep its database safe.",
+          interviewer: 'The team says the database PVC is protected from being pruned, but it was pruned during a refactor. Click the line that is wrong.',
+          code: {
+            lang: 'yaml',
+            source:
+              "apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: payments-data\n  annotations:\n    argocd.argoproj.io/sync-option: Prune=false\nspec:\n  accessModes: [ReadWriteOnce]\n  resources:\n    requests:\n      storage: 50Gi",
+          },
+          bugLines: [6],
+          explanation:
+            'The annotation key is argocd.argoproj.io/sync-options (plural). A misspelled key is silently ignored, so the PVC had no protection. Add a CI check that greps rendered manifests for the exact key on stateful kinds.',
+          fixedSource:
+            "apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: payments-data\n  annotations:\n    argocd.argoproj.io/sync-options: Prune=false\nspec:\n  accessModes: [ReadWriteOnce]\n  resources:\n    requests:\n      storage: 50Gi",
+        },
+      ],
+      takeaway:
+        'Cascading deletes come from prune and finalizers. Keep finalizers off root apps, protect stateful kinds with sync-option annotations, and back it with Retain and restores.',
     },
   ],
 }

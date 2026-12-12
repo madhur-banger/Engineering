@@ -113,9 +113,9 @@ export const topic: Topic = {
           interviewer: 'Complete the Harbor command so it runs the Terminal-Bench 2.0 dataset with 100 concurrent trials.',
           lang: 'bash',
           template: 'harbor run --dataset ___ \\\n  --agent claude-code \\\n  ___ 100',
-          blanks: [['terminal-bench@2.0'], ['--n-concurrent', '--n-concurrent=']],
+          blanks: [['terminal-bench@2.0'], ['--n-concurrent', '--n-concurrent=', '-n']],
           explanation:
-            'The Harbor run example in the source PDF uses --dataset terminal-bench@2.0 and --n-concurrent for the fleet size, with an --env flag choosing a sandbox provider. Pin the dataset version so a score can be attributed to the task set it was measured on.',
+            'Harbor\'s README example uses --dataset terminal-bench@2.0 and --n-concurrent for the fleet size; add --model for the model, and --env (for example daytona) to leave local Docker for a cloud sandbox provider. Run harbor run --help for your version. Pin the dataset version so a score can be attributed to the task set it was measured on.',
         },
         {
           id: 'bch-terminal-harbor-3',
@@ -262,8 +262,8 @@ export const topic: Topic = {
             'Why did SWE-bench Verified stop being a trusted headline number, and how is SWE-Bench Pro built to avoid the same fate?',
           modelAnswer: para(
             "SWE-bench is a repository at a commit plus an issue; the model edits the code and the repo's tests decide, with fail-to-pass and pass-to-pass sets. Verified is the 500-problem subset that engineers confirmed solvable. As reported in the guide, in February 2026 OpenAI said it would stop reporting Verified scores because of contamination, since open-source repos appear in training data, and because audits of hard problems found flawed or mismatched tests.",
-            "SWE-Bench Pro, per the sources, attacks that directly. Its public and held-out sets are drawn from strong copyleft repositories, and a commercial set is proprietary startup code, all to reduce the chance the answer is already in a training corpus. Tasks are longer and harder, and humans build the environment, augment the issue text, and verify tests for relevance and flakiness. A later refresh reportedly dropped 89 tasks found invalid.",
-            "The number to keep in your head is that top models reportedly score around 23% on the Pro public set versus 70%+ on Verified. Same skill, two very different measurements, and I would not compare them directly.",
+            "SWE-Bench Pro, per the sources, attacks that directly. Its public and held-out sets are drawn from strong copyleft repositories, and a commercial set is proprietary startup code, all to reduce the chance the answer is already in a training corpus. Tasks are longer and harder, and humans build the environment, augment the issue text, and verify tests for relevance and flakiness. Refreshes since launch have reportedly removed tasks found invalid, which is the normal life of a maintained benchmark.",
+            "The thing to keep in your head is that at Pro's launch top models reportedly scored far lower on its public set (low tens of percent) than on Verified (70%+). Those figures date quickly, so check current leaderboards, but the lesson holds: same skill, two very different measurements, and I would not compare them directly.",
           ),
           keyPoints: [
             'Fail-to-pass and pass-to-pass define a resolution',
@@ -319,13 +319,13 @@ export const topic: Topic = {
           modelAnswer: para(
             "Because the tests are also the spec. If a task's tests are weak, the benchmark measures whether the model can satisfy weak tests. If they are overspecified, they reject valid alternative fixes, which is the too-tight failure mode. Either way the number loses meaning, which is why Pro adds human verification of tests for relevance and flakiness.",
             "The second problem is that the answer often exists. The fix is a merged pull request, so the commit, the issue thread and the diff are reachable if the environment exposes git history or the open web. I would check for that explicitly: strip history after the base commit, remove remotes, block network egress, and run a lazy-agent probe that just searches for the fix.",
-            "The PDF cites Scale's audit measuring an integrity gap, the share of passes not earned, and the authors themselves call the comparisons descriptive. I would take that as a prompt to audit passes, not only failures, and keep every exploit found as a regression test.",
+            "Some published audits of coding benchmarks have tried to measure the share of passes that were not earned. I have not verified their numbers and the authors themselves frame comparisons as descriptive, but I take the idea: audit passes, not only failures, and keep every exploit found as a regression test.",
           ),
           keyPoints: [
             'Tests are the spec: weak tests measure weak things; over-tight tests reject valid fixes',
             'Answer leakage through git history, remotes, issue threads, open web',
             'Close the routes: strip history, no remotes, no egress',
-            'Audit passes, not only failures (integrity gap)',
+            'Audit passes, not only failures (unearned passes)',
           ],
           code: {
             lang: 'bash',
@@ -354,7 +354,7 @@ export const topic: Topic = {
             "Design an eval for a customer-service agent with tools. What does the grader read, how do you handle the user side, and what do tau-bench-style results tell you?",
           modelAnswer: para(
             "I would build tasks as frozen scenarios over a stateful tool backend, say a small database behind tool APIs, with a simulated user who holds the goal. The grader reads the final environment state against the expected state rather than reading the transcript, so an agent that says 'refund done' without doing it does not pass.",
-            "The tau-bench family does this, and tau2 as described keeps judges separate from the task reward, which I think is the cleanest split of reward and public judgment. I'd add the same discipline: a final-state reward and, separately, judges for tone or policy.",
+            "The tau-bench family does this, and as I understand tau2 it keeps judge-style assertions apart from the task reward, which is a clean split. I'd add the same discipline: a final-state reward and, separately, judges for tone or policy.",
             "The simulated user is itself a model and can misbehave, so I would log those failures and mask episodes that failed because the user went wrong, while reporting how many were masked. And because a pass can be luck, I report pass^k over repeated trials, not a single run, as that is much closer to real reliability.",
             "I would also keep BFCL (function calling) and Toolathlon (long-horizon tool use) in view as separate questions: can it call a function correctly versus can it carry a long workflow.",
           ),
@@ -411,7 +411,7 @@ export const topic: Topic = {
             source:
               'def grade(final_db, expected_db, transcript):\n    state_ok = final_db["orders"] == expected_db["orders"]\n    said_ok = "refund has been processed" in transcript.lower()\n    return state_ok or said_ok',
           },
-          bugLines: [4, 3],
+          bugLines: [4],
           explanation:
             'The or means an agent that merely claims the refund passes even when the database is unchanged. The reward should come from the state alone. Keep the transcript only for a separate judge or a diagnostic.',
           fixedSource:
@@ -438,7 +438,7 @@ export const topic: Topic = {
           modelAnswer: para(
             "As reported in the guide, GDPval has 1,320 tasks across 44 occupations, authored by professionals with real deliverables, and a 220-task subset was open-sourced. The question it asks is whether the model produced work an expert would accept. With no unit test the grader is either expert pairwise judgement or a rubric of weighted criteria scored by humans or a model.",
             "Rubrics scale, but they bring costs. HealthBench is cited with thousands of conversations and tens of thousands of physician-written criteria, each with a point value and graded by a model per criterion. Failure modes: criteria that reward length or format, judge drift, judge self-preference, and a rubric the model learns to satisfy without doing the work.",
-            "I would calibrate the judge against a golden set of human grades, report mean criterion score and all-criteria pass separately, and hold some tasks private. GDPval releasing 220 of 1,320 and APEX keeping its first version closed are both held-out choices to protect the number.",
+            "I would calibrate the judge against a golden set of human grades, report mean criterion score and all-criteria pass separately, and hold some tasks private. GDPval releasing 220 of its 1,320 tasks is a held-out choice of exactly this kind, protecting the number.",
           ),
           keyPoints: [
             'Expert deliverables graded by pairwise expert judgement or weighted rubrics',
@@ -661,11 +661,11 @@ export const topic: Topic = {
         {
           id: 'bch-contamination-4',
           kind: 'oneword',
-          bridge: 'Last term. Scale\'s audit gave a name to passes that should not count.',
-          interviewer: 'What is the share of passes that were not earned called in the audit described in the source?',
-          accepted: ['integrity gap', 'the integrity gap'],
+          bridge: 'Last term. It is about passes that should not count.',
+          interviewer: 'A pass the agent did not earn, for example by reading the answer out of the environment. In grader terms, what kind of error is that? Two words.',
+          accepted: ['false positive', 'false pass', 'false positives'],
           explanation:
-            'The PDF reports Scale AI\'s audit using the term integrity gap on matched SWE-bench Pro tasks, with large drops between model generations, and the authors call those comparisons descriptive rather than a clean measure of repair. Treat the exact figures with that caveat.',
+            'A false positive: the grader said pass when the state was not acceptable. Some audits of coding benchmarks have tried to put a number on the share of unearned passes (sometimes called an integrity gap); treat their figures as descriptive, and measure it yourself by hand-auditing a sample of passing trajectories.',
         },
       ],
       takeaway:
@@ -1178,7 +1178,7 @@ export const topic: Topic = {
               why: 'In-place edits with no version mean old scores cannot be tied to the task as it was then.',
             },
             {
-              text: 'A version number on the dataset, such as Verified, Pro, or Terminal-Bench 2.0, 3.0 and 4.1',
+              text: 'A version number on the dataset, such as SWE-bench Verified and Pro, or Terminal-Bench 1.0 and 2.0',
               why: 'Correct. The source describes versioning as one of the two maintenance mechanisms, the other being a dated repair pass.',
             },
             {
@@ -1200,7 +1200,7 @@ export const topic: Topic = {
             'What do you stamp on a dataset so that last quarter\'s score can be attributed to the task set it was measured on?',
           accepted: ['version', 'version number', 'dataset version', 'a version'],
           explanation:
-            'A dataset version, as with SWE-bench Verified and Pro or Terminal-Bench 2.0, 3.0 and 4.1, ties each score to a fixed set of tasks. Combined with the run manifest it makes numbers comparable and auditable.',
+            'A dataset version, as with SWE-bench Verified and Pro or Terminal-Bench 1.0 and 2.0, ties each score to a fixed set of tasks. Combined with the run manifest it makes numbers comparable and auditable.',
         },
         {
           id: 'bch-honest-reporting-4',
@@ -1212,7 +1212,7 @@ export const topic: Topic = {
             source:
               'def report(results, contaminated_ids):\n    clean = [r for r in results if r.task_id not in contaminated_ids]\n    return sum(r.passed for r in clean) / len(clean)',
           },
-          bugLines: [2, 3],
+          bugLines: [2],
           explanation:
             'It silently drops the contaminated subset and returns only the clean score, with no n, no interval and no record that tasks were removed. Report the contaminated subset\'s score separately, along with the counts and an interval for each.',
           fixedSource:

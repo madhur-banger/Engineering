@@ -998,5 +998,120 @@ export const topic: Topic = {
       takeaway:
         'A scheduler is a min-heap with a tiebreaker, a condition-variable wait and a worker pool; once persisted, assume at-least-once execution and make handlers idempotent with leased claims.',
     },
+    {
+      id: 'lld-seat-booking',
+      title: 'Seat booking without double-selling',
+      level: 'deep',
+      setup: 'The interviewer picks a ticketing prompt, the movie-seat version of the inventory problem, and asks where the correctness really lives.',
+      steps: [
+        {
+          id: 'lld-seat-booking-1',
+          kind: 'open',
+          interviewer:
+            'Design seat selection for a ticketing app. Thousands of users open the same show, and two of them must never end up with the same seat. How do you model holds, payment and expiry, and where do you enforce the invariant?',
+          modelAnswer:
+            "I'd model a show's seats as rows with a status: free, held or booked. Selection is a two-step flow. First a hold, which reserves the seat for a short window, say five to ten minutes, while the user pays. Then a confirm after payment succeeds. A hold has an owner and a `held_until` timestamp.\n\nThe invariant lives in the database, not in application locks, because I run many instances and an in-process lock protects nothing. The hold is one conditional statement: `UPDATE seats SET status='held', held_by=:user, held_until=now()+interval '5 minutes' WHERE show_id=:s AND seat_id=:x AND (status='free' OR held_until < now())`, and I check the affected row count. One means I got it, zero means someone else did. No read-then-write.\n\nExpiry is lazy through that predicate, so an expired hold is simply claimable and I don't depend on a cron to release seats. A sweeper only tidies up and emits metrics. For several seats I do it in one transaction, ordered by seat id, all or nothing, so two users picking overlapping sets cannot deadlock.\n\nConfirm is also conditional: only if the seat is still held by this user. If the payment lands after the hold expired and someone else took it, I refund and tell the user. Confirm must be idempotent, keyed by the payment id, because webhooks are redelivered.",
+          keyPoints: [
+            'Hold then confirm, with an owner and an expiry',
+            'Invariant enforced by one conditional UPDATE and a row count check',
+            'In-process locks fail across instances',
+            'Lazy expiry in the predicate; multi-seat holds are ordered and atomic',
+            'Confirm is conditional and idempotent; late payment leads to a refund',
+          ],
+          code: {
+            lang: 'sql',
+            source:
+              "UPDATE seats\nSET status = 'held', held_by = :user, held_until = now() + interval '5 minutes'\nWHERE show_id = :show AND seat_id = :seat\n  AND (status = 'free' OR held_until < now());\n-- affected rows = 1 means the hold is yours",
+          },
+        },
+        {
+          id: 'lld-seat-booking-2',
+          kind: 'code-bug',
+          bridge: 'Good. Here is the hold function from a first implementation, which sold the same seat twice on launch day.',
+          interviewer: 'Which line allows two users to hold the same seat?',
+          code: {
+            lang: 'python',
+            source:
+              "def hold(db, show, seat, user):\n    cur = db.execute(\"UPDATE seats SET status='held', held_by=%s WHERE show_id=%s AND seat_id=%s\", (user, show, seat))\n    return cur.rowcount == 1",
+          },
+          bugLines: [2],
+          explanation:
+            "The UPDATE has no guard on the current status, so it matches the row whether or not it is free, rowcount is always 1 and the last writer wins. Add AND (status = 'free' OR held_until < now()) so only one concurrent statement can succeed.",
+          fixedSource:
+            "def hold(db, show, seat, user):\n    cur = db.execute(\"UPDATE seats SET status='held', held_by=%s, held_until=now() + interval '5 minutes' WHERE show_id=%s AND seat_id=%s AND (status='free' OR held_until < now())\", (user, show, seat))\n    return cur.rowcount == 1",
+        },
+        {
+          id: 'lld-seat-booking-3',
+          kind: 'mcq',
+          bridge: 'Right. Now the failure that support will actually hear about.',
+          interviewer: 'A user pays at minute six, after the five-minute hold expired and another user already holds the seat. What should confirm do?',
+          options: [
+            { text: 'Mark the seat booked for the paying user anyway, since they paid.', why: 'That steals the seat from the current holder and breaks the one-owner invariant.' },
+            { text: 'Reject the confirm because the hold is no longer theirs, refund the payment and tell the user, ideally after offering similar seats.', why: 'Correct. The conditional confirm fails, and the money side is compensated. Extending holds while a payment is in flight reduces how often this happens.' },
+            { text: 'Ignore the payment and wait for a manual review.', why: 'This leaves money taken with nothing delivered, and will not scale on a busy launch day.' },
+          ],
+          answerIndex: 1,
+        },
+      ],
+      takeaway: 'Put the no-double-booking invariant in one conditional write, hold with expiry, confirm idempotently, and compensate when payment arrives late.',
+    },
+
+    {
+      id: 'lld-state-machine',
+      title: 'State machines for orders and vending machines',
+      level: 'core',
+      setup: 'The interviewer asks you to model an order lifecycle, then compares it to the classic vending machine.',
+      steps: [
+        {
+          id: 'lld-state-machine-1',
+          kind: 'open',
+          interviewer:
+            'Model an order that moves through placed, paid, shipped, delivered, cancelled and refunded. Where do the transition rules live, and when would you use the State pattern instead of a transition table?',
+          modelAnswer:
+            "I keep the rules in one place that is easy to read. For an order I use an explicit transition table: a map from the current status to the set of statuses it may move to, and a single `transition(order, new_status)` function that raises a domain error for anything else. Terminal states like delivered have an empty set. That makes the whole lifecycle reviewable in ten lines, and tests can assert the table directly.\n\nI reach for the State pattern, a class per state, when behaviour differs by state, not only legality. A vending machine is the classic: inserting a coin, pressing select or cancelling do different things in the idle, has-money and dispensing states, so each state class implements those methods and the machine delegates. For an order, only legality differs, so a class per state would be ceremony.\n\nTwo production details. Transitions must be safe under concurrency, so I persist with a conditional update, `UPDATE orders SET status='shipped' WHERE id=:id AND status='paid'`, and treat zero rows as a lost race. And transitions driven by webhooks must be idempotent: receiving 'paid' for an order that is already paid is a no-op that returns success, not an error, otherwise the provider retries forever. Side effects like emails happen after the commit, via an outbox.",
+          keyPoints: [
+            'Transition table plus one guarded transition function',
+            'State pattern when behaviour, not just legality, varies per state',
+            'Conditional update guards against concurrent transitions',
+            'Idempotent handling of repeated webhook events',
+            'Side effects after commit, via an outbox',
+          ],
+          code: {
+            lang: 'python',
+            source:
+              'ALLOWED = {\n    "placed": {"paid", "cancelled"},\n    "paid": {"shipped", "refunded"},\n    "shipped": {"delivered"},\n    "delivered": set(),\n    "cancelled": set(),\n    "refunded": set(),\n}\n\n\ndef transition(order, new):\n    if new == order.status:\n        return order\n    if new not in ALLOWED[order.status]:\n        raise IllegalTransition(order.status, new)\n    order.status = new\n    return order',
+          },
+        },
+        {
+          id: 'lld-state-machine-2',
+          kind: 'code-bug',
+          bridge: 'Good. Someone shortened the table and left a hole. Find it.',
+          interviewer: 'Calling transition on a delivered order crashes with a KeyError instead of a clear domain error. Which line is the problem?',
+          code: {
+            lang: 'python',
+            source:
+              'ALLOWED = {"placed": {"paid", "cancelled"}, "paid": {"shipped", "refunded"}, "shipped": {"delivered"}}\n\n\ndef transition(order, new):\n    if new not in ALLOWED[order.status]:\n        raise IllegalTransition(order.status, new)\n    order.status = new',
+          },
+          bugLines: [5],
+          explanation:
+            'Terminal states are missing from the table, so indexing with the current status raises KeyError. List them with empty sets, or use ALLOWED.get(order.status, set()), so every illegal move becomes the same domain error.',
+          fixedSource:
+            'ALLOWED = {"placed": {"paid", "cancelled"}, "paid": {"shipped", "refunded"}, "shipped": {"delivered"}}\n\n\ndef transition(order, new):\n    if new not in ALLOWED.get(order.status, set()):\n        raise IllegalTransition(order.status, new)\n    order.status = new',
+        },
+        {
+          id: 'lld-state-machine-3',
+          kind: 'mcq',
+          bridge: 'Right. Now an operational question about events.',
+          interviewer: 'The payment provider sends the "paid" webhook twice for the same order. What should the handler do the second time?',
+          options: [
+            { text: 'Raise IllegalTransition and return a 500, since paid to paid is not allowed.', why: 'A 500 makes the provider retry, filling logs with errors for a harmless duplicate.' },
+            { text: 'Treat it as a no-op and return success, ideally keyed by the provider event id.', why: 'Correct. Duplicate delivery is normal for webhooks, so handlers must be idempotent.' },
+            { text: 'Process it again, which charges the customer twice.', why: 'The webhook reports a payment, it does not create one, but reprocessing could still duplicate side effects like emails or stock decrements.' },
+          ],
+          answerIndex: 1,
+        },
+      ],
+      takeaway: 'Keep lifecycle rules in one table, use the State pattern only when behaviour varies, and make transitions concurrency-safe and idempotent.',
+    },
   ],
 }

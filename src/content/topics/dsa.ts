@@ -20,7 +20,7 @@ export const topic: Topic = {
           id: 'dsa-hash-pointers-1',
           kind: 'open',
           interviewer:
-            'Given an array of integers and a target, return the indices of two numbers that add up to the target. Talk me through your approach, the complexity, and what edge cases you would check before and after the same problem on a sorted array.',
+            'Given an array of integers and a target, return the indices of two numbers that add up to the target. Talk me through your approach, the complexity, which edge cases you would check, and how the answer changes if the array is already sorted.',
           modelAnswer:
             "I would state the brute force first, which is two nested loops at O(n squared), then improve it. With a hash map from value to index I make one pass: for each number I look up `target - n` and, if it is there, I am done; otherwise I store the current number. That is O(n) time and O(n) space.\n\nThe ordering inside the loop is the edge case: I must check the map before inserting the current element, otherwise a single 3 with target 6 matches itself. Duplicates like [3, 3] still work because the second 3 finds the first one stored. I would also ask whether exactly one answer is guaranteed and what to return if there is none.\n\nIf the array is already sorted and I want O(1) extra space, I switch to two pointers: one at each end, move left up when the sum is too small and right down when it is too big. That is O(n) time, O(1) space, but it returns positions in the sorted array, so it only fits if I do not need original indices. My recommendation depends on those constraints, and I would say that out loud.",
           keyPoints: [
@@ -1086,6 +1086,118 @@ export const topic: Topic = {
       ],
       takeaway:
         'Clarify, example, brute force, optimise, then code and verify aloud. Narration is part of the answer.',
+    },
+    {
+      id: 'dsa-prefix-sums',
+      title: 'Prefix sums and hash maps',
+      level: 'core',
+      setup:
+        'The interviewer follows the window problem with a variant where negative numbers are allowed, which is the usual trap.',
+      steps: [
+        {
+          id: 'dsa-prefix-sums-1',
+          kind: 'open',
+          interviewer:
+            'Count the contiguous subarrays of an integer array that sum to k, where values can be negative. Why does a sliding window fail here, and what do you use instead?',
+          modelAnswer:
+            "A sliding window needs the sum to move in a known direction when I grow or shrink it. With negatives, growing the window can lower the sum, so I cannot tell when to move the left edge. That rules it out.\n\nThe tool is prefix sums. If `prefix[j] - prefix[i] == k`, then the subarray between i and j sums to k. So while scanning I keep a running total and a hash map of how many times each prefix value has occurred. At each position I add `counts[total - k]` to the answer, then record the current total. One pass, O(n) time, O(n) space. Brute force is O(n squared), or O(n cubed) if you re-sum.\n\nThe detail that fails most candidates is seeding the map with `{0: 1}`, which represents the empty prefix. Without it, subarrays that start at index zero are missed. I also record the total after looking up, not before, so I never pair an element with itself when k is zero.\n\nI would test: a single element equal to k, k equal to zero, all zeros, which gives many overlaps, and negatives that bring the sum back to a previous value. The same trick, with a map of first-seen index, solves the longest subarray with sum k.",
+          keyPoints: [
+            'Sliding window needs a monotonic sum, which negatives break',
+            'Prefix sum difference equals k, counted with a hash map',
+            'Seeds the map with {0: 1}',
+            'Looks up before recording the current total',
+            'O(n) time and space, with edge cases for k = 0 and all zeros',
+          ],
+          code: {
+            lang: 'python',
+            source:
+              'def subarray_sum(nums, k):\n    counts = {0: 1}\n    total = ans = 0\n    for n in nums:\n        total += n\n        ans += counts.get(total - k, 0)\n        counts[total] = counts.get(total, 0) + 1\n    return ans',
+          },
+        },
+        {
+          id: 'dsa-prefix-sums-2',
+          kind: 'code-bug',
+          bridge: 'Good, you named the seed. Here is the version that skips it.',
+          interviewer: 'subarray_sum([3], 3) should be 1 but returns 0. Click the line.',
+          code: {
+            lang: 'python',
+            source:
+              'def subarray_sum(nums, k):\n    counts = {}\n    total = ans = 0\n    for n in nums:\n        total += n\n        ans += counts.get(total - k, 0)\n        counts[total] = counts.get(total, 0) + 1\n    return ans',
+          },
+          bugLines: [2],
+          explanation:
+            'The empty prefix with sum 0 is missing from the map, so any subarray that starts at index 0 has no earlier prefix to pair with. Seed it with {0: 1}.',
+          fixedSource:
+            'def subarray_sum(nums, k):\n    counts = {0: 1}\n    total = ans = 0\n    for n in nums:\n        total += n\n        ans += counts.get(total - k, 0)\n        counts[total] = counts.get(total, 0) + 1\n    return ans',
+        },
+        {
+          id: 'dsa-prefix-sums-3',
+          kind: 'code-fill',
+          bridge: 'Right. Now the lookup itself.',
+          interviewer: 'Fill in the key to look up and the line that records the prefix.',
+          lang: 'python',
+          template:
+            'for n in nums:\n    total += n\n    ans += counts.get(___, 0)\n    counts[___] = counts.get(total, 0) + 1',
+          blanks: [['total - k', 'total-k'], ['total']],
+          explanation:
+            'If an earlier prefix equals total - k, the elements between it and here sum to k. The current total is recorded only after the lookup so an element is never paired with itself.',
+        },
+      ],
+      takeaway: 'Negatives break windows. Use prefix sums with a count map, seed the empty prefix, and look up before you record.',
+    },
+
+    {
+      id: 'dsa-hidden-costs',
+      title: 'Hidden costs that break your complexity claim',
+      level: 'core',
+      setup:
+        'The interviewer says your algorithm is O(n) on paper and asks why your solution times out on large input.',
+      steps: [
+        {
+          id: 'dsa-hidden-costs-1',
+          kind: 'open',
+          interviewer:
+            'Your BFS is O(V + E) on the whiteboard, but the real code times out on a million nodes. What standard-library operations do you check first for hidden linear costs?',
+          modelAnswer:
+            "I check the operations that look constant but are not. In Python, `list.pop(0)` and `list.insert(0, x)` shift every element, so using a list as a queue makes BFS quadratic. The fix is `collections.deque` with `popleft`. `x in some_list` is a linear scan, so membership checks belong on a set or dict. Slicing, `s[i:]`, copies, so a recursive function that slices its input is quadratic in disguise, and I pass indices instead. Repeated string concatenation in a loop can be quadratic as well, since CPython only sometimes optimises it, so I collect parts and use `''.join`.\n\nIn JavaScript, `array.shift()` is linear in most engines for big arrays, spreading into a new array on every iteration, `[...acc, x]` in a reduce, is quadratic, and `indexOf` and `includes` are linear. Using `Object` or `Map` for lookups fixes the membership case.\n\nThen constants: building tuples or objects per node, recursion depth limits, and keeping a visited set of strings instead of integers.\n\nI do not guess. I run a profiler, such as `cProfile` or the browser Performance panel, on a large input, and compare the growth when the input doubles. If time more than doubles, something is not linear.",
+          keyPoints: [
+            'list.pop(0) and insert(0) are O(n); use deque',
+            'Membership in a list is linear; use a set or dict',
+            'Slicing and repeated concatenation copy; pass indices, join once',
+            'JS shift and array spreading in loops are linear per call',
+            'Confirms with a profiler and a doubling test',
+          ],
+        },
+        {
+          id: 'dsa-hidden-costs-2',
+          kind: 'code-bug',
+          bridge: 'Good list. Here is the code that timed out.',
+          interviewer: 'Which line turns this O(V + E) traversal into a quadratic one?',
+          code: {
+            lang: 'python',
+            source:
+              'def bfs(graph, start):\n    queue = [start]\n    seen = {start}\n    order = []\n    while queue:\n        node = queue.pop(0)\n        order.append(node)\n        for nxt in graph[node]:\n            if nxt not in seen:\n                seen.add(nxt)\n                queue.append(nxt)\n    return order',
+          },
+          bugLines: [6],
+          explanation:
+            'list.pop(0) shifts every remaining element, so each dequeue costs O(n). Use collections.deque and popleft, which is O(1).',
+          fixedSource:
+            'from collections import deque\n\n\ndef bfs(graph, start):\n    queue = deque([start])\n    seen = {start}\n    order = []\n    while queue:\n        node = queue.popleft()\n        order.append(node)\n        for nxt in graph[node]:\n            if nxt not in seen:\n                seen.add(nxt)\n                queue.append(nxt)\n    return order',
+        },
+        {
+          id: 'dsa-hidden-costs-3',
+          kind: 'mcq',
+          bridge: 'Right. One more place this hides.',
+          interviewer: 'A recursive binary search takes arr[mid + 1:] as its argument each call. What is the real cost of one search on an array of n elements?',
+          options: [
+            { text: 'O(log n), because the range halves each call.', why: 'The range halves, but each slice copies up to half the array, so the copying dominates.' },
+            { text: 'O(n) in total, because the slices copy n/2 + n/4 + ... elements.', why: 'Correct. The geometric sum of copies is O(n), so you lose the point of binary search. Pass lo and hi indices instead.' },
+            { text: 'O(n log n), because each of log n calls copies n elements.', why: 'The copies shrink each level, so the sum is about n, not n per level.' },
+          ],
+          answerIndex: 1,
+        },
+      ],
+      takeaway: 'Check the cost of every library call inside a loop, and prove linear growth by doubling the input.',
     },
   ],
 }

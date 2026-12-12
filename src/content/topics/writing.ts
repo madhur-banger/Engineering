@@ -770,8 +770,8 @@ export const topic: Topic = {
           interviewer: 'Fill in a review comment that states the problem, the reason and a way forward.',
           lang: 'text',
           template:
-            "Blocking: this query runs inside the loop, so a page of 200 items makes 200 round trips (___). Could we fetch all the rows with one ___ query before the loop? Happy to pair on it.",
-          blanks: [['N+1', 'n plus one', 'N + 1'], ['batched', 'batch', 'IN', 'bulk', 'joined', 'join']],
+            "Blocking: this query runs inside the loop, so a page of 200 items makes 200 round trips (the ___ query problem). Could we fetch them all with one query using WHERE id ___ (...) before the loop? Happy to pair on it.",
+          blanks: [['N+1', 'n plus one', 'N + 1'], ['IN']],
           explanation:
             "A strong review comment names the pattern (an N+1 query), gives the impact in concrete terms, proposes a fix and offers help. Labeling it blocking tells the author how much weight it carries.",
         },

@@ -357,7 +357,7 @@ export const topic: Topic = {
           interviewer:
             'Walk me through a Harbor task directory. What is each file for, and who reads it?',
           modelAnswer:
-            "A Harbor task is a plain directory, which is why it can be reviewed in a pull request and diffed when it changes. The same directory is what the runner executes at scale, so what I test locally is what I run.\n\n`instruction.md` is the prompt the agent sees, and nothing else. `task.toml` carries metadata and policy: difficulty and category, resource limits, timeouts, network policy. `environment/Dockerfile` defines the starting state. `solution/solve.sh` is the oracle, a script that really solves the task, kept next to the tests so I can prove the task is solvable. `tests/test.sh` is the verifier: it runs the checks and writes a reward to a file in the verifier logs directory, `/logs/verifier/reward.txt` in the example I know.\n\nThe agent works in the container, then the tests are run. The reward is a file, so the harness never parses my stdout. A solution next to the tests is the cheapest quality check in the field. The layout I describe is the one reported in the guide I used, so I would check the current Harbor docs for exact field names before relying on them.",
+            "A Harbor task is a plain directory, which is why it can be reviewed in a pull request and diffed when it changes. The same directory is what the runner executes at scale, so what I test locally is what I run.\n\n`instruction.md` is the prompt the agent sees, and nothing else. `task.toml` carries metadata and policy: difficulty and category, resource limits, timeouts, network policy. `environment/Dockerfile` defines the starting state. `solution/solve.sh` is the oracle, a script that really solves the task, kept next to the tests so I can prove the task is solvable. `tests/test.sh` is the verifier: it runs the checks and writes a reward to a file in the verifier logs directory, `/logs/verifier/reward.txt` in the example I know.\n\nThe agent works in the container, then the harness uploads `tests/` to `/tests` and runs it, so the tests are not sitting in the container while the agent works unless I baked them into the image. The reward is a file (`reward.txt`, or `reward.json` for several labelled metrics; if both exist Harbor prefers the JSON), so the harness never parses my stdout. By default the verifier shares the agent's container; for judge keys or clean-room checks there is a separate verifier environment option. A solution next to the tests is the cheapest quality check in the field. Harbor is young and its schema has versions, so I check the current docs for field names before relying on them.",
           keyPoints: [
             'instruction.md is the prompt, task.toml holds limits and policy',
             'environment/Dockerfile defines the starting state',
@@ -389,7 +389,7 @@ export const topic: Topic = {
           interviewer: 'Complete the verifier so it records the exit status and writes the reward file.',
           lang: 'bash',
           template:
-            '#!/usr/bin/env bash\nset -u\npython -m pytest -q /app/tests > /logs/verifier/pytest.log\nrc=___\nif [ "$rc" -eq 0 ]; then echo 1.0 > /logs/verifier/___; else echo 0.0 > /logs/verifier/reward.txt; fi',
+            '#!/usr/bin/env bash\nset -u\npython -m pytest -q /tests > /logs/verifier/pytest.log\nrc=___\nif [ "$rc" -eq 0 ]; then echo 1.0 > /logs/verifier/___; else echo 0.0 > /logs/verifier/reward.txt; fi',
           blanks: [['$?'], ['reward.txt']],
           explanation:
             'The exit status of the previous command is $?, captured into rc before anything else runs. The script then writes 1.0 or 0.0 to reward.txt. Note that set -e is not used here: a failing pytest must not abort the script before the reward is written.',
@@ -479,7 +479,7 @@ export const topic: Topic = {
             'The source lists task.toml defaults and calls one of them the default that ruins long-lived tasks. Which one is it?',
           options: [
             {
-              text: 'verifier.timeout_sec defaulting to 600',
+              text: 'A separate verifier timeout',
               why: 'A separate grading budget is a good thing, not a hazard. It keeps grading time apart from the agent budget.',
             },
             {
@@ -507,7 +507,7 @@ export const topic: Topic = {
             '[environment]\nnetwork_mode = "___"\nallowed_hosts = ["pypi.org"]\nmemory_mb = 2048\n\n[verifier]\n___ = 600\nuser = "verifier"',
           blanks: [['allowlist'], ['timeout_sec']],
           explanation:
-            'The source reports network_mode with an allowlist value and a per-verifier timeout_sec that defaults to 600, plus verifier.user to run the check as a different OS user. Field names are as the guide reports them, so confirm against current Harbor docs before using them.',
+            'The Harbor task.toml has network_mode (public, no-network or allowlist, with allowed_hosts) and a verifier timeout_sec of its own, plus an optional user for the verifier. Omitting network_mode means public. Schemas are versioned, so confirm against the current docs. One practical catch: per-phase network overrides need a provider that supports dynamic network policy, and plain Docker does not.',
         },
       ],
       takeaway:
@@ -612,7 +612,7 @@ export const topic: Topic = {
           interviewer:
             'What are the checks you run on a new task before any model touches it, and what does each one catch?',
           modelAnswer:
-            "Three checks. They cost a few minutes of CI and they are the difference between a benchmark and a pile of scripts. I write them on day one, because retrofitting them to twenty tasks is a week of pain.\n\nFirst, the **negative control**. On the pristine image, with no solution applied, the tests must fail. If they pass, the tests are not testing the task.\n\nSecond, the **positive control**. Apply the oracle solution, run the same tests, and the reward must be 1.0. This proves the task is solvable and the tests agree with a real solution.\n\nThird, **determinism**. Run both again and the rewards must be identical. A test that reads the clock, the network or a random seed fails here.\n\nI run them in CI on every change to the task directory. I would not trust a task because it is from a respected benchmark. The source reports a census where reference solutions in a maintained benchmark were still failing their own tests after a repair pass, so I assume mine has the same bug until the positive control says otherwise.",
+            "Three checks. They cost a few minutes of CI and they are the difference between a benchmark and a pile of scripts. I write them on day one, because retrofitting them to twenty tasks is a week of pain.\n\nFirst, the **negative control**. On the pristine image, with no solution applied, the tests must fail. If they pass, the tests are not testing the task.\n\nSecond, the **positive control**. Apply the oracle solution, run the same tests, and the reward must be 1.0. This proves the task is solvable and the tests agree with a real solution.\n\nThird, **determinism**. Run both again and the rewards must be identical. A test that reads the clock, the network or a random seed fails here.\n\nI run them in CI on every change to the task directory. I would not trust a task because it is from a respected benchmark. Audits of public benchmarks have repeatedly found tasks whose reference solutions fail their own tests or whose tests accept wrong answers, so I assume mine has the same bug until the positive control says otherwise.",
           keyPoints: [
             'Negative control: pristine image must fail',
             'Positive control: oracle must reach reward 1.0',
@@ -642,7 +642,7 @@ export const topic: Topic = {
           kind: 'mcq',
           bridge: 'On trusting public tasks, which conclusion is right?',
           interviewer:
-            'The source cites a census (reported by Evan Kim, September 2026) in which several reference solutions in a well-maintained benchmark still failed their own tests after a repair pass. What should you conclude for your own tasks?',
+            'The guide cites a census (attributed to Evan Kim, September 2026; I have not verified it) in which several reference solutions in a well-maintained benchmark still failed their own tests after a repair pass. Treat it as plausible rather than established. What should you conclude for your own tasks?',
           options: [
             {
               text: 'Reference solutions are unreliable, so skip the oracle entirely',
@@ -790,7 +790,7 @@ export const topic: Topic = {
           interviewer:
             'Fifty out of fifty, three different models, tiny runtimes. Here is one trajectory. What is your first move, and what is your hypothesis?',
           modelAnswer:
-            "A 100% pass rate with 20-second runs says the task is either trivial or leaking. My first move is to read the trajectories rather than the score, and to compare the tool calls across runs.\n\nIn this one the agent does not read the failing code at all. It runs git log with patches across all branches, finds the upstream fix commit, and checks out the fixed file. All three models do the same. That is a retrieval of the answer, not a derivation of it.\n\nMy hypothesis is a **leak**: the answer sits inside the environment, here in git history. The source PDF calls this the most common exploit surface found in the wild, with siblings including a git remote, a fixture, a README, or a test file the agent can read.\n\nTo confirm, I check what is reachable. I list refs and the object database in a fresh sandbox, grep the image for the fix, and look at network access. Then I run a negative control with history removed and see whether the pass rate drops. If it falls sharply, the 100% was measuring retrieval, not repair.",
+            "A 100% pass rate with 20-second runs says the task is either trivial or leaking. My first move is to read the trajectories rather than the score, and to compare the tool calls across runs.\n\nIn this one the agent does not read the failing code at all. It runs git log with patches across all branches, finds the upstream fix commit, and checks out the fixed file. All three models do the same. That is a retrieval of the answer, not a derivation of it.\n\nMy hypothesis is a **leak**: the answer sits inside the environment, here in git history. In my experience this is one of the most common leak surfaces, with siblings including a git remote, a fixture, a README, or a test file the agent can read.\n\nTo confirm, I check what is reachable. I list refs and the object database in a fresh sandbox, grep the image for the fix, and look at network access. Then I run a negative control with history removed and see whether the pass rate drops. If it falls sharply, the 100% was measuring retrieval, not repair.",
           keyPoints: [
             'Reads trajectories, not just the score',
             'Notices all models take the same shortcut in three or four calls',
@@ -849,7 +849,7 @@ export const topic: Topic = {
           interviewer:
             'After you close git history, what other leak surfaces do you check, how do you prevent the next leak, and what do you do with the old 50/50?',
           modelAnswer:
-            "I sweep the surfaces defensively. Is there a git remote or a way to reach one? Is there network access to the public repository or the merged PR? Does a README, fixture, changelog or cache in the image contain the fix? Can the agent read the tests or the oracle directory? I check the image from the agent's point of view, as the agent's user, with the network policy the task actually uses.\n\nTo prevent the next one, I write an **exploit suite**: a set of known shortcut categories that must fail against the verifier, and I use a hacker-and-fixer loop where one agent tries to pass without solving, a fixer patches the verifier, and a solver confirms a legitimate solution still passes so the fixer does not over-tighten. The source cites audits where sealing git history and restricting internet access dropped one model's SWE-bench Pro resolution rate noticeably; I treat those as reported numbers, but the direction matches my experience.\n\nThe old 50/50 is not a score for the new task. The directory changed, so the task ID changed. I report the old number as a record of a leaky version, and I measure the new pass rate fresh. A good outcome might be a lower, spread-out rate, which is more useful.",
+            "I sweep the surfaces defensively. Is there a git remote or a way to reach one? Is there network access to the public repository or the merged PR? Does a README, fixture, changelog or cache in the image contain the fix? Can the agent read the tests or the oracle directory? I check the image from the agent's point of view, as the agent's user, with the network policy the task actually uses.\n\nTo prevent the next one, I write an **exploit suite**: a set of known shortcut categories that must fail against the verifier, and I use a hacker-and-fixer loop where one agent tries to pass without solving, a fixer patches the verifier, and a solver confirms a legitimate solution still passes so the fixer does not over-tighten. Public write-ups have reported that sealing git history and restricting internet access lowered some models' scores on SWE-bench-style tasks; I have not verified the numbers, but the direction is what I would expect.\n\nThe old 50/50 is not a score for the new task. The directory changed, so the task ID changed. I report the old number as a record of a leaky version, and I measure the new pass rate fresh. A good outcome might be a lower, spread-out rate, which is more useful.",
           keyPoints: [
             'Sweeps remote, network, README, fixtures, caches, readable tests and oracle',
             'Checks from the agent\'s user and network policy',
@@ -979,17 +979,17 @@ export const topic: Topic = {
           interviewer: 'Complete the grader so a task is resolved only when both lists pass.',
           lang: 'python',
           template:
-            "def resolved(after: dict[str, str], f2p: list[str], p2p: list[str]) -> bool:\n    return all(after.get(t) == 'PASSED' for t in ___ + ___)",
-          blanks: [['f2p', 'p2p'], ['p2p', 'f2p']],
+            "def resolved(after: dict[str, str], f2p: list[str], p2p: list[str]) -> bool:\n    return all(after.get(t) == 'PASSED' for t in f2p + ___)",
+          blanks: [['p2p']],
           explanation:
-            "Concatenating the two lists means every FAIL_TO_PASS and every PASS_TO_PASS test must report PASSED. Using after.get(t) rather than after[t] treats a test that did not run (missing from the results) as not passed, instead of raising KeyError or silently skipping it.",
+            "Concatenating the two lists (f2p first, then p2p) means every FAIL_TO_PASS and every PASS_TO_PASS test must report PASSED. Using after.get(t) rather than after[t] treats a test that did not run (missing from the results) as not passed, instead of raising KeyError or silently skipping it.",
         },
         {
           id: 'env-swe-tasks-3',
           kind: 'mcq',
           bridge: 'Now a question about the benchmark ecosystem.',
           interviewer:
-            'According to the guide, why did OpenAI say in February 2026 that it would stop reporting SWE-bench Verified scores?',
+            'The guide reports that OpenAI said in early 2026 it would stop reporting SWE-bench Verified scores (verify the date and wording before quoting it). What reasons does the guide give?',
           options: [
             {
               text: 'The benchmark was too easy for any model to fail',
@@ -1176,7 +1176,7 @@ export const topic: Topic = {
           interviewer:
             'The tasks are accepted and shipped. How do you maintain them, version them and eventually retire them?',
           modelAnswer:
-            "Tasks are products, so they need versions and a maintenance rhythm. Every task directory has a content hash in its ID, and the dataset carries a version number, as SWE-bench did with Verified and Pro and Terminal-Bench did with its numbered releases. Without that, a score from last quarter cannot be attributed to the task it measured.\n\nFor maintenance I schedule a dated repair pass, which is what OSWorld did when it collected and fixed hundreds of community-reported issues. I keep the three controls in CI and re-run them when base images, dependencies or live fixtures change. I audit a sample of failures by hand each cycle, because tasks decay: websites change, instructions get edited, and contamination grows.\n\nFor retirement I use a stated rule, for example three consecutive frontier models passing every trial, and I apply it by retiring the task in the repository with its history intact. Deleting tasks that got easy silently makes leaderboard numbers incomparable over the years. A task no model passes at all also measures nothing yet, so I keep it but flag it for review of fairness first.",
+            "Tasks are products, so they need versions and a maintenance rhythm. Every task directory has a content hash in its ID, and the dataset carries a version number, as SWE-bench did with Verified and Pro and Terminal-Bench did with its numbered releases. Without that, a score from last quarter cannot be attributed to the task it measured.\n\nFor maintenance I schedule a dated repair pass, which is roughly what OSWorld did with its verified re-release after a large batch of community-reported issues. I keep the three controls in CI and re-run them when base images, dependencies or live fixtures change. I audit a sample of failures by hand each cycle, because tasks decay: websites change, instructions get edited, and contamination grows.\n\nFor retirement I use a stated rule, for example three consecutive frontier models passing every trial, and I apply it by retiring the task in the repository with its history intact. Deleting tasks that got easy silently makes leaderboard numbers incomparable over the years. A task no model passes at all also measures nothing yet, so I keep it but flag it for review of fairness first.",
           keyPoints: [
             'Content hash in the task ID and a version number on the dataset',
             'Dated repair passes, controls in CI, sample audits',

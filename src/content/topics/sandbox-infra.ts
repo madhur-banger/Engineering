@@ -22,7 +22,7 @@ export const topic: Topic = {
           interviewer:
             'We run agent rollouts that execute arbitrary shell commands. Walk me through the isolation options, plain Docker, gVisor, Firecracker microVMs, hosted sandboxes and full VMs, and how you would choose between them.',
           modelAnswer:
-            "I think of it as one axis: stronger isolation costs start time, and start time costs turns. Plain Docker shares the host kernel. It starts in seconds, is cached, and is great while you build the first task and when the agent is your own model doing your own work. It is not a boundary I would trust for untrusted code, because one kernel bug is a host escape.\n\ngVisor sits between: a user-space kernel intercepts syscalls, so the attack surface shrinks, at the price of some syscall overhead and the odd compatibility gap. Firecracker gives each sandbox its own guest kernel on KVM, a real hardware boundary with a small device model and fast boot, and it supports snapshot and restore. A full VM gives you a desktop and a bill, and I would use it only for GUI tasks.\n\nHosted providers such as Modal, E2B and Daytona let you buy this instead of operating a fleet. The trade-off is less control, vendor limits and per-second pricing.\n\nMy recommendation: Docker locally, a microVM or gVisor for anything where the agent or the tasks are not fully trusted, and I would measure start latency and density before committing.",
+            "I think of it as one axis: stronger isolation costs start time, and start time costs turns. Plain Docker shares the host kernel. It starts in seconds, is cached, and is great while you build the first task and when the agent is your own model doing your own work. It is not a boundary I would trust for untrusted code, because one kernel bug is a host escape.\n\ngVisor sits between: a user-space kernel intercepts syscalls, so the attack surface shrinks, at the price of some syscall overhead and the odd compatibility gap. Firecracker gives each sandbox its own guest kernel on KVM, a real hardware boundary with a small device model and fast boot, and it supports snapshot and restore. A full VM gives you a desktop and a bill, and I would use it only for GUI tasks.\n\nHosted providers such as Modal, E2B and Daytona let you buy this instead of operating a fleet, and they are not interchangeable. As far as I know Modal documents gVisor, E2B describes its sandboxes as isolated Linux VMs, and Daytona's default sandbox is a Linux container with VM sandboxes as an option, so check which boundary you are actually buying for your version. The trade-off is less control, vendor limits and per-second pricing.\n\nMy recommendation: Docker locally, a microVM or gVisor for anything where the agent or the tasks are not fully trusted, and I would measure start latency and density before committing.",
           keyPoints: [
             'Isolation strength trades against start time, density and cost',
             'Containers share the host kernel; unacceptable for untrusted code',
@@ -342,7 +342,7 @@ export const topic: Topic = {
           interviewer:
             'How do you design network policy for rollout sandboxes, and why does the verifier get its own setting separate from the agent?',
           modelAnswer:
-            "Default to no network, then allowlist. The reported default in the Harbor docs is a public network, and that is the single most common way a long-lived task rots: it reaches a live site, the site changes, and the task fails for everyone. So I set the mode to allowlist, name the two or three hosts the task genuinely needs, and vendor every fixture I can, so the task needs the internet less.\n\nThe verifier has its own setting on purpose. Grading may need a host the agent must never see. The strictest useful setup is a closed network for the agent and an allowlist for the verifier. If grading needs nothing external, closed for both is the configuration that still works in two years.\n\nTwo more details. Egress control at IP level is blunt for hostnames behind CDNs, so I use a forward proxy or a DNS-aware policy engine to enforce hostnames, and I log every blocked and allowed request. And I block the cloud metadata address and internal ranges, because a sandbox that can reach link-local services can read node credentials.",
+            "Default to no network, then allowlist. The Harbor docs list the default `network_mode` as `public`, and that is the single most common way a long-lived task rots: it reaches a live site, the site changes, and the task fails for everyone. So I set the mode to allowlist, name the two or three hosts the task genuinely needs, and vendor every fixture I can, so the task needs the internet less.\n\nThe verifier has its own setting on purpose. Grading may need a host the agent must never see. The strictest useful setup is a closed network for the agent and an allowlist for the verifier. If grading needs nothing external, closed for both is the configuration that still works in two years.\n\nTwo more details. Egress control at IP level is blunt for hostnames behind CDNs, so I use a forward proxy or a DNS-aware policy engine to enforce hostnames, and I log every blocked and allowed request. And I block the cloud metadata address and internal ranges, because a sandbox that can reach link-local services can read node credentials.",
           keyPoints: [
             'Default closed or allowlist, not public',
             'Vendor fixtures to reduce dependence on live sites',
@@ -353,9 +353,9 @@ export const topic: Topic = {
           ],
           code: {
             lang: 'text',
-            caption: 'Harbor-style task config, per the source (use exact keys from the Harbor docs for your version).',
+            caption: 'Harbor task.toml: agent baseline in [environment], optional override for the verify step (key names per the Harbor configuration docs; check your version).',
             source:
-              'network_mode = "allowlist"\nallowed_hosts = ["pypi.org", "files.pythonhosted.org"]',
+              '[environment]\nnetwork_mode = "allowlist"\nallowed_hosts = ["pypi.org", "files.pythonhosted.org"]\n\n[verifier]\nnetwork_mode = "no-network"',
           },
         },
         {
@@ -524,7 +524,7 @@ export const topic: Topic = {
           interviewer:
             'What limits do you set per rollout, and why should the agent not be PID 1 in the container?',
           modelAnswer:
-            "Per rollout I set CPU, memory, disk, process count and wall-clock time. Both requests and limits for CPU and memory: requests alone leave the kernel free to let noisy neighbours steal time and you get wildly variable latency. Disk gets a cap too, including ephemeral storage, because logs and artifacts written inside the sandbox fill it. A pids limit stops fork bombs. Wall-clock timeouts are enforced by the runner outside the sandbox, not by the agent.\n\nThe agent should not be PID 1 for three reasons. PID 1 has special signal semantics: it gets no default signal handlers, so a SIGTERM it does not explicitly handle is ignored. PID 1 is also responsible for reaping orphaned children, and most agent code does not do that, so exited children pile up as zombies and eventually exhaust the pids limit. And if PID 1 exits the container is gone, taking any trajectory data with it.\n\nSo I run a tiny init, tini or Docker's `--init`, as PID 1. It forwards signals and reaps zombies, and the agent is a normal child. I also cap output size, because a runaway process printing forever fills disk and memory in the log pipeline.",
+            "Per rollout I set CPU, memory, disk, process count and wall-clock time. On Kubernetes I set requests equal to limits for CPU and memory, which gives the pod Guaranteed QoS: with requests below limits, a trial's speed depends on what else landed on the node, and you get variable latency and node-level memory evictions. Disk gets a cap too, including ephemeral storage, because logs and artifacts written inside the sandbox fill it. A pids limit stops fork bombs. Wall-clock timeouts are enforced by the runner outside the sandbox, not by the agent.\n\nThe agent should not be PID 1 for three reasons. PID 1 has special signal semantics: it gets no default signal handlers, so a SIGTERM it does not explicitly handle is ignored. PID 1 is also responsible for reaping orphaned children, and most agent code does not do that, so exited children pile up as zombies and eventually exhaust the pids limit. And if PID 1 exits the container is gone, taking any trajectory data with it.\n\nSo I run a tiny init, tini or Docker's `--init`, as PID 1. It forwards signals and reaps zombies, and the agent is a normal child. I also cap output size, because a runaway process printing forever fills disk and memory in the log pipeline.",
           keyPoints: [
             'CPU and memory limits, not just requests; disk, pids and wall-clock too',
             'Timeouts enforced by the runner, not the agent',
@@ -641,7 +641,7 @@ export const topic: Topic = {
           interviewer:
             'In another task the container is not restarted, the agent keeps running, and the test run just says "Killed". Why does this look different, and what do you add to the harness so it is visible?',
           modelAnswer:
-            "The kernel OOM killer works inside the cgroup: when the cgroup hits its memory limit it picks a victim process by its own scoring, usually the one using the most memory. If that is a child, like the test runner, then PID 1 and the agent survive and the container reports no restart and no OOMKilled on the container status. The agent just sees its command die with signal 9.\n\nThat is dangerous because it looks like a normal task failure, for example a failing test. The fix is observability. I read the cgroup's `memory.events` file for `oom_kill` counts at the end of every trial and store it in the trial record. On Kubernetes I also watch node-level events and the kubelet's OOM reports. I record peak memory per trial as well, so I can see trials that were near the limit but not killed.\n\nThen a rule in the failure classifier: if `oom_kill` is greater than zero, the trial is labelled an OOM outcome, regardless of the agent's exit code, and it is excluded from the model-quality pass rate or at least reported separately. Otherwise memory pressure shows up as an agent weakness.",
+            "The kernel OOM killer works inside the cgroup: when the cgroup hits its memory limit it picks a victim process by its own scoring, usually the one using the most memory. If that is a child, like the test runner, PID 1 and the agent can survive and the container shows no restart. Whether the container status says OOMKilled then depends on your runtime and cgroup settings (newer Kubernetes on cgroup v2 can be configured to kill the whole container), so check your version rather than relying on the status. The agent just sees its command die with signal 9.\n\nThat is dangerous because it looks like a normal task failure, for example a failing test. The fix is observability, and it does not depend on the status. I read the cgroup's `memory.events` file for `oom_kill` counts at the end of every trial and store it in the trial record. On Kubernetes I also watch node-level events and the kubelet's OOM reports. I record peak memory per trial as well, so I can see trials that were near the limit but not killed.\n\nThen a rule in the failure classifier: if `oom_kill` is greater than zero, the trial is labelled an OOM outcome, regardless of the agent's exit code, and it is excluded from the model-quality pass rate or at least reported separately. Otherwise memory pressure shows up as an agent weakness.",
           keyPoints: [
             'OOM killer picks a victim within the cgroup, which may be a child process',
             'Container may show no restart and no OOMKilled status',
@@ -816,7 +816,7 @@ export const topic: Topic = {
           interviewer:
             'List what breaks when you go from 100 to 1,000 concurrent sandboxes and give the fix for each.',
           modelAnswer:
-            "At a thousand it stops being a script and becomes a distributed system, and every failure mode is live at once. The usual list:\n\nSlow starts and registry timeouts, because every sandbox pulls the image. Fix: snapshot or prewarm, and mirror the registry. 429s from dataset hosts, because every pod downloads the benchmark. Fix: bake the data into the image. Orphans and a surprise bill, because the client owned cleanup and died. Fix: TTL plus a service-side reaper. Disk full, because logs and artifacts were written inside the sandbox. Fix: ship them out and set an explicit storage limit. Variable latency, because of noisy neighbours with no CPU limits. Fix: set `cpus` and `memory_mb`, not just requests. Half the run lost at hour three, because there was no resume path. Fix: idempotent trial IDs and generation stored apart from grading.\n\nI would add pacing. Creation requests should be rate-limited and readiness checked, as the Sandman paper describes, because a burst of 10,000 creates will overload the control plane.\n\nThe common thread: these are scheduling and platform problems, not model problems. I would load-test at 2x my target before the real run.",
+            "At a thousand it stops being a script and becomes a distributed system, and every failure mode is live at once. The usual list:\n\nSlow starts and registry timeouts, because every sandbox pulls the image. Fix: snapshot or prewarm, and mirror the registry. 429s from dataset hosts, because every pod downloads the benchmark. Fix: bake the data into the image. Orphans and a surprise bill, because the client owned cleanup and died. Fix: TTL plus a service-side reaper. Disk full, because logs and artifacts were written inside the sandbox. Fix: ship them out and set an explicit storage limit. Variable latency, because of noisy neighbours on oversubscribed nodes. Fix: set `cpus` and `memory_mb` explicitly, with requests equal to limits. Half the run lost at hour three, because there was no resume path. Fix: idempotent trial IDs and generation stored apart from grading.\n\nI would add pacing. Creation requests should be rate-limited and readiness checked, as the Sandman paper describes, because a burst of 10,000 creates will overload the control plane.\n\nThe common thread: these are scheduling and platform problems, not model problems. I would load-test at 2x my target before the real run.",
           keyPoints: [
             'Image pulls: snapshot or prewarm, mirror the registry',
             'Dataset 429s: bake data into the image',
@@ -876,7 +876,7 @@ export const topic: Topic = {
           interviewer:
             'Debug: at 1,000 concurrent, 30% of trials are stuck in Pending or ErrImagePull, the dataset host returns 429, and p99 command latency tripled. Here is the evidence. What do you check first and what do you change?',
           modelAnswer:
-            "These look like three problems with one shape: every sandbox does the same expensive thing at the same instant.\n\nFirst, the image pulls. Pending pods with ErrImagePull or registry throttling mean 1,000 nodes or pods pull the same image at once. I check the registry's rate limits and the pull durations in the events. The fix is prewarming: a snapshot or pre-pulled image on the nodes, a pull-through cache or mirrored registry in the same region, and a smaller image.\n\nSecond, 429s from the dataset host: every pod downloads the benchmark at start-up. I would bake the data into the image so the sandbox needs no download at all.\n\nThird, the latency. If CPU requests are set without limits, noisy neighbours steal time on shared nodes. I check CPU throttling and node saturation, then set both cpus and memory_mb explicitly, and cap pods per node.\n\nI would not just retry harder: more retries add load to the same bottleneck. I would pace creation, ramp from 100 to 1,000 in steps while watching the three metrics, and make Pending and pull time part of the dashboard so it never surprises me again.",
+            "These look like three problems with one shape: every sandbox does the same expensive thing at the same instant.\n\nFirst, the image pulls. Pending pods with ErrImagePull or registry throttling mean 1,000 nodes or pods pull the same image at once. I check the registry's rate limits and the pull durations in the events. The fix is prewarming: a snapshot or pre-pulled image on the nodes, a pull-through cache or mirrored registry in the same region, and a smaller image.\n\nSecond, 429s from the dataset host: every pod downloads the benchmark at start-up. I would bake the data into the image so the sandbox needs no download at all.\n\nThird, the latency. If requests sit well below what the pods actually use, nodes are oversubscribed and neighbours contend for CPU. I check node CPU saturation and per-container throttling, then set cpus and memory_mb explicitly with requests equal to limits, and cap pods per node.\n\nI would not just retry harder: more retries add load to the same bottleneck. I would pace creation, ramp from 100 to 1,000 in steps while watching the three metrics, and make Pending and pull time part of the dashboard so it never surprises me again.",
           keyPoints: [
             'Recognises the shared cause: every sandbox repeats the same expensive step at once',
             'Prewarm or snapshot and mirror the registry for image pulls',
@@ -930,7 +930,7 @@ export const topic: Topic = {
         {
           id: 'sbx-orphans-2',
           kind: 'code-bug',
-          bridge: 'Here is the reaper a teammate wrote over the weekend for the Docker host. It reaps nothing.',
+          bridge: 'Here is the reaper a teammate wrote over the weekend for the Docker host. On its first run it killed a live trial and left stray files in the working directory.',
           interviewer: 'Which line is wrong?',
           code: {
             lang: 'bash',
@@ -939,7 +939,7 @@ export const topic: Topic = {
           },
           bugLines: [6],
           explanation:
-            'Inside single brackets, > is a shell redirection, not a comparison: it creates a file named after $now and the test succeeds or fails on whether writing it worked, not on the timestamps. It also has the direction backwards, since you want to remove containers whose expiry is in the past. Use a numeric comparison: [ "$now" -gt "$expires" ].',
+            'Inside single brackets, > is a shell redirection, not a comparison: the shell creates a file named after $now and runs `[ "$expires" ]`, which is true whenever the label is non-empty. So every labelled container is removed, live trials included, regardless of timestamps. The intended direction would also be backwards, since you want to remove containers whose expiry is in the past. Use a numeric comparison: [ "$now" -gt "$expires" ].',
           fixedSource:
             '#!/usr/bin/env bash\nset -u\nnow=$(date +%s)\nfor id in $(docker ps -q --filter label=rollout=1); do\n  expires=$(docker inspect -f \'{{ index .Config.Labels "expires" }}\' "$id")\n  if [ "$now" -gt "$expires" ]; then\n    docker rm -f "$id"\n  fi\ndone',
         },
@@ -975,10 +975,10 @@ export const topic: Topic = {
           interviewer:
             'Write the cost model per trial and tell me where the money actually goes for a typical agentic rollout. What would you change first?',
           modelAnswer:
-            "Four terms, written down per trial rather than estimated at the end: input tokens times input price, plus output tokens times output price, plus sandbox seconds times the CPU and memory rates, plus storage and egress.\n\nThe guide's worked example, which depends on a model at $3 per million input and $15 per million output tokens and on Modal's published December 2026 sandbox rates, is a typical 40-turn rollout with 320k input and 20k output tokens. Tokens come to $1.26, and a two-core, four-gigabyte sandbox for ten minutes is about two cents, so roughly $1.28 a trial. At a thousand rollouts that is about $1,300, with about 98% of it tokens. So sandboxes are not the bill. I would still verify against my own provider's pricing.\n\nThat changes what I optimise. The cheapest lever is fewer, better turns: a tighter instruction, smaller tool output, and prompt caching on the system prompt, because they cut the dominant term. Second, grade separately from generation, so a re-grade of 1,000 stored patches costs CPU seconds instead of 1,000 fresh trajectories. Third, record cost per trial, so I can say a task costs 40 cents and a team can decide how many tasks it can afford.",
+            "Four terms, written down per trial rather than estimated at the end: input tokens times input price, plus output tokens times output price, plus sandbox seconds times the CPU and memory rates, plus storage and egress.\n\nThe guide's worked example, which depends on a model at $3 per million input and $15 per million output tokens and on Modal's published December 2026 sandbox rates, is a typical 40-turn rollout with 320k input and 20k output tokens. Tokens come to $1.26. The guide's two-cent sandbox figure uses Modal's Functions rates; Modal's pricing page lists Sandboxes at 3x that (about $0.0000394 per core-second and $0.0000067 per GiB-second when I checked), so a two-core, four-gigabyte sandbox for ten minutes is closer to six cents, roughly $1.32 a trial. At a thousand rollouts that is about $1,300, with about 95% of it tokens. So sandboxes are not the bill. I would still verify against my own provider's pricing.\n\nThat changes what I optimise. The cheapest lever is fewer, better turns: a tighter instruction, smaller tool output, and prompt caching on the system prompt, because they cut the dominant term. Second, grade separately from generation, so a re-grade of 1,000 stored patches costs CPU seconds instead of 1,000 fresh trajectories. Third, record cost per trial, so I can say a task costs 40 cents and a team can decide how many tasks it can afford.",
           keyPoints: [
             'Four terms: input tokens, output tokens, sandbox CPU and memory seconds, storage and egress',
-            'Worked typical rollout is dominated by tokens (about 98% as reported)',
+            'Worked typical rollout is dominated by tokens (about 95% with Sandbox rates)',
             'Optimise turns, tool output size and prompt caching first',
             'Separate grading so re-grading is cheap',
             'Per-trial cost accounting supports planning decisions',
@@ -986,9 +986,9 @@ export const topic: Topic = {
           ],
           code: {
             lang: 'python',
-            caption: 'Per-trial cost, using the guide\'s example rates (December 2026, as reported; plug in your own).',
+            caption: 'Per-trial cost, using Modal Sandbox list rates seen in December 2026 (3x the Functions rates; plug in your own).',
             source:
-              'def trial_cost(in_tok, out_tok, seconds, cpus, gib,\n               p_in=3 / 1e6, p_out=15 / 1e6,\n               cpu_rate=0.0000131, mem_rate=0.00000222):\n    tokens = in_tok * p_in + out_tok * p_out\n    sandbox = seconds * (cpu_rate * cpus + mem_rate * gib)\n    return tokens + sandbox\n\n# typical: 320k in, 20k out, 10 minutes, 2 cores, 4 GiB -> about 1.28\nprint(round(trial_cost(320_000, 20_000, 600, 2, 4), 2))',
+              'def trial_cost(in_tok, out_tok, seconds, cpus, gib,\n               p_in=3 / 1e6, p_out=15 / 1e6,\n               cpu_rate=0.00003942, mem_rate=0.00000667):\n    tokens = in_tok * p_in + out_tok * p_out\n    sandbox = seconds * (cpu_rate * cpus + mem_rate * gib)\n    return tokens + sandbox\n\n# typical: 320k in, 20k out, 10 minutes, 2 cores, 4 GiB -> about 1.32\nprint(round(trial_cost(320_000, 20_000, 600, 2, 4), 2))',
           },
         },
         {
@@ -1024,7 +1024,7 @@ export const topic: Topic = {
           interviewer:
             'Argue the other side. When does sandbox cost or sandbox time stop being negligible?',
           modelAnswer:
-            "It matters in several cases, just not in the average token-heavy agent rollout.\n\nFirst, wall clock. Sandbox time is cheap, but it is also the time you wait. A thousand 40-turn rollouts at 20 seconds a turn is about 222 hours of agent time in total; at 100 concurrent sandboxes that is about 2.2 hours, and each extra seconds of start time is multiplied across every trial.\n\nSecond, tasks that are heavy: a desktop VM, GPU work, or a 150-turn thorough case where the sandbox line goes from cents to a quarter.\n\nThird, waste. Orphaned sandboxes, sandboxes held while the agent waits, and idle warm pools have no token cost but accumulate sandbox cost with no value. That is why TTLs and reapers matter. A warm pool trades idle cost against start latency, so I size it from measured claim rates.\n\nFourth, egress, storage and volumes if trajectories and screenshots are large.\n\nSo my position: optimise tokens first, but instrument sandbox seconds per trial, because the day the share changes you want to see it, and because waste scales with the number of concurrent sandboxes, not with model price.",
+            "It matters in several cases, just not in the average token-heavy agent rollout.\n\nFirst, wall clock. Sandbox time is cheap, but it is also the time you wait. A thousand 40-turn rollouts at 20 seconds a turn is about 222 hours of agent time in total; at 100 concurrent sandboxes that is about 2.2 hours, and each extra second of start time is multiplied across every trial.\n\nSecond, tasks that are heavy: a desktop VM, GPU work, or a 150-turn thorough case where the sandbox line goes from cents to a quarter.\n\nThird, waste. Orphaned sandboxes, sandboxes held while the agent waits, and idle warm pools have no token cost but accumulate sandbox cost with no value. That is why TTLs and reapers matter. A warm pool trades idle cost against start latency, so I size it from measured claim rates.\n\nFourth, egress, storage and volumes if trajectories and screenshots are large.\n\nSo my position: optimise tokens first, but instrument sandbox seconds per trial, because the day the share changes you want to see it, and because waste scales with the number of concurrent sandboxes, not with model price.",
           keyPoints: [
             'Sandbox time sets wall clock even when it is a small share of dollars',
             'Heavy environments (desktop, GPU, long tasks) change the ratio',
@@ -1130,6 +1130,222 @@ export const topic: Topic = {
       ],
       takeaway:
         'If it is not recorded per trial, you cannot debug it: store full trajectories outside the sandbox, keep infrastructure statuses apart from model failures, and write a manifest so every number can be traced to an environment.',
+    },
+
+    // ───────────────────────── 15. Debug: hung rollouts ─────────────────────────
+    {
+      id: 'sbx-debug-hang',
+      title: 'Debug: rollouts that hang past their timeout',
+      level: 'core',
+      setup:
+        'At 3am the nightly run is at 94% and has not moved for an hour. A dozen trials show "running" far beyond the 10-minute command timeout the runner is supposed to enforce.',
+      steps: [
+        {
+          id: 'sbx-debug-hang-1',
+          kind: 'open',
+          interviewer:
+            'You are paged. What do you check first, how do you narrow it down, and what do you do about the run while you investigate?',
+          modelAnswer:
+            "First I protect the run: those twelve trials are a small fraction, so I do not kill the whole thing. I list the stuck trials with their age and look at what they have in common: same task, same node, same provider, same command. Same task usually means a test that blocks on stdin or a port; same node means a sick host.\n\nThen I look inside one stuck sandbox, not at the runner logs. `ps -ef --forest` tells me whether there is a live process tree, and what it is waiting on: `cat /proc/<pid>/wchan` or `ls -l /proc/<pid>/fd` shows a read on a pipe or a socket. A typical shape is a runner that enforced the timeout on the shell but left the grandchild alive, and the grandchild still holds the output pipe, so the runner's read never returns.\n\nThe fix is to put each command in its own process group or session and kill the group on timeout, then verify the pipe actually closes. I also add a second, outer deadline at the platform level (Job activeDeadlineSeconds or the provider's TTL), because an in-process timeout is only as good as the process that enforces it. Finally the stuck trials get labelled as timeouts attributable to the harness, not scored as agent failures, and I add the hang as a regression task.",
+          keyPoints: [
+            'Contain first: find what the stuck trials share (task, node, provider, command)',
+            'Inspect inside one sandbox: process tree, what the process is blocked on',
+            'Timeout on the shell does not kill grandchildren that hold the pipe open',
+            'Kill the process group, and add an outer platform-level deadline',
+            'Label as a harness timeout, keep as a regression case',
+          ],
+          code: {
+            lang: 'bash',
+            caption: 'What 3am looks like inside one stuck sandbox.',
+            source:
+              '$ ps -ef --forest\nagent  41  1  sh -c pytest -x tests/ | tee out.log\nagent  42 41  python -m pytest -x tests/\nagent  57 42  python tests/helpers/server.py --port 8080\n$ cat /proc/41/wchan; echo\npipe_read',
+          },
+        },
+        {
+          id: 'sbx-debug-hang-2',
+          kind: 'code-bug',
+          bridge: 'That matches. Here is the runner helper that is supposed to enforce the limit.',
+          interviewer: 'Which line fails to enforce the timeout when the command leaves a background child behind?',
+          code: {
+            lang: 'python',
+            source:
+              'import subprocess\n\ndef run_cmd(cmd: str, timeout_s: int):\n    try:\n        p = subprocess.run(cmd, shell=True, capture_output=True, timeout=timeout_s)\n        return p.returncode, p.stdout\n    except subprocess.TimeoutExpired:\n        return 124, b""',
+          },
+          bugLines: [5],
+          explanation:
+            'With shell=True, on timeout run() kills only the shell it started, then waits for the output pipes to close. A grandchild such as a helper server keeps the pipe open, so the wait can block well past timeout_s (the Python docs warn about this for shell=True with pipes). Start the command in its own session and kill the whole process group on timeout.',
+          fixedSource:
+            'import os, signal, subprocess\n\ndef run_cmd(cmd: str, timeout_s: int):\n    p = subprocess.Popen(cmd, shell=True, stdout=subprocess.PIPE,\n                         stderr=subprocess.STDOUT, start_new_session=True)\n    try:\n        out, _ = p.communicate(timeout=timeout_s)\n        return p.returncode, out\n    except subprocess.TimeoutExpired:\n        os.killpg(p.pid, signal.SIGKILL)\n        p.communicate()\n        return 124, b""',
+        },
+        {
+          id: 'sbx-debug-hang-3',
+          kind: 'mcq',
+          bridge: 'Good. Last point: where should the deadline live?',
+          interviewer:
+            'The helper is fixed. Which arrangement of timeouts do you want for a trial that should take at most 30 minutes?',
+          options: [
+            {
+              text: 'One timeout inside the agent loop, since the agent knows what it is doing',
+              why: 'The thing being limited cannot be the thing that enforces the limit. A hung or looping agent never checks its own clock.',
+            },
+            {
+              text: 'A per-command timeout in the runner, a trial deadline in the runner, and an outer platform deadline slightly longer than both',
+              why: 'Layered deadlines mean each failure is caught by the closest enforcer, and a bug in the runner still ends at the platform level. The outer limit is the backstop, not the primary control.',
+            },
+            {
+              text: 'Only a Kubernetes activeDeadlineSeconds on the Job',
+              why: 'It is a good backstop but too coarse: it kills the whole trial and loses the per-command context you need to label the failure.',
+            },
+            {
+              text: 'No timeouts, because retries will eventually free the slot',
+              why: 'A hung trial holds a slot and a bill indefinitely, and retries do not fire for a trial that never fails.',
+            },
+          ],
+          answerIndex: 1,
+        },
+      ],
+      takeaway:
+        'A timeout that kills only the shell is not a timeout. Use process groups, layer the deadlines (command, trial, platform), and label harness hangs separately from agent failures.',
+    },
+
+    // ───────────────────────── 16. Debug: read-only rootfs surprises ─────────────────────────
+    {
+      id: 'sbx-debug-readonly',
+      title: 'Debug: it passed on my laptop, fails in the hardened container',
+      level: 'core',
+      setup:
+        'You switched the launcher to a non-root user and a read-only root filesystem. Overnight, a third of the tasks failed in their first command and the oracle solution fails too.',
+      steps: [
+        {
+          id: 'sbx-debug-readonly-1',
+          kind: 'open',
+          interviewer:
+            'Here is the evidence from one trial. What is your first move, what is the root cause, and why do you not simply remove the read-only flag?',
+          modelAnswer:
+            "The oracle failing tells me this is the environment, and the error text is specific: something tried to write under the agent's home directory, which now lives on a read-only root filesystem and is owned by nobody useful. pip, pytest and many tools write caches to `$HOME/.cache`, and with a non-root user whose home is not created or not writable, they fail on the first write.\n\nFirst move: reproduce it by hand with the exact launcher flags and the failing command, then run `strace -f -e trace=openat,mkdir` or just read the traceback to list every path being written. That gives me the real set rather than guessing.\n\nThe fix is to give the process writable places on purpose: a small tmpfs for `/tmp`, and point `HOME` and cache variables (`XDG_CACHE_HOME`, `PIP_CACHE_DIR` if used) into the workspace or a tmpfs. For Python I can also set `PYTHONDONTWRITEBYTECODE=1`. I keep `--read-only` because it is what stops the agent from rewriting its own tools or the verifier's inputs. Removing it to make errors disappear would trade a visible failure for an invisible integrity hole.\n\nPrevention: the launcher gets a smoke test that runs the oracle of two or three representative tasks under the full hardened flags, and CI runs it on every launcher change.",
+          keyPoints: [
+            'Oracle failing means environment, not model',
+            'Read the write target from the traceback or strace instead of guessing',
+            'Give writable paths deliberately: tmpfs for /tmp, HOME and caches in the workspace',
+            'Keep --read-only; it protects tools and verifier inputs',
+            'CI smoke test: oracle under the full hardened flags',
+          ],
+          code: {
+            lang: 'text',
+            caption: 'Evidence from the failing trial.',
+            source:
+              '$ pip install -e .\nERROR: Could not install packages due to an OSError: [Errno 30] Read-only file system: \'/home/agent/.cache/pip\'\n\n$ docker inspect -f \'{{.HostConfig.ReadonlyRootfs}} {{.Config.User}}\' trial-0311\ntrue 10001:10001',
+          },
+        },
+        {
+          id: 'sbx-debug-readonly-2',
+          kind: 'code-fill',
+          bridge: 'Right. Show me the launcher change for the two cheapest fixes.',
+          interviewer: 'Fill in the flag that gives a writable in-memory /tmp, and the env var that stops Python writing .pyc files into the read-only tree.',
+          lang: 'bash',
+          template:
+            'docker run --rm --read-only \\\n  --___ /tmp:rw,size=256m \\\n  -e HOME=/workspace/.home \\\n  -e PYTHONDONTWRITEBYTECODE=___ \\\n  my-task@sha256:$DIGEST',
+          blanks: [['tmpfs'], ['1']],
+          explanation:
+            '--tmpfs mounts an in-memory filesystem at the path, so tools that need scratch space work while the root stays read-only, and the size cap bounds memory use. PYTHONDONTWRITEBYTECODE=1 tells the interpreter not to write .pyc files. Pointing HOME at the workspace gives caches a writable, per-trial, disposable home.',
+        },
+        {
+          id: 'sbx-debug-readonly-3',
+          kind: 'mcq',
+          bridge: 'One more consequence of that fix.',
+          interviewer:
+            'HOME now points into /workspace, which the agent can write. A teammate says that is fine. What is the one thing you must check?',
+          options: [
+            {
+              text: 'That nothing the verifier trusts (tests, config, reference files) lives under a path the agent can now write',
+              why: 'A writable home inside the workspace is fine for caches, but if the verifier reads configs or fixtures from there, the agent can alter its own grading inputs. Keep trusted files outside agent-writable mounts.',
+            },
+            {
+              text: 'That the home directory name is short',
+              why: 'Length is irrelevant to correctness or security here.',
+            },
+            {
+              text: 'That the directory is encrypted',
+              why: 'Encryption at rest does nothing about the agent writing to files it can already access.',
+            },
+          ],
+          answerIndex: 0,
+        },
+      ],
+      takeaway:
+        'Hardening breaks sloppy assumptions about where tools write. Find the write targets from evidence, give them deliberate writable homes, keep the root read-only, and smoke-test the oracle under the real flags.',
+    },
+
+    // ───────────────────────── 17. Picking a provider ─────────────────────────
+    {
+      id: 'sbx-provider-pick',
+      title: 'Hosted sandbox providers: what to check before you commit',
+      level: 'core',
+      setup:
+        'The team wants to stop operating its own fleet and is comparing E2B, Daytona and Modal. The interviewer wants the questions you ask, not a ranking you memorised.',
+      steps: [
+        {
+          id: 'sbx-provider-pick-1',
+          kind: 'open',
+          interviewer:
+            'How do you compare hosted sandbox providers for rollouts, and how do you keep from being locked in?',
+          modelAnswer:
+            "I do not rank brands; I write down the properties my workload needs and test them. The list: isolation boundary (VM, gVisor or plain container, which the vendor's own docs state, and which can change), start latency and density at my target concurrency, maximum session length per plan, whether it can pause and resume or snapshot, network controls for egress and a separate grader posture, resource limits you can set per sandbox, image support, and the billing unit.\n\nFacts shift quickly, so I verify against current docs rather than memory. When I last checked, E2B documented a 1-hour session cap on its free Hobby plan and 24 hours on Pro; Modal listed Sandboxes at 3x its Functions rates; Daytona's default sandbox was a Linux container with VM sandboxes as a newer option. Treat those as examples of the kind of difference that matters, and re-check.\n\nThen a pilot: 100 trials of my real task image at my real concurrency, measuring p50 and p99 create time, failures per thousand creates, and cost per trial. Provider-reported speed is a vendor claim until I have measured it.\n\nTo avoid lock-in I code against a thin interface of my own, create, exec, read and write files, snapshot, destroy and a capabilities object, so the runner asks what a backend can do instead of assuming. The conformance test suite runs against every backend. Switching providers is then a config change plus a re-run of the pilot.",
+          keyPoints: [
+            'Compare on isolation, start latency and density, session limits, snapshots, network controls, limits, billing',
+            'Verify provider facts against current docs; they change',
+            'Pilot with real image and concurrency; measure p99 create time and failure rate',
+            'Own a thin interface with a capabilities object and a conformance suite',
+            'Vendor numbers are claims until measured',
+          ],
+          code: {
+            lang: 'python',
+            caption: 'A minimal provider interface. The capabilities object lets the runner refuse a backend that cannot do what the task needs.',
+            source:
+              'from dataclasses import dataclass\nfrom typing import Protocol\n\n@dataclass(frozen=True)\nclass Capabilities:\n    snapshots: bool\n    network_allowlist: bool\n    max_session_s: int\n\nclass Sandbox(Protocol):\n    async def exec(self, cmd: str, timeout_s: int) -> tuple[int, bytes]: ...\n    async def destroy(self) -> None: ...\n\nclass Provider(Protocol):\n    capabilities: Capabilities\n    async def create(self, image: str, ttl_s: int) -> Sandbox: ...',
+          },
+        },
+        {
+          id: 'sbx-provider-pick-2',
+          kind: 'mcq',
+          bridge: 'Apply it to a concrete case.',
+          interviewer:
+            'Your trials run up to 3 hours each, and the candidate provider caps a session at 1 hour on your plan tier. What is the right response?',
+          options: [
+            {
+              text: 'Move to a plan or provider whose session cap exceeds the trial length, or design the task to checkpoint and resume across sandboxes, then verify the cap in current docs',
+              why: 'The limit is a hard constraint on the trial design, so you either change the plan or the design. Resume only works if the task state can be snapshotted or paused, which you must test.',
+            },
+            {
+              text: 'Ignore the cap and rely on retries',
+              why: 'A retry restarts from turn zero, so a 3-hour trial would be killed at 1 hour every time and never complete.',
+            },
+            {
+              text: 'Run the same trial three times and add the scores',
+              why: 'That is not a measurement of one trajectory; it produces a number that means nothing.',
+            },
+          ],
+          answerIndex: 0,
+        },
+        {
+          id: 'sbx-provider-pick-3',
+          kind: 'open',
+          bridge: 'Good. Finally, how do you know your adapter for a provider is honest?',
+          interviewer:
+            'You wrote an adapter for a new backend. What do you test before trusting it with a nightly run?',
+          modelAnswer:
+            "I run the same conformance suite that the other backends pass, and I make it check behaviour I will actually depend on: exec returns the right exit code and separates stdout from stderr; a timeout really kills the process; files written in one sandbox are absent in a fresh one; destroy really releases the sandbox, which I confirm by listing from the provider's side rather than trusting the return value; the network setting really blocks, which I test by trying to reach something it should refuse.\n\nTwo more. Failures must surface as typed errors, so the runner can tell an infrastructure fault from an agent failure, since that decides retry. And anything the backend cannot do must be declared in the capabilities object and raise a clear error, not silently degrade: a backend that ignores the network allowlist is worse than one that refuses to start.\n\nUntil a live test has run against the real service, I label the adapter as untested. A stub with a nice interface is not evidence.",
+          keyPoints: [
+            'Same conformance suite across every backend',
+            'Tests the behaviours you rely on: exit codes, timeouts, isolation between sandboxes, destroy, network block',
+            'Verifies destroy from the provider side',
+            'Typed infrastructure errors so retry logic is correct',
+            'Unsupported features fail loudly, adapter labelled untested until a live run',
+          ],
+        },
+      ],
+      takeaway:
+        'Compare providers on the properties your trials need and verify them against current docs and a pilot. Keep your own thin interface and conformance suite so a provider is replaceable.',
     },
   ],
 }

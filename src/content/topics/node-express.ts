@@ -243,7 +243,7 @@ if (cluster.___) {
           interviewer:
             'What is the difference between CommonJS and ES modules in Node, and how does Node decide which one a file is?',
           modelAnswer:
-            "CommonJS is the original system: `require()` is a synchronous function call, `module.exports` is the export, and you get `__dirname` and `__filename` for free. ES modules use `import` and `export`, which are static syntax, loading is asynchronous, and top-level `await` works.\n\nNode picks per file. A `.mjs` file is ESM, a `.cjs` file is CommonJS, and for plain `.js` it looks at the nearest `package.json`: `\"type\": \"module\"` means ESM, and the default without it is CommonJS.\n\nDifferences that bite in practice: in ESM there is no `__dirname`, you derive it from `import.meta.url`; relative imports need the full file extension; and you cannot `require()` an ES module in older Node versions, while importing CommonJS from ESM works and gives you `module.exports` as the default export.\n\nThe `exports` field in package.json is how libraries declare their public entry points and can ship different files for `import` and `require`. It also blocks deep imports that are not listed, which is a feature, not a bug. For new services I default to ESM with `type: module`, and I keep TypeScript's `module` setting consistent with it.",
+            "CommonJS is the original system: `require()` is a synchronous function call, `module.exports` is the export, and you get `__dirname` and `__filename` for free. ES modules use `import` and `export`, which are static syntax, loading is asynchronous, and top-level `await` works.\n\nNode picks per file. A `.mjs` file is ESM, a `.cjs` file is CommonJS, and for plain `.js` it looks at the nearest `package.json`: `\"type\": \"module\"` means ESM, and the default without it is CommonJS.\n\nDifferences that bite in practice: in ESM there is no `__dirname`, you derive it from `import.meta.url`; relative imports need the full file extension; and `require()` of an ES module only works on newer lines (Node 22.12 and 20.19 onward, and only for modules without top-level await), so check your minimum Node version before depending on it, while importing CommonJS from ESM always works and gives you `module.exports` as the default export.\n\nThe `exports` field in package.json is how libraries declare their public entry points and can ship different files for `import` and `require`. It also blocks deep imports that are not listed, which is a feature, not a bug. For new services I default to ESM with `type: module`, and I keep TypeScript's `module` setting consistent with it.",
           keyPoints: [
             'require is synchronous, import is static and async, top-level await in ESM',
             'File type comes from .mjs/.cjs or package.json "type"',
@@ -519,7 +519,7 @@ stream.on('error', (err) => logger.error({ err }, 'read failed'))`,
           interviewer:
             'Kubernetes sends SIGTERM during a rollout. What does your Node service do between that signal and exiting, and does it need PM2 inside the container?',
           modelAnswer:
-            "On SIGTERM I want to stop taking new work, finish in-flight requests, release resources, and exit before the platform sends SIGKILL, which is usually after a grace period of about 30 seconds.\n\nConcretely: flip a flag so the **readiness** endpoint returns 503, which gets me out of the load balancer rotation. Call `server.close()`, which stops accepting new connections and lets active requests complete, and call `closeIdleConnections()` so idle keep-alive sockets do not hold the process open. Then close the database pool and queue consumers, and exit with code 0. I also set a **hard deadline** timer, unref'd, that exits non-zero if shutdown stalls.\n\nOn PM2: in a container I do not need it. The orchestrator already restarts crashed containers, scales replicas and collects logs. PM2 adds a second supervisor and can hide crashes. I use it on a plain VM, but in Kubernetes I run one `node` process per container.\n\nOne trap: start the app with `CMD [\"node\", \"server.js\"]`. `npm start` as PID 1 may not forward SIGTERM to Node, so the shutdown handler never runs.\n\nI also separate **liveness** (is the process stuck) from **readiness** (should it receive traffic).",
+            "On SIGTERM I want to stop taking new work, finish in-flight requests, release resources, and exit before the platform sends SIGKILL, which is usually after a grace period of about 30 seconds.\n\nConcretely: flip a flag so the **readiness** endpoint returns 503, which gets me out of the load balancer rotation. Call `server.close()`, which stops accepting new connections and lets active requests complete, and call `closeIdleConnections()` so idle keep-alive sockets do not hold the process open. Then close the database pool and queue consumers, and exit with code 0. I also set a **hard deadline** timer, unref'd, that exits non-zero if shutdown stalls.\n\nOn PM2: in a container I do not need it. The orchestrator already restarts crashed containers, scales replicas and collects logs. PM2 adds a second supervisor and can hide crashes. I use it on a plain VM, but in Kubernetes I run one `node` process per container.\n\nOne trap: start the app with `CMD [\"node\", \"server.js\"]`. A shell-form `CMD` or a wrapper such as `sh -c` can leave Node unsignalled, so the shutdown handler never runs and the pod gets SIGKILLed after the grace period. I also add a short `preStop` sleep or delay, because endpoint removal and SIGTERM race, and a few requests can still arrive after the signal.\n\nI also separate **liveness** (is the process stuck) from **readiness** (should it receive traffic).",
           keyPoints: [
             'Readiness fails first so traffic drains',
             'server.close plus closing idle keep-alive connections',
@@ -1305,7 +1305,7 @@ async function getUser(id: string): Promise<User> {
           bridge: 'Good. Finally, tell me how you would prove a leak is gone, and what evidence you would collect next time.',
           interviewer: 'Describe the heap snapshot workflow, and how you distinguish a leak from normal memory use.',
           modelAnswer:
-            "First I confirm it is a leak and not just a big working set. I watch `process.memoryUsage()` or the metrics dashboard. If `heapUsed` keeps climbing after garbage collections and never returns to a baseline under steady load, that is a leak. If **rss** grows but `heapUsed` is flat, the growth is outside the JavaScript heap, such as Buffers, native addons, or fragmentation, and I look at `external` and `arrayBuffers`.\n\nThen the **three snapshot technique**. I start the app with `--inspect`, attach Chrome DevTools, open the Memory tab and take a snapshot after warm-up. I run a batch of requests and take a second one, run the same batch again and take a third. I use the Comparison view between the snapshots and sort by object count or size delta. Objects that grow with each batch are the suspects, and the **Retainers** panel shows what keeps them alive: a listener array, a Map, a closure.\n\nWhere I cannot attach interactively, I start Node with `--heapsnapshot-signal=SIGUSR2` and send the signal to write a snapshot file, then open it locally.\n\nTo verify the fix I rerun the same load test and check that heapUsed stays flat. I also add a gauge for listener counts and cache size, and an alert on memory trend rather than only on the OOM kill.",
+            "First I confirm it is a leak and not just a big working set. I watch `process.memoryUsage()` or the metrics dashboard. If `heapUsed` keeps climbing after garbage collections and never returns to a baseline under steady load, that is a leak. If **rss** grows but `heapUsed` is flat, the growth is outside the JavaScript heap, such as Buffers, native addons, or fragmentation, and I look at `external` and `arrayBuffers`.\n\nThen the **three snapshot technique**. I start the app with `--inspect`, attach Chrome DevTools, open the Memory tab and take a snapshot after warm-up. I run a batch of requests and take a second one, run the same batch again and take a third. I use the Comparison view between the snapshots and sort by object count or size delta. Objects that grow with each batch are the suspects, and the **Retainers** panel shows what keeps them alive: a listener array, a Map, a closure.\n\nWhere I cannot attach interactively, I start Node with `--heapsnapshot-signal=SIGUSR2` and send the signal to write a snapshot file, then open it locally.\n\nA heap snapshot pauses the process and can need roughly as much extra memory as the heap itself, so on a pod near its limit I take it from one instance that is out of rotation, or the snapshot itself triggers the OOM kill.\n\nTo verify the fix I rerun the same load test and check that heapUsed stays flat. I also add a gauge for listener counts and cache size, and an alert on memory trend rather than only on the OOM kill.",
           keyPoints: [
             'Distinguish heap growth from rss or external growth',
             'Leak: heapUsed keeps rising after GC under steady load',
@@ -1745,6 +1745,227 @@ describe('POST /users', () => {
         },
       ],
       takeaway: 'Layer by responsibility, log structured JSON with request ids, type req augmentations once, and test routes through supertest.',
+    },
+    // ───────────────────────── 17. Express 4 to 5 ─────────────────────────
+    {
+      id: 'nx-express5-migration',
+      title: 'Express 4 versus 5: what changes when you upgrade',
+      level: 'core',
+      setup:
+        'Your team is moving a service from Express 4 to Express 5, which is what npm installs by default now. The interviewer wants to know whether you have actually read the migration guide or just bumped the version and hoped.',
+      steps: [
+        {
+          id: 'nx-express5-migration-1',
+          kind: 'open',
+          interviewer:
+            'You are upgrading an Express 4 API to Express 5. Which behaviour changes would you check before merging, and which ones get better for free?',
+          modelAnswer:
+            "The best change is async handling. In Express 5 a rejected promise from an async handler or middleware is forwarded to the error handler, so the try/catch-and-next(err) boilerplate and the asyncHandler wrapper stop being necessary. That removes the whole class of hung requests and unhandled rejections from Express 4.\n\nThe breaking changes I would grep for come from the router moving to a newer path-to-regexp. A bare wildcard like `/files/*` must now be named, `/files/*splat`. The optional `?` after a parameter is gone, so `/:file.:ext?` becomes `/:file{.:ext}`. Regex characters inside route strings are no longer supported, so those routes need rewriting.\n\nThen request details. `req.body` is `undefined` when no parser ran, where Express 4 gave you `{}` once a parser was mounted. `req.query` is now a read-only getter, and the default query parser is `simple`, so nested `?filter[status]=open` stops being parsed unless I set `app.set('query parser', 'extended')`. `express.urlencoded` also defaults `extended` to false. Some old signatures are removed, for example `res.json(obj, status)` becomes `res.status(status).json(obj)`.\n\nI also check the minimum Node version, and any middleware that reached into Express internals. I upgrade on a branch, run the full test suite, and add route tests for the wildcard and query-string cases, because those fail at startup or silently change behaviour. The exact list is in the official migration guide, so I read it against my version rather than trusting memory.",
+          keyPoints: [
+            'Rejected promises in async handlers now reach the error handler',
+            'Wildcards must be named (/*splat); optional params use braces; regex route strings are gone',
+            'req.body is undefined without a parser; req.query is read-only and the default parser is simple',
+            'express.urlencoded extended defaults to false; removed signatures like res.json(obj, status)',
+            'Check the minimum Node version, run tests, and read the migration guide for your exact version',
+          ],
+          code: {
+            lang: 'typescript',
+            source: `// Express 4                         // Express 5
+app.get('/files/*', serve)           // app.get('/files/*splat', serve)
+app.get('/:file.:ext?', serve)       // app.get('/:file{.:ext}', serve)
+res.json({ ok: true }, 201)          // res.status(201).json({ ok: true })`,
+          },
+        },
+        {
+          id: 'nx-express5-migration-2',
+          kind: 'mcq',
+          bridge: 'Good list. Let me check the request side, because that is where it fails quietly instead of crashing at startup.',
+          interviewer:
+            'A client POSTs a plain-text body with Content-Type text/plain to a route that sits behind app.use(express.json()). What does the handler see in req.body on Express 5, compared with Express 4?',
+          code: {
+            lang: 'typescript',
+            source: `app.use(express.json())
+
+app.post('/echo', (req, res) => {
+  res.json({ body: req.body ?? 'no body parsed' })
+})`,
+          },
+          options: [
+            {
+              text: 'Both versions give an empty object, because express.json always initialises req.body',
+              why: 'That was the Express 4 behaviour. In Express 5 req.body is no longer defaulted to an empty object when no parser handled the request.',
+            },
+            {
+              text: 'Express 5 gives undefined, so the handler answers "no body parsed"; Express 4 gave an empty object',
+              why: 'Correct. express.json only parses application/json by default, so a text/plain request is skipped. Express 5 leaves req.body undefined in that case, which is why code that destructures it can now throw.',
+            },
+            {
+              text: 'Express 5 rejects the request with 415 Unsupported Media Type',
+              why: 'The JSON parser does not reject other content types, it just skips them. A 415 would come from your own check or a different parser.',
+            },
+            {
+              text: 'Both give the raw text as a string',
+              why: 'Raw text needs express.text() or express.raw() mounted for that content type. express.json never produces a string body from text/plain.',
+            },
+          ],
+          answerIndex: 1,
+        },
+        {
+          id: 'nx-express5-migration-3',
+          kind: 'code-bug',
+          bridge: 'Right. Now the one that takes the service down on boot. The upgrade branch starts and immediately exits with a path parsing error.',
+          interviewer: 'Which line fails on Express 5 and what is the fix?',
+          code: {
+            lang: 'typescript',
+            source: `const app = express()
+app.use(express.json())
+
+app.get('/assets/*', serveAsset)
+app.get('/healthz', (_req, res) => res.send('ok'))
+
+app.listen(3000)`,
+          },
+          bugLines: [4],
+          explanation:
+            'Express 5 uses a newer path-to-regexp, where a bare * is no longer valid. A wildcard must be named, so the route becomes /assets/*splat and the matched remainder is available as req.params.splat (an array of path segments). Because the router parses route strings when they are registered, this shows up at startup instead of at request time, which is the good kind of failure. Grep for routes containing * or regex characters before upgrading.',
+          fixedSource: `const app = express()
+app.use(express.json())
+
+app.get('/assets/*splat', serveAsset)
+app.get('/healthz', (_req, res) => res.send('ok'))
+
+app.listen(3000)`,
+        },
+        {
+          id: 'nx-express5-migration-4',
+          kind: 'code-fill',
+          bridge: 'Last one. The frontend sends filters like ?filter[status]=open and after the upgrade the server only sees a flat string key.',
+          interviewer: 'Restore nested query-string parsing explicitly instead of relying on the old default.',
+          lang: 'typescript',
+          template: `const app = express()
+app.set('query parser', ___)`,
+          blanks: [["'extended'", '"extended"']],
+          explanation:
+            "Express 5 changed the default query parser to simple, which uses Node's querystring and does not build nested objects from brackets. Setting 'extended' brings back the qs-based parsing. I would still prefer flat parameters or validating req.query with a schema, because nested query strings are an old source of surprising array and object shapes. Note that req.query is a getter now, so middleware that assigned to it needs to store the parsed result elsewhere.",
+        },
+      ],
+      takeaway:
+        'Express 5 forwards async rejections for free; the upgrade work is named wildcards, brace optionals, undefined req.body, the simple query parser and removed signatures.',
+    },
+    // ───────────────────────── 18. Outbound timeouts ─────────────────────────
+    {
+      id: 'nx-debug-outbound-timeouts',
+      title: 'Debug: p99 climbs because an upstream is slow and nothing times out',
+      level: 'core',
+      setup:
+        'It is the incident your pager shows as latency, not errors. The service is healthy by every CPU and memory graph, yet requests pile up. The interviewer wants the diagnosis path and the design that stops it recurring.',
+      steps: [
+        {
+          id: 'nx-debug-outbound-timeouts-1',
+          kind: 'mcq',
+          interviewer:
+            'Latency alarms fire. This is what you see on one pod. What does it suggest, and what is your first move?',
+          code: {
+            lang: 'text',
+            source: `cpu:                 9%
+event loop delay p99: 4 ms
+in-flight requests:  27 -> 140 -> 612 (climbing)
+heap used:           grows with in-flight requests
+pricing-service p50: 80 ms -> 30 s
+app log:             no errors, a few 502s from the load balancer`,
+          },
+          options: [
+            {
+              text: 'The event loop is blocked by synchronous work, so take a CPU profile',
+              why: 'Low CPU and a 4 ms event loop delay rule that out. A blocked loop pins a core and delays every callback, which is not what these numbers show.',
+            },
+            {
+              text: 'Requests are waiting on a slow upstream with no effective timeout, so they accumulate; confirm which outbound call they are stuck on and add timeouts',
+              why: 'Correct. In-flight count and memory rise together while CPU and loop delay stay flat: the work is waiting, not computing. Each stuck request holds a socket and its context until the upstream answers or something times out.',
+            },
+            {
+              text: 'The libuv thread pool is exhausted, so raise UV_THREADPOOL_SIZE',
+              why: 'The pool serves fs, dns.lookup and crypto. A slow HTTP upstream does not occupy pool threads, and raising the size would not shorten any wait.',
+            },
+            {
+              text: 'A memory leak, so take heap snapshots',
+              why: 'Heap grows here only because in-flight requests are retained. It will fall back once the upstream recovers, which a real leak would not do.',
+            },
+          ],
+          answerIndex: 1,
+        },
+        {
+          id: 'nx-debug-outbound-timeouts-2',
+          kind: 'code-bug',
+          bridge: 'Agreed. The handler below is the one on the hot path. Where does the pile-up come from?',
+          interviewer: 'Which line lets one slow dependency hold every request open?',
+          code: {
+            lang: 'typescript',
+            source: `app.get('/quote', async (req, res) => {
+  const upstream = await fetch(PRICING_URL + encodeURIComponent(String(req.query.sku)))
+  res.json(await upstream.json())
+})`,
+          },
+          bugLines: [2],
+          explanation:
+            'The outbound call has no deadline of its own. Node fetch (undici) does have internal defaults, but they are measured in minutes, far longer than any caller or load balancer will wait, so every request sits there until the load balancer gives up. Pass a signal, for example signal: AbortSignal.timeout(2000), and size it from the caller budget, not from the upstream average. The same applies to axios, got and database clients: look up the timeout options of whatever you use. A separate smaller bug is that line 3 never checks upstream.ok.',
+          fixedSource: `app.get('/quote', async (req, res) => {
+  const upstream = await fetch(PRICING_URL + encodeURIComponent(String(req.query.sku)), {
+    signal: AbortSignal.timeout(2000),
+  })
+  res.json(await upstream.json())
+})`,
+        },
+        {
+          id: 'nx-debug-outbound-timeouts-3',
+          kind: 'code-fill',
+          bridge: 'Good. Now make the failure a clean 504 rather than a generic 500 so the dashboards can tell the two apart.',
+          interviewer: 'Fill in the timeout signal and the error name to check for.',
+          lang: 'typescript',
+          template: `try {
+  const upstream = await fetch(url, { signal: AbortSignal.___(2000) })
+  return await upstream.json()
+} catch (err) {
+  if (err instanceof Error && err.name === '___') throw new AppError(504, 'pricing timed out')
+  throw err
+}`,
+          blanks: [['timeout'], ['TimeoutError']],
+          explanation:
+            'AbortSignal.timeout(ms) aborts after the delay, and fetch rejects with a DOMException named TimeoutError. A manual abort through an AbortController rejects with AbortError instead, so the two are distinguishable. Mapping the timeout to a 504 keeps upstream slowness visible as its own series, separate from bugs in your own code.',
+        },
+        {
+          id: 'nx-debug-outbound-timeouts-4',
+          kind: 'open',
+          bridge: 'Fine, one call is fixed. What stops the next slow dependency from doing the same thing across the whole fleet?',
+          interviewer:
+            'Design the defences against a slow dependency for this service, including retries, and say what you would alert on.',
+          modelAnswer:
+            "I think in terms of a time budget. The caller or load balancer gives me, say, 10 seconds, so every outbound call gets a deadline smaller than what remains of that budget, and I pass it down with an abort signal. No call without a timeout, including database queries and queue publishes.\n\nRetries are where people make it worse. I retry only idempotent calls, with a small cap, exponential backoff and jitter, and only on errors that can succeed later: timeouts, connection resets, 503. Without jitter and a cap, a recovering upstream gets hit by a synchronised retry storm and falls over again. Retrying inside every layer multiplies the load, so I retry in one place.\n\nThen containment. A circuit breaker, a library such as opossum, stops calling a dependency that is failing and returns a fallback or a fast error. A concurrency limit per dependency, a bulkhead, means the pricing service can eat at most N of my slots and not all of them. I also set `server.requestTimeout` so a stalled client cannot hold a connection forever.\n\nFor visibility I export an in-flight gauge, a latency histogram and an error-rate series per upstream, and alert on in-flight growth and p99, not just 5xx. At 3am the first question is: which upstream, and is the in-flight number rising.",
+          keyPoints: [
+            'Every outbound call has a deadline derived from the caller budget',
+            'Retry only idempotent calls, capped, with backoff and jitter, in one layer',
+            'Circuit breaker and per-dependency concurrency limit contain a slow dependency',
+            'Metrics per upstream: in-flight gauge, latency histogram, error rate',
+            'Alert on in-flight growth and p99, since slowness produces no error logs',
+          ],
+          code: {
+            lang: 'typescript',
+            source: `async function callWithRetry<T>(fn: (signal: AbortSignal) => Promise<T>, attempts = 3): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn(AbortSignal.timeout(2000))
+    } catch (err) {
+      if (i >= attempts) throw err
+      const backoff = Math.min(2000, 100 * 2 ** i) * (0.5 + Math.random() / 2)
+      await new Promise((r) => setTimeout(r, backoff))
+    }
+  }
+}`,
+          },
+        },
+      ],
+      takeaway:
+        'Latency with flat CPU means waiting, not computing: give every outbound call a deadline, retry sparingly with jitter, and contain slow dependencies with breakers and limits.',
     },
   ],
 }

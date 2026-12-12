@@ -420,9 +420,9 @@ def verify(token: str) -> dict:
     alg = jwt.get_unverified_header(token)["alg"]
     return jwt.decode(token, PUBLIC_KEY, algorithms=[alg], audience="tasks-api")`,
           },
-          bugLines: [5],
+          bugLines: [4, 5],
           explanation:
-            'The allowed algorithm comes from the attacker-controlled token header, which defeats the point of an allowlist and enables algorithm confusion. Pin the algorithms the service expects, for example algorithms=["RS256"], and keep audience and issuer checks.',
+            'The allowed algorithm comes from the attacker-controlled token header, which defeats the point of an allowlist and enables algorithm confusion. Recent PyJWT versions refuse to use a PEM public key as an HMAC secret, which blunts the classic RS256 to HS256 trick, but the pattern is still wrong and other libraries and older versions are not so forgiving. Pin the algorithms the service expects, for example algorithms=["RS256"], and keep audience and issuer checks.',
           fixedSource: `import jwt
 
 def verify(token: str) -> dict:
@@ -606,7 +606,10 @@ CREATE POLICY tenant_isolation ON tasks
   USING (tenant_id = current_setting('app.tenant_id')::uuid);
 
 -- per request, inside the transaction
-SET LOCAL app.tenant_id = '0b9f7c1e-3d2a-4c55-9a47-6f1d2e8b7a10';`,
+SET LOCAL app.tenant_id = '0b9f7c1e-3d2a-4c55-9a47-6f1d2e8b7a10';
+
+-- SET cannot take bind parameters; from app code use the parameterized form
+SELECT set_config('app.tenant_id', $1, true);`,
           },
         },
       ],
@@ -839,7 +842,7 @@ async def score(body: Document):
             source: `app.post('/login', async (req, res) => {
   const user = await users.findByEmail(req.body.email)
   if (!user) return res.status(401).end()
-  const hash = crypto.pbkdf2Sync(req.body.password, user.salt, 310000, 32, 'sha256')
+  const hash = crypto.pbkdf2Sync(req.body.password, user.salt, 600000, 32, 'sha256')
   const ok = crypto.timingSafeEqual(hash, user.passwordHash)
   res.status(ok ? 200 : 401).end()
 })`,
@@ -852,7 +855,7 @@ async def score(body: Document):
 app.post('/login', async (req, res) => {
   const user = await users.findByEmail(req.body.email)
   if (!user) return res.status(401).end()
-  const hash = await pbkdf2(req.body.password, user.salt, 310000, 32, 'sha256')
+  const hash = await pbkdf2(req.body.password, user.salt, 600000, 32, 'sha256')
   const ok = crypto.timingSafeEqual(hash, user.passwordHash)
   res.status(ok ? 200 : 401).end()
 })`,
@@ -904,12 +907,14 @@ app.post('/login', async (req, res) => {
             source: `import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 
+const csvCell = (s: string) => '"' + s.replaceAll('"', '""') + '"'
+
 app.get('/export.csv', async (req, res) => {
   res.setHeader('Content-Type', 'text/csv')
   const toCsv = new Transform({
     writableObjectMode: true,
     transform(row, _enc, cb) {
-      cb(null, row.id + ',' + JSON.stringify(row.title) + '\\n')
+      cb(null, row.id + ',' + csvCell(row.title) + '\\n')
     },
   })
   await pipeline(Readable.from(db.streamTasks(req.tenantId)), toCsv, res)
@@ -1092,7 +1097,11 @@ app = FastAPI(___=lifespan)`,
         if cached == b"in-progress":
             raise HTTPException(status_code=409, detail="request in progress")
         return json.loads(cached)
-    task = await repo.insert(body)
+    try:
+        task = await repo.insert(body)
+    except Exception:
+        await redis.delete(slot)
+        raise
     await redis.set(slot, task.model_dump_json(), ex=86400)
     return task`,
         },
@@ -1398,5 +1407,188 @@ def client():
       takeaway:
         'Keep logic tests fast and pure, run integration tests against real containers, and only mock the boundaries you do not own.',
     },
+    // ───────────────────────── Q. Webhooks ─────────────────────────
+    {
+      id: 'api-webhooks',
+      title: 'Receiving webhooks safely',
+      level: 'core',
+      setup:
+        'You are integrating a billing provider that calls your API when an invoice is paid. The interviewer wants to know what can go wrong at that endpoint.',
+      steps: [
+        {
+          id: 'api-webhooks-1',
+          kind: 'open',
+          interviewer:
+            'The billing provider will POST invoice events to a public URL on your API. How do you make that endpoint safe and reliable?',
+          modelAnswer:
+            "The URL is public, so anyone can call it. I only trust a request after verifying its **signature**: an HMAC of the raw request body, using a secret shared with the provider, compared in constant time. The detail that bites people is that it must be the exact raw bytes. If I parse the JSON and re-serialize it, whitespace and key order change and the signature never matches. Providers also send a timestamp inside the signed payload, and I reject anything older than a few minutes, so a captured request can't be replayed.\n\nThen reliability. Providers retry on any non-2xx or timeout, so I will see duplicates and out-of-order events. I store the event id with a unique constraint and ignore repeats, and I don't assume ordering: I check the object's current state or version before acting.\n\nI also acknowledge quickly. The handler verifies, writes the raw event to an inbox table or queue, and returns 200 within a second or two. A worker does the real work, so a slow downstream call doesn't cause timeouts and a retry storm. I'd alert on signature failures and on inbox age.",
+          keyPoints: [
+            'Verifies an HMAC over the raw body with a constant-time compare',
+            'Rejects stale timestamps to stop replay',
+            'Dedupes by event id with a unique constraint',
+            'Does not rely on ordering; checks current state',
+            'Acks fast after persisting, processes asynchronously',
+          ],
+          code: {
+            lang: 'python',
+            source: `@app.post("/webhooks/billing")
+async def billing_webhook(request: Request, x_signature: str = Header(), x_timestamp: str = Header()):
+    raw = await request.body()
+    if abs(time.time() - int(x_timestamp)) > 300:
+        raise HTTPException(status_code=400, detail="stale")
+    expected = hmac.new(SECRET, x_timestamp.encode() + b"." + raw, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, x_signature):
+        raise HTTPException(status_code=401)
+    await inbox.insert_if_new(event_id=json.loads(raw)["id"], body=raw)
+    return {"ok": True}`,
+          },
+        },
+        {
+          id: 'api-webhooks-2',
+          kind: 'code-bug',
+          bridge: 'Good. This is what the first version looked like, and it rejects roughly half of the real events in production.',
+          interviewer: 'Which lines break signature verification?',
+          code: {
+            lang: 'python',
+            source: `@app.post("/webhooks/billing")
+async def billing_webhook(request: Request, x_signature: str = Header()):
+    payload = await request.json()
+    expected = hmac.new(SECRET, json.dumps(payload).encode(), hashlib.sha256).hexdigest()
+    if expected != x_signature:
+        raise HTTPException(status_code=401)
+    await handle(payload)`,
+          },
+          bugLines: [4, 5],
+          explanation:
+            'Line 4 hashes a re-serialized body, which differs from the bytes the provider signed in whitespace, key order or number formatting, so valid events fail. Verify against the raw bytes from request.body(). Line 5 compares with !=, which can leak timing information; use hmac.compare_digest. The handler also does all the work inline, which belongs behind a quick ack.',
+          fixedSource: `@app.post("/webhooks/billing")
+async def billing_webhook(request: Request, x_signature: str = Header()):
+    raw = await request.body()
+    expected = hmac.new(SECRET, raw, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, x_signature):
+        raise HTTPException(status_code=401)
+    await inbox.insert_if_new(event_id=json.loads(raw)["id"], body=raw)`,
+        },
+        {
+          id: 'api-webhooks-3',
+          kind: 'mcq',
+          bridge: 'Fixed. Now the provider says your endpoint timed out on 3 percent of deliveries and is retrying them for three days.',
+          interviewer: 'Your handler does about 20 seconds of work inline. What is the right change?',
+          options: [
+            {
+              text: 'Verify the signature, persist the raw event, return 200 immediately, and process it from a queue or inbox worker.',
+              why: 'Correct. The provider only needs to know you received it. Persisting first means nothing is lost, and the unique event id makes retries harmless.',
+            },
+            {
+              text: 'Ask the provider to raise its timeout to 30 seconds.',
+              why: 'Provider timeouts are usually fixed and short, and long inline work still blocks your workers under load.',
+            },
+            {
+              text: 'Return 200 before verifying the signature so the provider stops retrying.',
+              why: 'Acknowledging unauthenticated requests lets anyone inject events, and you lose the signal that something is wrong.',
+            },
+            {
+              text: 'Return 500 on timeouts so the provider backs off.',
+              why: 'A 500 makes the provider retry more, adding load while you are already slow.',
+            },
+          ],
+          answerIndex: 0,
+        },
+      ],
+      takeaway:
+        'Verify an HMAC over the raw body in constant time, reject stale timestamps, dedupe by event id, and ack fast before doing the work asynchronously.',
+    },
+
+    // ───────────────────────── R. Observability ─────────────────────────
+    {
+      id: 'api-observability',
+      title: 'Metrics, logs and what you page on',
+      level: 'core',
+      setup:
+        'The service has no dashboards worth the name, and the last incident took two hours to localize. The interviewer asks how you would instrument it.',
+      steps: [
+        {
+          id: 'api-observability-1',
+          kind: 'open',
+          interviewer:
+            'How would you instrument a FastAPI service so that when p99 spikes you can find the cause in minutes rather than hours?',
+          modelAnswer:
+            "I want three signals that join up. **Metrics** for the shape: rate, errors and duration per route, as a histogram so I can compute percentiles across pods, plus saturation numbers like database pool wait time, in-flight requests and event loop lag, and per-dependency outbound latency. **Structured logs**, JSON, one line per request with a request id, tenant, route, status and duration, and the request id on every log line. **Traces** with OpenTelemetry, so I can see that a slow request spent 800 ms in one downstream call or ran 40 queries.\n\nThe discipline is in the labels. I label by route template, like `/tasks/{task_id}`, never the raw path, and never by user or request id, because every distinct value creates a new time series and the metrics store falls over.\n\nWhen p99 spikes, the path is: which route, which status, then which dependency from the trace, then the logs for one slow request id. I'd also record deploy markers on the graphs, since the first question is always what changed.\n\nThe measure of success is practice: can someone who didn't write the code localize a synthetic fault in ten minutes.",
+          keyPoints: [
+            'Rate, errors and duration per route; histograms for percentiles',
+            'Saturation signals: pool wait, in-flight, loop lag, dependency latency',
+            'Structured logs with a request id; traces for per-request breakdown',
+            'Route templates as labels, never raw paths or user ids',
+            'Deploy markers and a localization drill',
+          ],
+          code: {
+            lang: 'python',
+            caption: 'Latency histogram labelled by route template.',
+            source: `REQUEST_SECONDS = Histogram("http_request_seconds", "Latency", ["method", "route", "status"])
+
+@app.middleware("http")
+async def timing(request: Request, call_next):
+    start = time.perf_counter()
+    response = await call_next(request)
+    route = request.scope.get("route")
+    label = route.path if route else "unmatched"
+    REQUEST_SECONDS.labels(request.method, label, str(response.status_code)).observe(time.perf_counter() - start)
+    return response`,
+          },
+        },
+        {
+          id: 'api-observability-2',
+          kind: 'code-bug',
+          bridge: 'Good. A teammate added the metric like this last month, and the metrics server now runs out of memory every few days.',
+          interviewer: 'Which line causes it?',
+          code: {
+            lang: 'python',
+            source: `from prometheus_client import Histogram
+
+REQUEST_SECONDS = Histogram("http_request_seconds", "Latency", ["path", "status"])
+
+@app.middleware("http")
+async def timing(request: Request, call_next):
+    start = time.perf_counter()
+    response = await call_next(request)
+    REQUEST_SECONDS.labels(request.url.path, str(response.status_code)).observe(time.perf_counter() - start)
+    return response`,
+          },
+          bugLines: [9],
+          explanation:
+            'The raw path contains ids, so /tasks/8f3a... and /tasks/91bc... are different label values. Each one creates a new time series (and a histogram creates many buckets per series), so cardinality grows without bound. Label by the matched route template, such as /tasks/{task_id}, which has a small fixed set of values.',
+          fixedSource: `from prometheus_client import Histogram
+
+REQUEST_SECONDS = Histogram("http_request_seconds", "Latency", ["route", "status"])
+
+@app.middleware("http")
+async def timing(request: Request, call_next):
+    start = time.perf_counter()
+    response = await call_next(request)
+    route = request.scope.get("route")
+    label = route.path if route else "unmatched"
+    REQUEST_SECONDS.labels(label, str(response.status_code)).observe(time.perf_counter() - start)
+    return response`,
+        },
+        {
+          id: 'api-observability-3',
+          kind: 'open',
+          bridge: 'Right. Now alerting: the on-call is paged ten times a week and ignores most of it.',
+          interviewer: 'What do you page on, and what do you leave as a ticket or a dashboard?',
+          modelAnswer:
+            "I page on symptoms the user would feel, not on causes. The pages are an error ratio or latency SLO burning too fast, for example the fraction of requests failing or slower than the target over the last few minutes against the error budget for the month, using both a short and a long window so a brief blip doesn't wake anyone and a slow burn still does. Every page must be urgent, actionable and need a human now, and it links to a dashboard and a runbook.\n\nCauses like high CPU, a full disk trending toward full in three days, a queue depth rising, or one pod restarting are tickets or dashboard items. They are useful for diagnosis, but a CPU spike that users never notice is not a reason to wake someone. The exception is a clear precursor with a deadline, like a disk that will fill in an hour.\n\nI'd review pages monthly: any page that was ignored, auto-resolved or had no action gets deleted or demoted. I'd track pages per week per on-call and the share that led to action, because alert fatigue is how real incidents get missed.",
+          keyPoints: [
+            'Pages on user-visible symptoms, ideally SLO burn rate',
+            'Short and long windows to avoid flapping and catch slow burns',
+            'Every page is urgent, actionable, linked to a runbook',
+            'Causes and saturation go to tickets and dashboards, except hard deadlines',
+            'Reviews and prunes noisy alerts',
+          ],
+        },
+      ],
+      takeaway:
+        'Instrument rate, errors, duration and saturation with bounded labels, join logs and traces by request id, and page only on symptoms the user can feel.',
+    },
+
   ],
 }

@@ -602,9 +602,9 @@ export const topic: Topic = {
           },
           bugLines: [1],
           explanation:
-            'Auto-instrumentation works by patching modules as they are loaded. Static imports are hoisted, so express is already loaded before sdk.start() runs and its patch never applies. Put the SDK setup in its own file and load it first, for example with node --import ./instrumentation.js (or --require for CommonJS) before the app entry point.',
+            'Auto-instrumentation works by patching modules as they are loaded. Static imports are hoisted, so express is already loaded before sdk.start() runs and its patch never applies. Put the SDK setup in its own file and load it first, for example with node --require ./instrumentation.js for CommonJS. For native ESM, patching also needs the OpenTelemetry loader hook (check the instrumentation docs for your Node and SDK versions); --import alone is not enough for ESM library patching.',
           fixedSource:
-            "// instrumentation.ts, loaded first via: node --import ./instrumentation.js app.js\nimport { NodeSDK } from '@opentelemetry/sdk-node'\nimport { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node'\n\nconst sdk = new NodeSDK({ instrumentations: [getNodeAutoInstrumentations()] })\nsdk.start()\n\n// app.ts\nimport express from 'express'\nconst app = express()",
+            "// instrumentation.ts, loaded first, e.g. node --require ./instrumentation.js app.js (CommonJS; ESM needs the OTel loader hook too)\nimport { NodeSDK } from '@opentelemetry/sdk-node'\nimport { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node'\n\nconst sdk = new NodeSDK({ instrumentations: [getNodeAutoInstrumentations()] })\nsdk.start()\n\n// app.ts\nimport express from 'express'\nconst app = express()",
         },
       ],
       takeaway:
@@ -790,7 +790,7 @@ export const topic: Topic = {
           interviewer:
             "Our checkout alert is 'error rate above 1% for 5 minutes'. It pages constantly for blips, yet last month a slow 0.5% error rate ate most of our budget without a single page. How would you redesign the alerting around the SLO?",
           modelAnswer:
-            "I would alert on **burn rate**: how fast we're consuming the error budget relative to a steady burn that would use it up exactly at the end of the window. Burn rate is the observed error ratio divided by the budget ratio. With a 99.9% SLO the budget ratio is 0.001, so a 0.5% error rate is a burn rate of 5.\n\nA single threshold can't be both fast and quiet, so I use several **windows**. The commonly used combination from the Google SRE workbook is: page when burn rate is above 14.4 over both 1 hour and 5 minutes, which means 2% of a 30-day budget gone in an hour; page when above 6 over 6 hours and 30 minutes, about 5% of the budget; and open a ticket when above 1 over 3 days and 6 hours. A slow 0.5% leak, burn rate 5, would trip a long-window alert long before the budget is gone.\n\nEach alert pairs a long window with a short one, and **both** must exceed the threshold. The long window shows significant budget impact; the short window makes sure the problem is still happening, so the alert clears quickly after a fix instead of paging for an hour.\n\nI'd test it by replaying historical incidents and checking time to detect and false positives.",
+            "I would alert on **burn rate**: how fast we're consuming the error budget relative to a steady burn that would use it up exactly at the end of the window. Burn rate is the observed error ratio divided by the budget ratio. With a 99.9% SLO the budget ratio is 0.001, so a 0.5% error rate is a burn rate of 5.\n\nA single threshold can't be both fast and quiet, so I use several **windows**. The commonly used combination from the Google SRE workbook is: page when burn rate is above 14.4 over both 1 hour and 5 minutes, which means 2% of a 30-day budget gone in an hour; page when above 6 over 6 hours and 30 minutes, about 5% of the budget; and open a ticket when above 1 over 3 days and 6 hours. A slow 0.5% leak, burn rate 5, sits under the 6x page threshold but trips the 3-day ticket alert (above 1x), so someone hears about it days before the budget is gone.\n\nEach alert pairs a long window with a short one, and **both** must exceed the threshold. The long window shows significant budget impact; the short window makes sure the problem is still happening, so the alert clears quickly after a fix instead of paging for an hour.\n\nI'd test it by replaying historical incidents and checking time to detect and false positives.",
           keyPoints: [
             'Burn rate is error ratio divided by the budget ratio',
             'Fast burn pages, slow burn tickets, using different thresholds and windows',
@@ -1102,6 +1102,142 @@ export const topic: Topic = {
       ],
       takeaway:
         'Prove the stack with a controlled fault: alert time, trace diagnosis and clean recovery. When it falls short, debug the pipeline for sampling, delivery and propagation gaps.',
+    },
+
+    // ───────────────────────── N. Monitoring the monitor ─────────────────────────
+    {
+      id: 'obs-meta-monitoring',
+      title: 'Alerts that cannot fire: missing series and a dead pipeline',
+      level: 'core',
+      setup:
+        "The interviewer tells a post-incident story: checkout was down for 40 minutes and no alert fired, because the thing that should have alerted was itself gone.",
+      steps: [
+        {
+          id: 'obs-meta-monitoring-1',
+          kind: 'open',
+          interviewer:
+            "A deploy removed the checkout scrape target from service discovery. Nothing alerted for an hour because there was no data to compare against a threshold. How do you build alerting that still works when the data disappears, and how do you know the alerting pipeline itself is alive?",
+          modelAnswer:
+            "The core trap is that a threshold on a missing series returns an empty result, and an empty result never fires. `up == 0` only catches targets that exist but fail a scrape; once a target drops out of service discovery, its `up` series goes stale and vanishes too. So I need alerts on absence.\n\nFor a critical job I add `absent(up{job=\"checkout\"})`, or `absent(http_requests_total{job=\"checkout\"})` to catch the case where the target is up but the metric disappeared. For fleets I compare against what I expect, for example the count of targets versus a replica count from kube-state-metrics, because `absent` only fires when nothing at all is left.\n\nThen the pipeline. I run an always-firing **Watchdog** alert routed to an external dead man's switch such as a heartbeat service. If the heartbeat stops, Prometheus, Alertmanager or the network path to the pager is broken, and something outside my stack pages me. I also alert on Prometheus's own health: failed rule evaluations, Alertmanager notification failures, scrape targets with sample limits hit, and WAL or disk filling.\n\nThe drill I run is simple: delete a target in staging and confirm a human gets paged within the expected time.",
+          keyPoints: [
+            'Thresholds on missing series return empty and never fire',
+            'up == 0 does not catch targets removed from service discovery',
+            'absent() or expected-count comparison for critical jobs',
+            'Always-firing Watchdog to an external dead-man switch',
+            'Alerts on Prometheus and Alertmanager own failures, verified by a drill',
+          ],
+          code: {
+            lang: 'yaml',
+            caption: 'Absence alert plus the Watchdog heartbeat.',
+            source:
+              "groups:\n  - name: meta\n    rules:\n      - alert: CheckoutMetricsMissing\n        expr: absent(up{job=\"checkout\"} == 1)\n        for: 5m\n        labels:\n          severity: page\n      - alert: Watchdog\n        expr: vector(1)\n        labels:\n          severity: none",
+          },
+        },
+        {
+          id: 'obs-meta-monitoring-2',
+          kind: 'code-bug',
+          bridge: "Right. Here is a traffic-drop alert a teammate wrote. It stayed silent through the whole outage.",
+          interviewer: 'Traffic went to exactly zero because every pod was gone, and this alert did not fire. Click the line responsible.',
+          code: {
+            lang: 'yaml',
+            source:
+              "- alert: CheckoutTrafficDropped\n  expr: sum(rate(http_requests_total{job=\"checkout\"}[5m])) < 1\n  for: 5m\n  labels:\n    severity: page",
+          },
+          bugLines: [2],
+          explanation:
+            'When no series match, sum(rate(...)) returns an empty vector rather than 0, so the comparison has nothing to evaluate and the alert never fires in the exact case it exists for. Add an absence branch with or absent(...), or use a probe or blackbox check that always produces a sample.',
+          fixedSource:
+            "- alert: CheckoutTrafficDropped\n  expr: sum(rate(http_requests_total{job=\"checkout\"}[5m])) < 1 or absent(http_requests_total{job=\"checkout\"})\n  for: 5m\n  labels:\n    severity: page",
+        },
+        {
+          id: 'obs-meta-monitoring-3',
+          kind: 'mcq',
+          bridge: "Good. Now the pipeline question: who watches the watchman?",
+          interviewer: 'Alertmanager itself crashes at 2 a.m. Which design reliably tells you?',
+          options: [
+            {
+              text: 'An alert rule on up{job="alertmanager"} == 0 in the same Prometheus',
+              why: 'That alert is routed through the Alertmanager that is down, so the notification never leaves. It is worth having for partial failures but cannot be the only safeguard.',
+            },
+            {
+              text: 'An always-firing Watchdog alert sent to an external heartbeat service that pages when the heartbeat stops',
+              why: 'Correct. The check lives outside the failing component, and silence is the signal, so it covers Alertmanager, Prometheus, and the network path.',
+            },
+            {
+              text: 'A weekly manual test page',
+              why: 'Too slow. A failure on Tuesday is found the following week, after an incident has already gone unnoticed.',
+            },
+            {
+              text: 'Running Alertmanager with more memory',
+              why: 'Capacity does not remove the need to detect failure, and the crash may not be memory related at all.',
+            },
+          ],
+          answerIndex: 1,
+        },
+      ],
+      takeaway:
+        'An empty query result never fires. Alert on absence for critical jobs, and monitor the pipeline from outside it with a Watchdog heartbeat.',
+    },
+
+    // ───────────────────────── O. Prometheus at scale ─────────────────────────
+    {
+      id: 'obs-prom-scale',
+      title: 'Prometheus HA, retention and long-term storage',
+      level: 'deep',
+      setup:
+        "The interviewer's single Prometheus now holds 15 days of data for 4 million active series, and leadership wants a year of history and no single point of failure.",
+      steps: [
+        {
+          id: 'obs-prom-scale-1',
+          kind: 'open',
+          interviewer:
+            "Our one Prometheus is a single point of failure, local disk only, and people want a year of history for capacity planning. What are the options, what do they cost, and what would you pick?",
+          modelAnswer:
+            "First fact: Prometheus is a single-node TSDB, not a cluster. There's no built-in replication or long-term store. So I solve availability, retention and query scale separately.\n\nFor **availability** the standard answer is two identical replicas scraping the same targets, each evaluating the same rules and sending alerts, with Alertmanager deduplicating the pages. Dashboards can hit either one, but results differ slightly because scrape times differ, and a gap on one replica needs to be filled from the other, which is something a global query layer does for me.\n\nFor **long-term retention** I have two families. A sidecar or remote write into a system built for it, such as Thanos or Mimir, stores blocks on object storage and gives a global query view with deduplication across replicas. Or I just raise local retention, using `--storage.tsdb.retention.time` and `--storage.tsdb.retention.size`, which is simplest but ties history to one disk and one node's recovery time.\n\nMy recommendation depends on size. Under a million series I keep it simple: two replicas, local retention sized from the real bytes-per-sample, and downsampled copies only if capacity planning demands it. Past that, remote write into Mimir or Thanos, accepting the extra components, and I'd measure active series, ingestion rate, and query latency before and after.",
+          keyPoints: [
+            'Prometheus is single-node; no built-in HA or long-term storage',
+            'Two replicas with Alertmanager dedup for availability',
+            'Thanos or Mimir via sidecar or remote write for object-storage retention and global queries',
+            'Local retention flags are the simple option but bound to one disk',
+            'Picks by scale and measures series count, ingest rate and query latency',
+          ],
+          code: {
+            lang: 'yaml',
+            caption: 'Replica label for dedup downstream, plus remote write.',
+            source:
+              "global:\n  external_labels:\n    cluster: prod-eu\n    replica: prom-0\nremote_write:\n  - url: http://mimir:9009/api/v1/push\n    queue_config:\n      max_shards: 30",
+          },
+        },
+        {
+          id: 'obs-prom-scale-2',
+          kind: 'code-fill',
+          bridge: "Fair. Even before any of that, someone has to set the local retention. Show me.",
+          interviewer: 'Fill in the Prometheus flag suffix that keeps data for 30 days. The default is 15 days.',
+          lang: 'bash',
+          template: 'prometheus --config.file=prometheus.yml --storage.tsdb.retention.___=30d',
+          blanks: [['time']],
+          explanation:
+            'retention.time sets age-based retention. retention.size caps disk by bytes and drops the oldest blocks when exceeded; if both are set, whichever limit is hit first applies. Size the disk from your real ingest rate, since the Prometheus docs describe compressed samples as roughly one to two bytes each, but check your own numbers.',
+        },
+        {
+          id: 'obs-prom-scale-3',
+          kind: 'open',
+          bridge: "Good. Now the part people discover too late: the thing that actually breaks first.",
+          interviewer:
+            "Prometheus restarts after a crash and takes 20 minutes to become ready, and the dashboards are blank meanwhile. What is happening, and what do you do about it?",
+          modelAnswer:
+            "On startup Prometheus replays the write-ahead log to rebuild the in-memory head block. With millions of active series, and a WAL that has grown because compaction was delayed, that replay can take many minutes, during which it isn't serving queries or scraping.\n\nFirst thing I check at 3am is whether it's progressing: the logs show WAL replay segment progress, and `prometheus_tsdb_wal_replay_*`-style metrics where available. If it's replaying, patience beats restarting, since a restart restarts the replay. I also check the disk isn't full and the pod isn't being OOM-killed mid-replay, because replay itself needs memory close to steady state, and a memory limit set too tight turns that into a crash loop.\n\nLong-term, I reduce what must be replayed: fewer active series through cardinality control, memory requests sized for peak with headroom, and fast storage. And because restarts happen anyway, the second replica is what keeps dashboards and alerting alive during the replay. I'd also make sure the readiness probe uses `/-/ready` and that rolling updates never take both replicas down together.",
+          keyPoints: [
+            'Startup replays the WAL to rebuild the head, slow with many series',
+            'Checks replay progress before restarting, since restarts redo it',
+            'Looks for OOM kills and full disks during replay',
+            'Reduces series, sizes memory with headroom, uses fast disks',
+            'Second replica and staggered rollouts cover the gap',
+          ],
+        },
+      ],
+      takeaway:
+        'Prometheus is one node: get HA from replicas, history from remote storage or bigger local retention, and respect WAL replay time when you size and roll it.',
     },
   ],
 }

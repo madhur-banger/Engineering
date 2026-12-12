@@ -813,7 +813,7 @@ export const topic: Topic = {
           interviewer:
             'What does the GIL do and not do? Given a service that downloads 500 URLs and then hashes the results, how would you choose between threads, processes and asyncio?',
           modelAnswer:
-            "In the default CPython build, the global interpreter lock lets only one thread execute Python bytecode at a time. It protects interpreter internals such as reference counts. It does not make my own code thread-safe: `counter += 1` is several bytecodes, so threads can interleave in the middle and I still need locks. And the GIL is released during blocking I/O and in many C extensions such as hashing big buffers, so threads do run in parallel for those.\n\nFor the download phase, the work is I/O-bound. Asyncio scales to thousands of connections with the least overhead if the libraries are async; threads via `ThreadPoolExecutor` are the simple choice with blocking libraries. For pure-Python CPU work like hashing in a loop, threads give no speed-up because of the GIL, so I use `ProcessPoolExecutor`, which uses separate interpreters, at the cost of pickling arguments and results and process start-up.\n\nSo: I/O fan-out with asyncio or threads, CPU fan-out with processes, and a measured check of speed-up rather than guessing. Free-threaded builds exist in recent versions but are not the default, so I wouldn't design around them yet.",
+            "In the default CPython build, the global interpreter lock lets only one thread execute Python bytecode at a time. It protects interpreter internals such as reference counts. It does not make my own code thread-safe: `counter += 1` is several bytecodes, so threads can interleave in the middle and I still need locks. And the GIL is released during blocking I/O and in many C extensions such as hashing big buffers, so threads do run in parallel for those.\n\nFor the download phase, the work is I/O-bound. Asyncio scales to thousands of connections with the least overhead if the libraries are async; threads via `ThreadPoolExecutor` are the simple choice with blocking libraries. For pure-Python CPU work like hashing in a loop, threads give no speed-up because of the GIL, so I use `ProcessPoolExecutor`, which uses separate interpreters, at the cost of pickling arguments and results and process start-up.\n\nSo: I/O fan-out with asyncio or threads, CPU fan-out with processes, and a measured check of speed-up rather than guessing. Free-threaded builds exist in recent versions but are optional and many C extensions lag behind, so check your version and dependencies before designing around them.",
           keyPoints: [
             'GIL allows one thread running bytecode; it is released during blocking I/O',
             'GIL does not make compound operations atomic; locks are still needed',
@@ -886,7 +886,7 @@ export const topic: Topic = {
         {
           id: 'pya-gil-4',
           kind: 'code-bug',
-          bridge: 'Fine. And the GIL does not save you from races. This counter ends up below 400000 on some runs.',
+          bridge: 'Fine. And the GIL does not save you from races. This counter can end up below 400000, though on recent CPython the window is narrow, so it may take many runs to see.',
           interviewer: 'Which line is the bug?',
           code: {
             lang: 'python',
@@ -1061,7 +1061,7 @@ export const topic: Topic = {
             },
             {
               text: 'py-spy top or py-spy dump against the running PID',
-              why: 'Correct. py-spy is a sampling profiler that reads the process memory from outside, so it needs no code change or restart, and it shows which functions are on the stack right now.',
+              why: 'Correct. py-spy is a sampling profiler that reads the process memory from outside, so it needs no code change or restart, and it shows which functions are on the stack right now. In a container or Kubernetes pod it needs ptrace permission, typically the SYS_PTRACE capability, so check that before the incident, not during it.',
             },
           ],
           answerIndex: 3,
@@ -1297,7 +1297,7 @@ export const topic: Topic = {
           bridge: 'Good. Both bugs fail quietly or only at runtime. What do you put in place so they are caught earlier?',
           interviewer: 'How would you prevent these two errors from reaching production again?',
           modelAnswer:
-            "First, a regression test that exercises the handler and asserts the side effect actually happened: after calling the handler, read back the audit row. A test like that fails the moment someone drops the `await`, which a mock of the coroutine would not.\n\nSecond, turn warnings into failures where it is cheap. In pytest I'd set `filterwarnings = error::RuntimeWarning` in config so an un-awaited coroutine breaks the test run. In development, running with `python -X dev` or `PYTHONASYNCIODEBUG=1` turns on asyncio debug mode, which logs slow callbacks and records where coroutines were created, and `PYTHONTRACEMALLOC=25` gives the allocation traceback the warning asks for.\n\nThird, static tools: a type checker such as pyright reports an unused coroutine result, and ruff has async-aware rules, including one for `create_task` results that are not stored. Those run in CI and in the pre-commit hook.\n\nFor background work I'd keep tasks in a set and log failures, because a fire-and-forget task also swallows exceptions. I'd add a metric for audit writes versus requests so a gap pages someone instead of waiting for a support ticket.",
+            "First, a regression test that exercises the handler and asserts the side effect actually happened: after calling the handler, read back the audit row. A test like that fails the moment someone drops the `await`, which a mock of the coroutine would not.\n\nSecond, turn warnings into failures where it is cheap. In pytest I'd turn `RuntimeWarning` into an error in `filterwarnings`, plus `PytestUnraisableExceptionWarning`, because the warning fires in the coroutine's finalizer and pytest reports it as an unraisable exception, so the first filter alone may not fail the test. In development, running with `python -X dev` or `PYTHONASYNCIODEBUG=1` turns on asyncio debug mode, which logs slow callbacks and records where coroutines were created, and `PYTHONTRACEMALLOC=25` gives the allocation traceback the warning asks for.\n\nThird, static tools: a type checker such as pyright reports an unused coroutine result, and ruff has async-aware rules, including one for `create_task` results that are not stored. Those run in CI and in the pre-commit hook.\n\nFor background work I'd keep tasks in a set and log failures, because a fire-and-forget task also swallows exceptions. I'd add a metric for audit writes versus requests so a gap pages someone instead of waiting for a support ticket.",
           keyPoints: [
             'Test asserts the side effect, not just that code ran',
             'Escalate RuntimeWarning to an error in pytest config',
@@ -1309,7 +1309,7 @@ export const topic: Topic = {
             lang: 'text',
             caption: 'pyproject.toml',
             source:
-              '[tool.pytest.ini_options]\nasyncio_mode = "auto"\nfilterwarnings = ["error::RuntimeWarning"]',
+              '[tool.pytest.ini_options]\nasyncio_mode = "auto"\nfilterwarnings = [\n    "error::RuntimeWarning",\n    "error::pytest.PytestUnraisableExceptionWarning",\n]',
           },
         },
       ],

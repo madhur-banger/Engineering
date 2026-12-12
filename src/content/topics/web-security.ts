@@ -137,7 +137,7 @@ export const topic: Topic = {
           options: [
             {
               text: 'It works, and the session check keeps it secure',
-              why: 'The browser never attaches cookies to a credentialed request when the response says *, so the feature simply does not work. The session check is not the issue.',
+              why: 'The browser does send the cookies, but it refuses to hand the response to your script when Allow-Origin is *. So the app breaks, and the session check does not change that.',
             },
             {
               text: 'Browsers refuse to expose the response to credentialed requests, so the app breaks',
@@ -505,7 +505,7 @@ export const topic: Topic = {
           interviewer:
             'What does CSP actually protect against, why do allowlist-based policies with host names tend to fail, and what does a strict policy look like?',
           modelAnswer:
-            "CSP is a defence in depth layer: if an attacker manages to inject markup, the policy stops the browser from running inline scripts or loading scripts from places I did not approve. It reduces XSS impact. It does not fix the injection.\n\nHost-based allowlists fail in practice. Allowing a big CDN or a JSONP-capable domain lets an attacker find a script gadget or a library hosted there that executes arbitrary code. And `unsafe-inline` for scripts removes most of the value, because injected inline scripts are exactly the attack.\n\nA strict policy is nonce or hash based. Each response gets a fresh unguessable nonce, the policy says `script-src 'nonce-R4nd0m' 'strict-dynamic'`, and only script tags carrying that nonce run. `strict-dynamic` lets those trusted scripts load further scripts without host lists. I add `object-src 'none'` and `base-uri 'none'`, plus `frame-ancestors` for framing. For a static SPA served from a CDN without a per-request server, I use hashes of the inline scripts, or inject nonces at the edge. I roll it out report-only first.",
+            "CSP is a defence in depth layer: if an attacker manages to inject markup, the policy stops the browser from running inline scripts or loading scripts from places I did not approve. It reduces XSS impact. It does not fix the injection.\n\nHost-based allowlists fail in practice. Allowing a big CDN or a JSONP-capable domain lets an attacker find a script gadget or a library hosted there that executes arbitrary code. And `unsafe-inline` for scripts removes most of the value, because injected inline scripts are exactly the attack.\n\nA strict policy is nonce or hash based. Each response gets a fresh unguessable nonce, the policy says `script-src 'nonce-R4nd0m' 'strict-dynamic'`, and only script tags carrying that nonce run. `strict-dynamic` lets those trusted scripts load further scripts without host lists. I add `object-src 'none'` and `base-uri 'none'`, plus `frame-ancestors` for framing. For a static SPA served from a CDN without a per-request server, I use hashes of the inline scripts, because a nonce only works if the HTML is rewritten per response, which defeats caching unless you add an edge function. I roll it out report-only first.",
           keyPoints: [
             'CSP limits impact of injection, it is not a fix for XSS',
             'Host allowlists are bypassable through JSONP and gadgets',
@@ -532,7 +532,7 @@ export const topic: Topic = {
           },
           bugLines: [3],
           explanation:
-            "'unsafe-inline' allows any injected inline script or event handler to run, which negates CSP for XSS. Replace it with a per-response nonce or hashes. Without a nonce or hash in the policy, browsers ignore unsafe-inline only when one is present, so the fix is to add a nonce and drop unsafe-inline.",
+            "'unsafe-inline' allows any injected inline script or event handler to run, which negates CSP for XSS. The host allowlist does not help either, since any script gadget on an allowed host is a bypass. Replace it with a per-response nonce (or hashes) plus strict-dynamic. Note that browsers ignore unsafe-inline when a nonce or hash is present, so the nonce alone also disarms it in modern browsers, but drop it anyway for clarity.",
           fixedSource:
             "const csp = (nonce: string) => [\n  \"default-src 'self'\",\n  \"script-src 'nonce-\" + nonce + \"' 'strict-dynamic'\",\n  \"object-src 'none'\",\n  \"base-uri 'none'\",\n].join('; ')",
         },
@@ -555,12 +555,12 @@ export const topic: Topic = {
           interviewer:
             'How do you roll out a strict CSP on a production SPA with several third-party scripts, without breaking checkout?',
           modelAnswer:
-            "I start by shipping `Content-Security-Policy-Report-Only` with the target policy and a reporting endpoint, so violations are logged but nothing is blocked. I let that run through a full business cycle, group the reports by directive and blocked URL, and filter out noise from browser extensions.\n\nThen I fix the real findings: remove inline handlers, add nonces to legitimate inline scripts, and move third-party tags behind a nonced loader or a tag manager that I control. Anything I cannot justify, such as an old analytics script, gets removed or isolated.\n\nFor a static SPA behind a CDN, there is no server to mint nonces, so I would use script hashes for the few inline blocks, or generate nonces at the edge on each request. Then I enforce on a small percentage of traffic or one route first, keeping the report-only header on the stricter policy in parallel. I measure the violation rate and checkout conversion before widening. Rollback is a header change, so I keep it a config toggle, not a code deploy. Finally, I keep reporting on permanently, since new third-party scripts are the regression risk.",
+            "I start by shipping `Content-Security-Policy-Report-Only` with the target policy and a reporting endpoint, so violations are logged but nothing is blocked. I let that run through a full business cycle, group the reports by directive and blocked URL, and filter out noise from browser extensions.\n\nThen I fix the real findings: remove inline handlers, add nonces to legitimate inline scripts, and move third-party tags behind a nonced loader or a tag manager that I control. Anything I cannot justify, such as an old analytics script, gets removed or isolated.\n\nFor a static SPA behind a CDN, there is no server to mint nonces, so I would use script hashes for the few inline blocks, or rewrite HTML with nonces at the edge if hashes do not fit. Then I enforce on a small percentage of traffic or one route first, keeping the report-only header on the stricter policy in parallel. I measure the violation rate and checkout conversion before widening. Rollback is a header change, so I keep it a config toggle, not a code deploy. Finally, I keep reporting on permanently, since new third-party scripts are the regression risk.",
           keyPoints: [
             'Report-Only first with a reporting endpoint',
             'Triage violations, ignore extension noise',
             'Nonces or hashes, third-party tags under control',
-            'Edge nonce injection or hashes for static hosting',
+            'Build-time hashes for static hosting, edge nonce rewriting only if needed',
             'Staged enforcement, rollback as config, ongoing monitoring',
           ],
         },
@@ -802,7 +802,7 @@ export const topic: Topic = {
             'app.3f9a1c.js  ->  Cache-Control: public, max-age=31536000, ___\nindex.html     ->  Cache-Control: ___',
           blanks: [['immutable'], ['no-cache']],
           explanation:
-            'immutable tells the browser not to revalidate during the freshness window, even on reload. The HTML must be revalidated each time so it can point at the new hashed bundles, which no-cache achieves.',
+            'immutable tells the browser not to revalidate during the freshness window; Firefox honours it on reload, while Chrome already avoids revalidating subresources on reload, so check your target browsers. The HTML must be revalidated each time so it can point at the new hashed bundles, which no-cache achieves.',
         },
         {
           id: 'ws-http-cache-4',
@@ -832,7 +832,7 @@ export const topic: Topic = {
           interviewer:
             'Walk me through the service worker lifecycle, how updates reach users, and why a broken worker is more dangerous than a broken page.',
           modelAnswer:
-            "A service worker is a script the browser registers for a scope, running between the page and the network. It must be served over HTTPS. The lifecycle is install, then waiting, then activate. On install I usually precache. A new version installs in the background but waits while pages controlled by the old worker are still open, unless I call `skipWaiting()`. On activate I delete old caches and optionally call `clients.claim()`.\n\nThe browser checks for a new worker file on navigation and roughly every 24 hours, comparing bytes. So the worker file itself must not be cached for long. I serve `sw.js` with `no-cache`.\n\nIt is more dangerous than a broken page because it sits in front of every request, including the page load. If my worker serves a cached HTML cache-first and the cached HTML references files that no longer exist, users are stuck on the old version even after I fix the server. A page bug is fixed by deploying. A worker bug requires the worker to update first, and a faulty worker can block that path.\n\nSo I design for recovery: network-first for navigations, versioned caches, and a kill switch worker that unregisters itself and clears caches.",
+            "A service worker is a script the browser registers for a scope, running between the page and the network. It must be served over HTTPS. The lifecycle is install, then waiting, then activate. On install I usually precache. A new version installs in the background but waits while pages controlled by the old worker are still open, unless I call `skipWaiting()`. On activate I delete old caches and optionally call `clients.claim()`.\n\nThe browser checks for a new worker file on navigation, comparing bytes, and by default it bypasses the HTTP cache for the worker script itself, with a hard cap of 24 hours if you opt into caching it. I still serve `sw.js` with `no-cache` so a CDN in front does not hold an old copy.\n\nIt is more dangerous than a broken page because it sits in front of every request, including the page load. If my worker serves a cached HTML cache-first and the cached HTML references files that no longer exist, users are stuck on the old version even after I fix the server. A page bug is fixed by deploying. A worker bug requires the worker to update first, and a faulty worker can block that path.\n\nSo I design for recovery: network-first for navigations, versioned caches, and a kill switch worker that unregisters itself and clears caches.",
           keyPoints: [
             'HTTPS, scope, install/waiting/activate lifecycle',
             'skipWaiting and clients.claim trade-offs',
@@ -885,7 +885,7 @@ export const topic: Topic = {
           interviewer:
             'The bad worker is already live on 50k browsers and it intercepts every request. How do you recover, and what do you change in the process?',
           modelAnswer:
-            "The browser still checks the worker script URL for updates, even if the worker is misbehaving, as long as that file itself is not served from the worker's cache or with a long max-age. So the first thing is to confirm `/sw.js` is served `no-cache`, and the worker does not intercept its own script request.\n\nThen I deploy a replacement worker at the same URL: a kill switch. On install it calls `skipWaiting()`. On activate it deletes every cache, calls `self.registration.unregister()`, and tells open clients to reload. After that, users are back to plain network behaviour. I watch the metrics for the share of sessions running the old version drop.\n\nOnce stable, I reintroduce a worker with safer rules: network-first navigations, versioned cache names, precache only fingerprinted files, a version check endpoint, and a small client-side guard that unregisters it on repeated failures. I also add a release checklist item: test a deploy from the previous worker to the new one, not just a clean install, since the update path is where it fails. And I record the active worker version in telemetry.",
+            "The browser still checks the worker script URL for updates, even if the worker is misbehaving, as long as no CDN or proxy is holding an old copy of it. So the first thing is to confirm `/sw.js` is served `no-cache` at every layer, including the CDN, and purge it if not.\n\nThen I deploy a replacement worker at the same URL: a kill switch. On install it calls `skipWaiting()`. On activate it deletes every cache, calls `self.registration.unregister()`, and tells open clients to reload. After that, users are back to plain network behaviour. I watch the metrics for the share of sessions running the old version drop.\n\nOnce stable, I reintroduce a worker with safer rules: network-first navigations, versioned cache names, precache only fingerprinted files, a version check endpoint, and a small client-side guard that unregisters it on repeated failures. I also add a release checklist item: test a deploy from the previous worker to the new one, not just a clean install, since the update path is where it fails. And I record the active worker version in telemetry.",
           keyPoints: [
             'Worker script URL must be revalidated, so serve sw.js no-cache',
             'Kill-switch worker: skipWaiting, clear caches, unregister, reload clients',
@@ -1080,11 +1080,11 @@ export const topic: Topic = {
           interviewer:
             'You serve a SPA from S3 through CloudFront and want a strict CSP, security headers and HttpOnly cookie auth. Describe your architecture and rollout order.',
           modelAnswer:
-            "I put the SPA and the API behind one CloudFront distribution: the default behaviour serves S3, and a `/api/*` behaviour routes to the backend origin. That makes everything same-origin, so cookies are first-party, SameSite works, and I do not need CORS at all.\n\nSecurity headers go in a CloudFront response headers policy attached to the behaviours: HSTS, nosniff, Referrer-Policy, frame-ancestors via CSP, and the CSP itself. It applies to cached and uncached responses, and it is infrastructure as code, so changes are reviewed. For the CSP, since S3 cannot mint nonces, I either hash the few inline scripts at build time or generate nonces at the edge with a function. I ship `Content-Security-Policy-Report-Only` first, watch reports, then enforce.\n\nFor cookies, the `/api/*` behaviour needs a cache policy that does not cache authenticated responses and forwards the cookie header, while the static behaviour should forward no cookies so it stays cacheable. I roll out CSRF protection, then switch auth, then headers, measuring each step. Rollback is a policy or flag change.",
+            "I put the SPA and the API behind one CloudFront distribution: the default behaviour serves S3, and a `/api/*` behaviour routes to the backend origin. That makes everything same-origin, so cookies are first-party, SameSite works, and I do not need CORS at all.\n\nSecurity headers go in a CloudFront response headers policy attached to the behaviours: HSTS, nosniff, Referrer-Policy, frame-ancestors via CSP, and the CSP itself. It applies to cached and uncached responses, and it is infrastructure as code, so changes are reviewed. For the CSP, since S3 cannot mint nonces and a nonce only works if the HTML body carries the same value, I hash the few inline scripts at build time. Per-request nonces would need an edge function rewriting the HTML, which adds cost and breaks caching, so I only do that if hashes are not workable. I ship `Content-Security-Policy-Report-Only` first, watch reports, then enforce.\n\nFor cookies, the `/api/*` behaviour needs a cache policy that does not cache authenticated responses and forwards the cookie header, while the static behaviour should forward no cookies so it stays cacheable. I roll out CSRF protection, then switch auth, then headers, measuring each step. Rollback is a policy or flag change.",
           keyPoints: [
             'One distribution: S3 default, /api/* to backend, same-origin',
             'Response headers policy managed as IaC',
-            'CSP via hashes or edge-generated nonces, report-only first',
+            'CSP via build-time hashes (nonces need per-request HTML), report-only first',
             'Cache policies: forward cookies only for API, do not cache authenticated responses',
             'Ordered rollout with metrics and rollback',
           ],
@@ -1151,6 +1151,193 @@ export const topic: Topic = {
       ],
       takeaway:
         'Same-origin through one CDN removes CORS, a response headers policy ships the headers, and a measured before/after proves the hardening.',
+    },
+
+    // ───────────────────────── O. postMessage and iframes ─────────────────────────
+    {
+      id: 'ws-postmessage',
+      title: 'postMessage, iframes and sandboxing',
+      level: 'core',
+      setup:
+        'The interviewer owns a dashboard that embeds a partner chart widget in an iframe and talks to it with postMessage.',
+      steps: [
+        {
+          id: 'ws-postmessage-1',
+          kind: 'open',
+          interviewer:
+            'Your page and an embedded widget exchange data with window.postMessage. What can go wrong on each side, and how do you lock it down?',
+          modelAnswer:
+            "postMessage is a cross-origin channel with no built-in authentication, so both ends have to do the checks. On the receiving side the classic bug is not validating `event.origin`, or validating it loosely, for example with `endsWith('example.com')`, which also accepts `evilexample.com`. I compare against an exact origin string, and I treat `event.data` as untrusted input: validate its shape, and never feed it to `innerHTML`, `eval` or a navigation.\n\nOn the sending side, the second argument `targetOrigin` matters. If I pass `'*'` and the iframe has navigated somewhere else, the message, which might carry a token, goes to whoever is there now. So I always pass the exact origin.\n\nFor the iframe itself I use the `sandbox` attribute with only what the widget needs, and I avoid combining `allow-scripts` with `allow-same-origin` for content I do not control, since that lets it remove its own sandbox if it is same-origin with me. Better still, I serve third-party widgets from a separate registrable domain, add `frame-src` in my CSP, and pass data by message rather than sharing cookies. I would also add a test that posts a message from a wrong origin and asserts nothing happens.",
+          keyPoints: [
+            'Receiver must check event.origin with an exact match, not endsWith or indexOf',
+            'Treat event.data as untrusted: validate shape, no innerHTML or eval',
+            'Sender passes an exact targetOrigin, never * for sensitive data',
+            'sandbox attribute with minimal tokens, careful with allow-scripts plus allow-same-origin',
+            'frame-src in CSP and a separate domain for third-party widgets',
+          ],
+          code: {
+            lang: 'text',
+            caption: 'A minimal sandboxed embed.',
+            source:
+              '<iframe src="https://widgets.partner.example/chart" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>',
+          },
+        },
+        {
+          id: 'ws-postmessage-2',
+          kind: 'code-bug',
+          bridge: 'Right. Here is the receiver from the dashboard. One line is the real hole.',
+          interviewer: 'Click the line that lets an attacker site feed this handler.',
+          code: {
+            lang: 'typescript',
+            source:
+              "window.addEventListener('message', (event) => {\n  if (!event.origin.endsWith('partner.example')) return\n  document.getElementById('out')!.textContent = String(event.data.text)\n})",
+          },
+          bugLines: [2],
+          explanation:
+            "endsWith matches evilpartner.example and any attacker-registered domain that ends with the same string. Compare against the exact origin, scheme included. The textContent sink on line 3 is fine; the problem is who is allowed to reach it.",
+          fixedSource:
+            "window.addEventListener('message', (event) => {\n  if (event.origin !== 'https://widgets.partner.example') return\n  document.getElementById('out')!.textContent = String(event.data.text)\n})",
+        },
+        {
+          id: 'ws-postmessage-3',
+          kind: 'mcq',
+          bridge: 'Good. Now the sending side.',
+          interviewer:
+            'Your page posts an access token to the iframe with targetOrigin set to "*". What is the actual risk?',
+          options: [
+            {
+              text: 'None, because the iframe src is hard-coded',
+              why: 'The frame can navigate itself, or be navigated by a compromised script, to another origin. The message is delivered to whatever origin is in the window at that moment.',
+            },
+            {
+              text: 'The message is delivered to whatever origin currently occupies that window, so a navigated or hijacked frame receives the token',
+              why: 'Correct. targetOrigin is the sender-side check that the recipient is who you think it is. Pass the exact origin, and better still do not send long-lived tokens over postMessage at all.',
+            },
+            {
+              text: 'Browsers refuse to deliver messages with a wildcard',
+              why: 'The wildcard is accepted and delivers fine. That is why it is dangerous: there is no error to notice.',
+            },
+          ],
+          answerIndex: 1,
+        },
+      ],
+      takeaway:
+        'postMessage has no auth: check event.origin exactly on receive, set an exact targetOrigin on send, and sandbox what you embed.',
+    },
+
+    // ───────────────────────── P. Subdomain takeover ─────────────────────────
+    {
+      id: 'ws-subdomain-takeover',
+      title: 'Dangling DNS and subdomain takeover',
+      level: 'deep',
+      setup:
+        'A bug bounty report says someone served content from promo.example.com, a campaign site your team shut down months ago.',
+      steps: [
+        {
+          id: 'ws-subdomain-takeover-1',
+          kind: 'open',
+          interviewer:
+            'How does that kind of takeover happen, why is it worse than defacing a throwaway site, and what do you do about it at the organisation level?',
+          modelAnswer:
+            "It is almost always a dangling record. Someone pointed `promo` with a CNAME at a third-party service such as a static host, storage bucket or PaaS app, then deleted the resource but left the DNS record. The provider will often let anyone claim that name again, so an attacker registers it and now serves content under my domain.\n\nIt is worse than a defaced page because of what trusts the parent domain. A cookie set with `Domain=example.com` is readable by that subdomain, and it can set cookies that overwrite or shadow mine. Any CORS allowlist or CSP that trusts `*.example.com` now trusts the attacker. OAuth redirect URIs and email deliverability (SPF, DKIM) can be abused too, and it makes phishing look entirely legitimate.\n\nMy prevention is process: deprovision in the right order, so DNS is deleted before the resource, and make DNS changes go through code review as infrastructure as code. For detection, I run a scheduled job that lists every CNAME in our zones and flags targets that no longer resolve or that return provider-specific unclaimed pages. On the design side I use host-only `__Host-` cookies and exact-origin allowlists, so one stray subdomain cannot reach the session.",
+          keyPoints: [
+            'Root cause: DNS record outlives the third-party resource it points at',
+            'Impact: parent-domain cookies, wildcard CORS and CSP trust, OAuth redirects, email spoofing',
+            'Prevention: delete DNS first when deprovisioning, DNS as reviewed code',
+            'Detection: scheduled scan of CNAMEs for NXDOMAIN or unclaimed-provider pages',
+            'Design: host-only cookies and exact origin allowlists limit blast radius',
+          ],
+        },
+        {
+          id: 'ws-subdomain-takeover-2',
+          kind: 'code-fill',
+          bridge: 'Fine. What do you check first when the report lands at 3am?',
+          interviewer: 'Fill in the command that shows where promo.example.com points.',
+          lang: 'bash',
+          template: 'dig +short ___ promo.example.com',
+          blanks: [['CNAME', 'cname']],
+          explanation:
+            'A CNAME answer pointing at a provider hostname that returns NXDOMAIN or an unclaimed-resource page is the signature of a takeover. Remove the DNS record immediately, then investigate which cookies and trust lists included the subdomain.',
+        },
+        {
+          id: 'ws-subdomain-takeover-3',
+          kind: 'mcq',
+          bridge: 'Right. Now scope the damage.',
+          interviewer:
+            'The takeover is confirmed and you deleted the record. Which follow-up is most important to check?',
+          options: [
+            {
+              text: 'Whether any session or auth cookie was set with Domain=example.com, since the attacker page could have read or shadowed it',
+              why: 'Correct. Domain-scoped cookies were exposed to that host for as long as it was live, so rotate sessions and review what else trusted the wildcard.',
+            },
+            {
+              text: 'Whether the TLS certificate on the main site was reissued',
+              why: 'The main site certificate was not involved. The attacker may have obtained a certificate for the subdomain, which is worth checking in certificate transparency logs, but cookies are the first priority.',
+            },
+            {
+              text: 'Nothing, since the main site was never modified',
+              why: 'The main site did not need to change. The danger is that browsers and your own configs treat the subdomain as trusted.',
+            },
+          ],
+          answerIndex: 0,
+        },
+      ],
+      takeaway:
+        'Dangling DNS hands attackers a trusted hostname. Delete DNS before resources, scan CNAMEs, and avoid trusting wildcard subdomains or sharing Domain cookies.',
+    },
+
+    // ───────────────────────── Q. Session lifecycle ─────────────────────────
+    {
+      id: 'ws-session-lifecycle',
+      title: 'Session fixation, rotation and logout',
+      level: 'core',
+      setup:
+        'The interviewer is reviewing login and logout code for a server-rendered app that uses cookie sessions.',
+      steps: [
+        {
+          id: 'ws-session-lifecycle-1',
+          kind: 'open',
+          interviewer:
+            'What is session fixation, when must a session ID change, and what does a correct logout actually do?',
+          modelAnswer:
+            "Session fixation is when the attacker gets the victim to use a session ID the attacker already knows, for example by planting a cookie from a sibling subdomain or via a URL parameter. The victim logs in, the server keeps the same ID and just marks it authenticated, and now the attacker's copy of that ID is logged in as the victim.\n\nThe fix is to issue a brand new session ID on every privilege change: login, step-up authentication, and role change. I keep or migrate only the data I need, and invalidate the old ID server-side. Session IDs come from a cryptographically secure source, and I never accept them from URLs.\n\nLogout has to be real. Clearing the cookie in the browser is not enough, because a stolen copy still works. I delete the session record on the server, and for stateless JWT sessions I accept that I need a denylist or short lifetimes with refresh rotation, since I cannot unsign a token. I also set an idle timeout and an absolute timeout. After a password change I invalidate all of the user's other sessions. I would test it by replaying the pre-login and post-logout cookie and expecting 401.",
+          keyPoints: [
+            'Fixation: attacker-known session ID becomes authenticated after login',
+            'Regenerate the ID on login and any privilege change',
+            'Server-side invalidation on logout, not just cookie deletion',
+            'Idle and absolute timeouts, revoke all sessions on password change',
+            'Test by replaying old cookies',
+          ],
+        },
+        {
+          id: 'ws-session-lifecycle-2',
+          kind: 'code-bug',
+          bridge: 'Right. Here is the login route from the codebase.',
+          interviewer: 'Click the line that leaves the app open to session fixation.',
+          code: {
+            lang: 'typescript',
+            source:
+              "app.post('/login', async (req, res) => {\n  const user = await verifyPassword(req.body.email, req.body.password)\n  if (!user) return res.sendStatus(401)\n  req.session.userId = user.id\n  res.sendStatus(204)\n})",
+          },
+          bugLines: [4],
+          explanation:
+            'The existing session, possibly planted by an attacker, is promoted to authenticated without changing its ID. Call req.session.regenerate before setting userId so the ID changes at the privilege boundary.',
+          fixedSource:
+            "app.post('/login', async (req, res, next) => {\n  const user = await verifyPassword(req.body.email, req.body.password)\n  if (!user) return res.sendStatus(401)\n  req.session.regenerate((err) => {\n    if (err) return next(err)\n    req.session.userId = user.id\n    res.sendStatus(204)\n  })\n})",
+        },
+        {
+          id: 'ws-session-lifecycle-3',
+          kind: 'oneword',
+          bridge: 'Good. Name the attack in one phrase.',
+          interviewer:
+            'An attacker plants a known session ID in the victim browser before login and waits for them to authenticate. What is this attack called? (Two words.)',
+          accepted: ['session fixation', 'session-fixation', 'fixation'],
+          explanation:
+            'Session fixation. It works only when the server keeps the same ID across the authentication boundary, so regenerating the ID at login removes it.',
+        },
+      ],
+      takeaway:
+        'Regenerate the session ID at every privilege change, and make logout invalidate the session on the server.',
     },
   ],
 }

@@ -476,7 +476,7 @@ export const topic: Topic = {
           interviewer:
             'The unit tests passed before the bug shipped. What test and tooling changes would you make?',
           modelAnswer:
-            "The tests passed because they probably called `analytics.track(event)` directly, where the receiver is intact. The bug only appears when the method is passed around, so I'd write a test that goes through the real path: construct the object, call `flush` with a non-empty list, and assert on the resulting state. That test fails with the exact TypeError before the fix.\n\nFor tooling, I'd enable `@typescript-eslint/unbound-method`, which flags references to class methods that are used without being called, and that would have caught `forEach(this.add)` at lint time. With TypeScript I can also declare `this` parameters on methods so a detached call becomes a compile error. In TS, the check for strictness is part of `strict`, so I'd keep it on.\n\nFor the code itself, I prefer wrapping in an arrow at the call site, or using for...of, because it is obvious to the next reader. When I do need a stable function reference, such as removing an event listener later, I'd bind once in the constructor and keep the reference.\n\nFinally I'd add a regression test with a comment pointing at the incident, so nobody 'simplifies' the arrow wrapper away.",
+            "The tests passed because they probably called `analytics.track(event)` directly, where the receiver is intact. The bug only appears when the method is passed around, so I'd write a test that goes through the real path: construct the object, call `flush` with a non-empty list, and assert on the resulting state. That test fails with the exact TypeError before the fix.\n\nFor tooling, I'd enable `@typescript-eslint/unbound-method`, which flags references to class methods that are used without being called, and that would have caught `forEach(this.add)` at lint time. With TypeScript I can also declare an explicit `this` parameter on a method, `add(this: Cart, item: string)`, so passing it bare to `forEach` becomes a compile error, and `noImplicitThis` inside `strict` keeps loose `this` usage honest.\n\nFor the code itself, I prefer wrapping in an arrow at the call site, or using for...of, because it is obvious to the next reader. When I do need a stable function reference, such as removing an event listener later, I'd bind once in the constructor and keep the reference.\n\nFinally I'd add a regression test with a comment pointing at the incident, so nobody 'simplifies' the arrow wrapper away.",
           keyPoints: [
             'Test through the real call path, not a direct method call',
             'Regression test that fails before the fix',
@@ -1185,7 +1185,7 @@ export const topic: Topic = {
           interviewer:
             'What regression test, lint rules and logging would you add so this cannot recur?',
           modelAnswer:
-            "First, a regression test that fails against the old code. It calls `saveAll` with a fake db that resolves after a short delay, awaits the result, and asserts that all inserts completed before it returned. A second test makes one insert reject and asserts that `saveAll` rejects. The old version resolves early and never rejects, so both fail.\n\nSecond, lint rules. `@typescript-eslint/no-floating-promises` flags a promise-returning call whose result is dropped, and `@typescript-eslint/no-misused-promises` flags an async function passed where a void return is expected, such as a forEach callback. Together they catch this pattern at commit time.\n\nThird, runtime visibility. A process-level `unhandledRejection` handler logs the reason with the request or job id, so a crash comes with a cause, and my alerting watches restarts and exit codes. In Express 4, an async route handler's rejection is not passed to the error middleware, so I'd wrap handlers or use a library that does, and Express 5 forwards them.\n\nFor the code itself I use `Promise.all` with `map` for concurrent work, a `for...of` with await when order matters, and a concurrency limiter for large lists.",
+            "First, a regression test that fails against the old code. It calls `saveAll`, which takes the db as a parameter so I can fake it, with a db whose insert resolves after a short delay, awaits the result, and asserts that all inserts completed before it returned. A second test makes one insert reject and asserts that `saveAll` rejects. The old version resolves early and never rejects, so both fail.\n\nSecond, lint rules. `@typescript-eslint/no-floating-promises` flags a promise-returning call whose result is dropped, and `@typescript-eslint/no-misused-promises` flags an async function passed where a void return is expected, such as a forEach callback. Together they catch this pattern at commit time.\n\nThird, runtime visibility. A process-level `unhandledRejection` handler logs the reason with the request or job id, so a crash comes with a cause, and my alerting watches restarts and exit codes. In Express 4, an async route handler's rejection is not passed to the error middleware, so I'd wrap handlers or use a library that does, and Express 5 forwards them.\n\nFor the code itself I use `Promise.all` with `map` for concurrent work, a `for...of` with await when order matters, and a concurrency limiter for large lists.",
           keyPoints: [
             'Test that awaits and asserts completion, plus a failure-path test',
             'no-floating-promises and no-misused-promises lint rules',
@@ -1280,11 +1280,11 @@ export const topic: Topic = {
           interviewer:
             'Compare ESM and CommonJS, and explain what goes wrong with a circular import in each.',
           modelAnswer:
-            "CommonJS uses `require` and `module.exports`. It is synchronous, evaluated at runtime, so `require` can be called conditionally, and it exports a copy of the value at that moment. ES modules use `import` and `export`. They are statically analysable, so tools can tree-shake, they load asynchronously, they are always strict, and they export live bindings, which are references to the variable rather than a copy. In Node, `type: module` or `.mjs` selects ESM, relative imports need the full file extension, and top-level await works. ESM can import CJS, while `require` of an ES module is limited depending on the Node version, so I'd check the one I target.\n\nCircular imports are the same shape in both. If a imports b and b imports a, one of them runs while the other is only partly evaluated. In CommonJS, the cycle gives you whatever `module.exports` held so far, often an empty object, so a function comes back as undefined. In ESM, bindings exist but may still be in the temporal dead zone, so a `const` read too early throws a ReferenceError, while function declarations are usable.\n\nThe fix is structural: move the shared code into a third module so the dependency points one way, or read the value lazily inside a function rather than at module load. I'd detect cycles with a tool like `madge` or an ESLint `import/no-cycle` rule.",
+            "CommonJS uses `require` and `module.exports`. It is synchronous, evaluated at runtime, so `require` can be called conditionally, and it exports a copy of the value at that moment. ES modules use `import` and `export`. They are statically analysable, so tools can tree-shake, they load asynchronously, they are always strict, and they export live bindings, which are references to the variable rather than a copy. In Node, `type: module` or `.mjs` selects ESM, relative imports need the full file extension, and top-level await works. ESM can always import CJS, while `require` of an ES module only works on newer lines (Node 22.12 and 20.19 onward, and not for modules with top-level await), so I'd check the version I target.\n\nCircular imports are the same shape in both. If a imports b and b imports a, one of them runs while the other is only partly evaluated. In CommonJS, the cycle gives you whatever `module.exports` held so far, often an empty object, so a function comes back as undefined. In ESM, bindings exist but may still be in the temporal dead zone, so a `const` read too early throws a ReferenceError, while function declarations are usable.\n\nThe fix is structural: move the shared code into a third module so the dependency points one way, or read the value lazily inside a function rather than at module load. I'd detect cycles with a tool like `madge` or an ESLint `import/no-cycle` rule.",
           keyPoints: [
             'CJS: require, synchronous, value copies; ESM: static, async, live bindings',
             'Node selects ESM via type module or .mjs; extensions required',
-            'Interop: ESM can import CJS; require of ESM depends on Node version',
+            'Interop: ESM can import CJS; require of ESM works only on Node 22.12+/20.19+ (no top-level await)',
             'Cycles: partial exports in CJS, TDZ errors in ESM',
             'Break cycles with a third module; lint with import/no-cycle or madge',
           ],
@@ -1654,6 +1654,120 @@ export const topic: Topic = {
       ],
       takeaway:
         "Types are erased: tsc proves your code matches your declarations, not that the data does. Validate at every trust boundary with a schema, derive types from it, and lint against any leakage.",
+    },
+    // ───────────────────────── 17. Debug: fetch ─────────────────────────
+    {
+      id: 'jst-debug-fetch',
+      title: 'Debug: fetch "succeeds" on a 404 and then fails parsing HTML as JSON',
+      level: 'core',
+      setup:
+        'A frontend and a Node service both call internal APIs with fetch. The bug reports say "Unexpected token <" and the interviewer wants to know whether you understand what fetch does and does not treat as an error.',
+      steps: [
+        {
+          id: 'jst-debug-fetch-1',
+          kind: 'mcq',
+          interviewer:
+            'A user report shows this error in the console after the backend deploy. The code is a plain fetch followed by res.json() inside a try/catch. What is the most likely cause, and what is your first move?',
+          code: {
+            lang: 'text',
+            source: `Uncaught (in promise) SyntaxError: Unexpected token '<', "<!DOCTYPE "... is not valid JSON
+    at Response.json (<anonymous>)
+    at loadOrders (orders.js:12:34)`,
+          },
+          options: [
+            {
+              text: 'The server returned an HTML page, probably a 404 or 502 from a proxy, and the code parsed it as JSON; open the Network tab and look at the status and response body of that request',
+              why: 'Correct. The leading < is the start of an HTML document. fetch resolves for any HTTP status, so the code reached res.json() and the parser choked on the error page. The status and body in the Network tab tell you which layer answered.',
+            },
+            {
+              text: 'The JSON is malformed, so add a JSON.parse try/catch with a reviver',
+              why: 'A reviver transforms valid JSON. The text here is not JSON at all, and the < character points at an HTML response.',
+            },
+            {
+              text: 'fetch rejected because of a network error, so retry the request',
+              why: 'A network failure rejects the fetch promise itself with a TypeError and never reaches res.json(). Here the request completed.',
+            },
+            {
+              text: 'The browser blocked the response with CORS, so add a header on the server',
+              why: 'A CORS failure also rejects fetch with a TypeError such as Failed to fetch. The code got a response and tried to read it.',
+            },
+          ],
+          answerIndex: 0,
+        },
+        {
+          id: 'jst-debug-fetch-2',
+          kind: 'code-bug',
+          bridge: 'Right, a 404 page. So here is the loader. Where does the bad data get through?',
+          interviewer: 'Which line lets an error response flow into the success path?',
+          code: {
+            lang: 'typescript',
+            source: `async function loadOrders(userId: string) {
+  const res = await fetch('/api/users/' + userId + '/orders')
+  const orders = await res.json()
+  return orders.map((o: Order) => o.id)
+}`,
+          },
+          bugLines: [3],
+          explanation:
+            'fetch only rejects when the request could not complete: DNS or connection failure, CORS, or an abort. A 404 or 500 is a successful HTTP exchange, so the promise resolves with res.ok set to false. Nothing checks that before res.json(), so an error body, HTML or a JSON error object, is treated as the orders. Check res.ok (or res.status) first and throw with the status and some body text, then parse.',
+          fixedSource: `async function loadOrders(userId: string) {
+  const res = await fetch('/api/users/' + userId + '/orders')
+  if (!res.ok) throw new Error('GET orders failed: HTTP ' + res.status)
+  const orders = await res.json()
+  return orders.map((o: Order) => o.id)
+}`,
+        },
+        {
+          id: 'jst-debug-fetch-3',
+          kind: 'code-fill',
+          bridge: 'Good. Put the check in the one helper everyone uses, so nobody has to remember it.',
+          interviewer: 'Complete the helper so every non-2xx response throws an error that includes the status.',
+          lang: 'typescript',
+          template: `async function getJson<T>(url: string): Promise<T> {
+  const res = await fetch(url)
+  if (!res.___) throw new Error('HTTP ' + res.___ + ' for ' + url)
+  return (await res.json()) as T
+}`,
+          blanks: [['ok'], ['status']],
+          explanation:
+            'res.ok is true for status codes 200 to 299. Including res.status and the URL in the message makes the log line actionable. The cast on the last line is still an unchecked claim, so at a trust boundary I would parse the result with a schema instead.',
+        },
+        {
+          id: 'jst-debug-fetch-4',
+          kind: 'open',
+          bridge: 'That fixes this one. What else do you build into a shared fetch helper so the next incident is shorter?',
+          interviewer:
+            'List what a production-grade fetch wrapper does, including the timeout and cancellation story in a React component and in a Node service.',
+          modelAnswer:
+            "I want one wrapper so the rules live in one place. It checks `res.ok` and throws an error type that carries the status, the URL and a short slice of the body, so a log line explains itself. It checks the `content-type` before calling `.json()` and reports the real status when it is not JSON, because that turns \"Unexpected token <\" into \"502 from the gateway\".\n\nIt always sets a deadline. `AbortSignal.timeout(ms)` works in browsers and in Node, and when I also need caller cancellation I combine it with the caller's signal using `AbortSignal.any`, if my runtime supports it. Without a deadline fetch can wait for minutes. In React I create an `AbortController` per effect and abort in the cleanup, which also stops a slow earlier response from overwriting a newer one. A cancelled request rejects with an `AbortError`, and I do not report that as a failure.\n\nOn the happy path it validates the parsed body with a schema. The body can only be read once, so calling `res.json()` and then `res.text()` throws, and I clone when I need both.\n\nFor retries I only retry idempotent requests, with backoff and jitter. In Node I would also reuse connections through the default agent and look at undici's options if I need pooling limits.",
+          keyPoints: [
+            'Check res.ok and throw with status, URL and a body snippet',
+            'Check content-type before parsing JSON',
+            'Always set a deadline with AbortSignal.timeout; abort on unmount in React',
+            'A response body can be read once; use clone() if needed',
+            'Validate parsed data and retry only idempotent requests with backoff',
+          ],
+          code: {
+            lang: 'typescript',
+            source: `export class HttpError extends Error {
+  constructor(readonly status: number, readonly url: string, readonly body: string) {
+    super('HTTP ' + status + ' for ' + url)
+  }
+}
+
+export async function getJson(url: string, signal?: AbortSignal): Promise<unknown> {
+  const res = await fetch(url, { signal: signal ?? AbortSignal.timeout(5000) })
+  if (!res.ok) throw new HttpError(res.status, url, (await res.text()).slice(0, 200))
+  if (!res.headers.get('content-type')?.includes('application/json')) {
+    throw new HttpError(res.status, url, 'not JSON')
+  }
+  return res.json()
+}`,
+          },
+        },
+      ],
+      takeaway:
+        'fetch rejects only when the request cannot complete; check res.ok, check content-type, set a deadline, and validate what you parse.',
     },
   ],
 }

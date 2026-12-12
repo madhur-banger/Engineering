@@ -353,7 +353,7 @@ export const topic: Topic = {
             lang: 'hcl',
             caption: 'Cap the function so a spike cannot exhaust the database or the account quota.',
             source:
-              'resource "aws_lambda_function" "worker" {\n  function_name                  = "orders-worker"\n  role                           = aws_iam_role.worker.arn\n  runtime                        = "nodejs20.x"\n  handler                        = "index.handler"\n  filename                       = "worker.zip"\n  timeout                        = 30\n  reserved_concurrent_executions = 50\n}',
+              'resource "aws_lambda_function" "worker" {\n  function_name                  = "orders-worker"\n  role                           = aws_iam_role.worker.arn\n  runtime                        = "nodejs22.x"\n  handler                        = "index.handler"\n  filename                       = "worker.zip"\n  timeout                        = 30\n  reserved_concurrent_executions = 50\n}',
           },
         },
       ],
@@ -804,7 +804,7 @@ export const topic: Topic = {
             lang: 'bash',
             caption: 'Break the bill down by usage type to find the offenders.',
             source:
-              'aws ce get-cost-and-usage \\\n  --time-period Start=2026-11-01,End=2026-12-01 \\\n  --granularity MONTHLY \\\n  --metrics UnblendedCost \\\n  --group-by Type=DIMENSION,Key=USAGE_TYPE \\\n  --query "ResultsByTime[0].Groups[?Metrics.UnblendedCost.Amount > `100`]"',
+              'aws ce get-cost-and-usage \\\n  --time-period Start=2026-11-01,End=2026-12-01 \\\n  --granularity MONTHLY \\\n  --metrics UnblendedCost \\\n  --group-by Type=DIMENSION,Key=USAGE_TYPE \\\n  --query \'ResultsByTime[0].Groups[?to_number(Metrics.UnblendedCost.Amount) > `100`]\'',
           },
         },
         {
@@ -981,6 +981,82 @@ export const topic: Topic = {
       ],
       takeaway:
         'Use the pillars as a prioritised checklist: pick the ones that matter, check concrete controls, record risks with owners, and repeat after major change.',
+    },
+
+    // ───────────────────────── 13. ALB 5xx triage ─────────────────────────
+    {
+      id: 'aws-alb-5xx',
+      title: 'Intermittent 502 and 504 behind an ALB',
+      level: 'core',
+      setup:
+        'Users report sporadic 502s and a few 504s. The targets look healthy and the interviewer wants your triage order.',
+      steps: [
+        {
+          id: 'aws-alb-5xx-1',
+          kind: 'open',
+          interviewer:
+            'Users see sporadic 502s, and a few 504s, through an ALB in front of ECS tasks. Health checks are green. How do you tell where the error comes from, and what are the usual causes?',
+          modelAnswer:
+            "First I split errors the load balancer generated from errors the target returned. In CloudWatch, `HTTPCode_ELB_5XX_Count` is the ALB's own, and `HTTPCode_Target_5XX_Count` is what the app sent. In the ALB access logs, a `target_status_code` of `-` with an `elb_status_code` of 502 means the target never produced a valid response.\n\nThe classic cause of sporadic 502s with healthy targets is a **keep-alive mismatch**. The ALB reuses connections to targets and its idle timeout defaults to 60 seconds. If the app closes idle connections sooner, Node's default `keepAliveTimeout` is 5 seconds for example, the ALB sometimes sends a request on a connection the app just closed, and gets a reset. The fix is setting the app's keep-alive timeout above the ALB idle timeout. Other 502 causes are the app crashing mid-request, or malformed responses.\n\nA **504** means the target didn't answer within the idle timeout, so I look at `TargetResponseTime` and slow endpoints, and fix the slow path before raising the timeout. A **503** means no healthy targets. If errors cluster at deploys, I check the target group's deregistration delay and that tasks drain before stopping, because ECS stops tasks after SIGTERM with a grace period.\n\nI'd alarm on ELB 5xx rate and `UnHealthyHostCount` separately, so the two kinds of failure page differently.",
+          keyPoints: [
+            'Split ELB-generated from target-generated 5xx with metrics and access logs',
+            'Sporadic 502 with healthy targets: app keep-alive shorter than the ALB idle timeout',
+            '504 means the target was too slow; 503 means no healthy targets',
+            'Errors at deploy time point to draining and deregistration delay',
+            'Alarm on the different failure types separately',
+          ],
+          code: {
+            lang: 'bash',
+            caption: 'Find ALB-generated 502s in the access logs (Athena or a local copy).',
+            source:
+              "zcat alb-logs/*.gz | awk '$9 == 502 && $10 == \"-\" {print $1, $2, $13, $14}' | head",
+          },
+        },
+        {
+          id: 'aws-alb-5xx-2',
+          kind: 'code-bug',
+          bridge: 'Right. Here is the Node entrypoint behind that ALB, with the default idle timeout of 60 seconds.',
+          interviewer: 'Which line produces occasional 502s at low traffic?',
+          code: {
+            lang: 'typescript',
+            source:
+              "const http = require('http')\nconst app = require('./app')\nconst server = http.createServer(app)\nserver.keepAliveTimeout = 5000\nserver.listen(8080)",
+          },
+          bugLines: [4],
+          explanation:
+            'The server closes idle connections after 5 seconds while the ALB keeps them open for up to 60, so the ALB occasionally writes a request onto a connection the app just closed and returns 502. Set the keep-alive timeout above the ALB idle timeout (and headersTimeout slightly higher than that), for example 65 seconds.',
+          fixedSource:
+            "const http = require('http')\nconst app = require('./app')\nconst server = http.createServer(app)\nserver.keepAliveTimeout = 65000\nserver.headersTimeout = 66000\nserver.listen(8080)",
+        },
+        {
+          id: 'aws-alb-5xx-3',
+          kind: 'mcq',
+          bridge: 'Good. Now the deploy-time variant.',
+          interviewer:
+            'Each ECS deploy produces a short burst of 502s and 504s. Tasks are replaced one by one and the old ones stop immediately. Which change helps most?',
+          options: [
+            {
+              text: 'Raise the ALB idle timeout to 4000 seconds.',
+              why: 'A longer idle timeout does not stop requests landing on tasks that are shutting down, and it makes real hangs last longer.',
+            },
+            {
+              text: 'Make the app handle SIGTERM by finishing in-flight requests, and let the target group deregistration delay and ECS stop timeout give it time to drain.',
+              why: 'Correct. The target is deregistered, in-flight requests complete, and only then does the task stop. Pair it with minimumHealthyPercent so capacity stays up during the rollout.',
+            },
+            {
+              text: 'Disable health checks during deploys.',
+              why: 'Without health checks the ALB would route to tasks that are not ready, which makes the errors worse.',
+            },
+            {
+              text: 'Switch the listener to HTTP/1.0.',
+              why: 'The protocol version has nothing to do with draining tasks.',
+            },
+          ],
+          answerIndex: 1,
+        },
+      ],
+      takeaway:
+        'Separate ELB-generated from target-generated 5xx first. Sporadic 502s with healthy targets are usually a keep-alive timeout shorter than the ALB idle timeout, and deploy-time bursts are a draining problem.',
     },
   ],
 }

@@ -84,7 +84,7 @@ export const topic: Topic = {
             source:
               'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 2\n  selector:\n    matchLabels: {app: web}\n  template:\n    metadata:\n      labels: {app: web}\n    spec:\n      containers:\n        - name: web\n          image: registry.example.com/web:1.4.2\n          securityContext:\n            runAsNonRoot: true\n            allowPrivilegeEscalation: true\n            capabilities:\n              drop: ["ALL"]\n            seccompProfile:\n              type: RuntimeDefault',
           },
-          bugLines: [19],
+          bugLines: [18],
           explanation:
             'Restricted requires allowPrivilegeEscalation to be false. With true, the pod is rejected at admission, and the Deployment shows it as a ReplicaSet that cannot create pods, which is why the symptom looks like a stuck rollout rather than a failed apply.',
           fixedSource:
@@ -410,7 +410,7 @@ export const topic: Topic = {
           },
           bugLines: [6],
           explanation:
-            'With validationFailureAction set to Audit, Kyverno only records violations in policy reports and lets the request through. It must be Enforce to reject pods. Audit is the right first step, but then the team must remember to switch it, and a dashboard should flag long-lived Audit policies.',
+            'With validationFailureAction set to Audit, Kyverno only records violations in policy reports and lets the request through. It must be Enforce to reject pods. Newer Kyverno releases (around 1.13 onward, check your version) move this setting to a per-rule failureAction and deprecate the spec-level field, but the Audit versus Enforce semantics are the same. Audit is the right first step, but then the team must remember to switch it, and a dashboard should flag long-lived Audit policies.',
           fixedSource:
             'apiVersion: kyverno.io/v1\nkind: ClusterPolicy\nmetadata:\n  name: disallow-privileged\nspec:\n  validationFailureAction: Enforce\n  rules:\n    - name: no-privileged\n      match:\n        any:\n          - resources:\n              kinds: [Pod]\n      validate:\n        message: "Privileged containers are not allowed."\n        pattern:\n          spec:\n            containers:\n              - =(securityContext):\n                  =(privileged): "false"',
         },
@@ -511,7 +511,7 @@ export const topic: Topic = {
             source:
               'name: iac-scan\non: [pull_request]\njobs:\n  checkov:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: pip install checkov\n      - run: checkov -d infra/ --framework terraform --soft-fail\n      - run: echo "scan complete"',
           },
-          bugLines: [10],
+          bugLines: [9],
           explanation:
             '--soft-fail makes Checkov exit with code 0 even when checks fail, so the job always passes. The findings print in the log and nobody reads them. Remove it to gate the pull request, or use it deliberately for a short, tracked rollout period.',
           fixedSource:
@@ -536,7 +536,7 @@ export const topic: Topic = {
           interviewer:
             'Admission policy and NetworkPolicies are all in place. Why do you still need runtime detection, and how does Falco see what happens inside containers?',
           modelAnswer:
-            "Prevention controls judge intent at deploy time. They can't see an attacker who exploits a legitimate app, or a supply-chain dependency that behaves badly after startup. Runtime detection watches behaviour on the node while workloads run.\n\nFalco hooks into the kernel with a driver, either a kernel module or eBPF, and streams system calls such as process execs, file opens and network connects. It enriches them with container and Kubernetes metadata, like pod, namespace and image, then evaluates them against rules written as conditions on those events. Out of the box it flags things like a shell spawned in a container, a write below `/etc`, or a read of sensitive files.\n\nThe things I'd alert on for a normal web service: an interactive shell, a package manager running in a live container, an outbound connection to an address the service never uses, a read of the service account token path, and a process executed from a writable directory. Each is rare in healthy workloads, so signal is high.\n\nI'd ship alerts through Falcosidekick to Slack, a SIEM or an incident tool. One honest limit is that Falco detects and doesn't block, so response is a separate step. I'd measure the false-positive rate per rule and mean time from alert to containment.",
+            "Prevention controls judge intent at deploy time. They can't see an attacker who exploits a legitimate app, or a supply-chain dependency that behaves badly after startup. Runtime detection watches behaviour on the node while workloads run.\n\nFalco hooks into the kernel with a driver, which today is usually the modern eBPF probe (the legacy kernel module and older eBPF probe exist, but check what your Falco version supports), and streams system calls such as process execs, file opens and network connects. It enriches them with container and Kubernetes metadata, like pod, namespace and image, then evaluates them against rules written as conditions on those events. Out of the box it flags things like a shell spawned in a container, a write below `/etc`, or a read of sensitive files.\n\nThe things I'd alert on for a normal web service: an interactive shell, a package manager running in a live container, an outbound connection to an address the service never uses, a read of the service account token path, and a process executed from a writable directory. Each is rare in healthy workloads, so signal is high.\n\nI'd ship alerts through Falcosidekick to Slack, a SIEM or an incident tool. One honest limit is that Falco detects and doesn't block, so response is a separate step. I'd measure the false-positive rate per rule and mean time from alert to containment.",
           keyPoints: [
             'Detects behaviour that deploy-time controls cannot see',
             'Kernel driver, module or eBPF, streams syscalls with Kubernetes metadata',
@@ -763,7 +763,7 @@ export const topic: Topic = {
           lang: 'hcl',
           template:
             'resource "aws_kms_key" "data" {\n  description             = "customer documents"\n  ___                     = true\n  deletion_window_in_days = ___\n}',
-          blanks: [['enable_key_rotation'], ['30', '14', '7', '10', '20']],
+          blanks: [['enable_key_rotation'], ['30', '14', '7', '10', '20', '15', '21', '25', '28']],
           explanation:
             'enable_key_rotation turns on automatic rotation of the key material for symmetric keys, without changing the key ID. The deletion window, between 7 and 30 days, gives you time to notice and cancel an accidental or malicious deletion. Longer is safer.',
         },
@@ -858,7 +858,7 @@ export const topic: Topic = {
           interviewer:
             'A pod in production is confirmed to be running a reverse shell. You are the on-call engineer. How do you isolate it without destroying evidence or causing an outage?',
           modelAnswer:
-            "My first instinct is not to delete the pod, because that destroys memory, process state and the filesystem I need to find out how they got in. I want to cut it off, keep it, and keep serving traffic.\n\nStep one: remove it from service and from its controller. Changing the pod's label so its Service and ReplicaSet selectors no longer match does both: traffic stops going to it, and the ReplicaSet starts a clean replacement, so capacity is preserved. Step two: apply a quarantine NetworkPolicy matching the new label that denies all ingress and egress, which kills the reverse shell's channel but leaves the pod alive for forensics. I'd keep a pre-made manifest for this.\n\nStep three: capture evidence. Record the pod spec and logs, take a snapshot of the node volume, and cordon the node so nothing else is scheduled on it. If tooling allows it, capture memory and the process list.\n\nStep four: contain identity. Revoke or rotate whatever the pod could use, the service account token, secrets mounted in it, and any IAM role session, as the attacker has those.\n\nThen I investigate the entry point, rebuild from a clean image and write the timeline. I'd measure time to isolate and whether evidence survived.",
+            "My first instinct is not to delete the pod, because that destroys memory, process state and the filesystem I need to find out how they got in. I want to cut it off, keep it, and keep serving traffic.\n\nStep one: remove it from service and from its controller. Changing the pod's label so its Service and ReplicaSet selectors no longer match does both: traffic stops going to it, and the ReplicaSet starts a clean replacement, so capacity is preserved. Step two: apply a quarantine NetworkPolicy matching the new label that denies all ingress and egress, which kills the reverse shell's channel but leaves the pod alive for forensics. I would verify the connection really dropped, because some CNIs let already-established flows survive a new policy. I'd keep a pre-made manifest for this.\n\nStep three: capture evidence. Record the pod spec and logs, take a snapshot of the node volume, and cordon the node so nothing else is scheduled on it. If tooling allows it, capture memory and the process list.\n\nStep four: contain identity. Revoke or rotate whatever the pod could use, the service account token, secrets mounted in it, and any IAM role session, as the attacker has those.\n\nThen I investigate the entry point, rebuild from a clean image and write the timeline. I'd measure time to isolate and whether evidence survived.",
           keyPoints: [
             'Do not delete the pod, preserve memory and filesystem',
             'Relabel to leave Service and ReplicaSet selectors so a replacement starts',
@@ -1017,6 +1017,293 @@ export const topic: Topic = {
       ],
       takeaway:
         'Audit logging must exist before the incident, off the control plane, with specific rules before the catch-all and secrets at Metadata. Store it where admins cannot rewrite it.',
+    },
+
+    // ───────────────────────── M. ValidatingAdmissionPolicy ─────────────────────────
+    {
+      id: 'rt-vap',
+      title: 'Built-in ValidatingAdmissionPolicy with CEL',
+      level: 'core',
+      setup:
+        'The interviewer asks whether you really need a webhook-based policy engine for simple guardrails.',
+      steps: [
+        {
+          id: 'rt-vap-1',
+          kind: 'open',
+          interviewer:
+            'Your platform team runs Kyverno just to enforce a handful of simple rules, and its webhook outage already blocked a deploy once. Is there a built-in alternative, and when would you still keep Kyverno or Gatekeeper?',
+          modelAnswer:
+            "Yes, ValidatingAdmissionPolicy. It went GA in Kubernetes 1.30, so check your cluster version. You write the rule as a CEL expression in a `ValidatingAdmissionPolicy`, then attach it with a `ValidatingAdmissionPolicyBinding` that chooses namespaces and the actions: `Deny`, `Warn` or `Audit`. It runs inside the API server, so there is no webhook pod to keep alive, no network hop, and no deadlock where the policy engine can't start because it blocks itself.\n\nI'd use it for the simple, high-value checks: required labels, no `hostNetwork`, replica limits, approved registry prefixes. The expression sees `object`, `oldObject` and `params`, and I can parameterise one policy with a ConfigMap or CRD so teams don't copy it.\n\nI'd keep Kyverno or Gatekeeper when I need things in-tree CEL can't do: verifying image signatures, calling external data, generating resources such as a default NetworkPolicy per namespace, or rich policy reports and exception workflows. Mutation in-tree is newer, so check what your version supports before relying on it.\n\nMy recommendation is built-in policy for the basics, so the critical path has no extra component, and an engine only for what it uniquely provides. I'd roll out with `Audit` and `Warn` first and watch the audit annotations.",
+          keyPoints: [
+            'Policy and Binding objects with CEL, evaluated inside the API server',
+            'GA in 1.30, so no webhook availability risk',
+            'validationActions Deny, Warn and Audit allow a safe rollout',
+            'Cannot verify signatures, fetch external data or generate resources',
+            'Keep an engine only for what the built-in cannot do',
+          ],
+          code: {
+            lang: 'yaml',
+            source:
+              'apiVersion: admissionregistration.k8s.io/v1\nkind: ValidatingAdmissionPolicy\nmetadata:\n  name: approved-registry\nspec:\n  failurePolicy: Fail\n  matchConstraints:\n    resourceRules:\n      - apiGroups: ["apps"]\n        apiVersions: ["v1"]\n        operations: ["CREATE", "UPDATE"]\n        resources: ["deployments"]\n  validations:\n    - expression: "object.spec.template.spec.containers.all(c, c.image.startsWith(\'registry.example.com/\'))"\n      message: "Images must come from registry.example.com."\n---\napiVersion: admissionregistration.k8s.io/v1\nkind: ValidatingAdmissionPolicyBinding\nmetadata:\n  name: approved-registry-prod\nspec:\n  policyName: approved-registry\n  validationActions: ["Warn", "Audit"]\n  matchResources:\n    namespaceSelector:\n      matchLabels:\n        env: prod',
+          },
+        },
+        {
+          id: 'rt-vap-2',
+          kind: 'mcq',
+          bridge: 'Fair. Now a gotcha with how you roll it out.',
+          interviewer:
+            'You create a ValidatingAdmissionPolicy and nothing is ever rejected, even though a test deployment clearly violates it. What is the most likely cause?',
+          options: [
+            {
+              text: 'There is no ValidatingAdmissionPolicyBinding, or its validationActions lacks Deny',
+              why: 'Correct. A policy does nothing until a binding references it, and only bindings with Deny block requests. Warn and Audit just report.',
+            },
+            {
+              text: 'CEL expressions are advisory and never reject requests',
+              why: 'A false expression with a Deny action rejects the request. CEL itself is not advisory.',
+            },
+            {
+              text: 'The API server needs a restart after a policy is created',
+              why: 'Policies and bindings are picked up dynamically, with only a short delay.',
+            },
+            {
+              text: 'Policies only apply to Pods, not Deployments',
+              why: 'matchConstraints decides the kinds, and you can match any resource, including Deployments.',
+            },
+          ],
+          answerIndex: 0,
+        },
+        {
+          id: 'rt-vap-3',
+          kind: 'oneword',
+          bridge: 'Right. One vocabulary check.',
+          interviewer:
+            'The C in CEL, the language used in these policy expressions, stands for what word?',
+          accepted: ['Common', 'Common Expression Language'],
+          explanation:
+            'CEL is the Common Expression Language, a small, non-Turing-complete expression language. That limit is deliberate: the API server can bound its cost, so a policy cannot hang admission with an unbounded loop.',
+        },
+      ],
+      takeaway:
+        'Use built-in ValidatingAdmissionPolicy for simple guardrails with no webhook to fail, and keep a policy engine for signatures, generation and external data. A policy without a binding that has Deny enforces nothing.',
+    },
+
+    // ───────────────────────── N. etcd encryption ─────────────────────────
+    {
+      id: 'rt-etcd',
+      title: 'Encrypting Secrets at rest in etcd',
+      level: 'core',
+      setup:
+        'The interviewer asks about a stolen etcd backup and what Kubernetes Secrets really protect.',
+      steps: [
+        {
+          id: 'rt-etcd-1',
+          kind: 'open',
+          interviewer:
+            'Someone says Kubernetes Secrets are safe because they are base64 encoded. An etcd snapshot has just leaked. What is exposed, and how do you set up encryption at rest properly?',
+          modelAnswer:
+            "Base64 is an encoding, not protection, so by default every Secret in that snapshot is readable in plain text. Encryption at rest is a separate API server feature.\n\nYou give the API server an `EncryptionConfiguration` through `--encryption-provider-config`, listing the resources to encrypt, usually `secrets`, and an ordered list of providers. The first provider is used to write, and all listed providers are tried for reads, so `identity` (no encryption) goes last, only to read old data during migration. `aescbc` or `aesgcm` use a static key in a file on the control plane, so a control-plane compromise leaks the key. The better option is the `kms` provider (v2 is the one to use), which wraps data keys with a key in an external KMS, so the snapshot alone is useless and every unwrap is auditable.\n\nAfter enabling it, existing Secrets stay plaintext until rewritten, so I run a get-and-replace over all Secrets and then verify with etcdctl that the stored value starts with the provider prefix. On managed services like EKS, envelope encryption is a cluster setting; check your version and whether it is on by default and with whose key.\n\nIt doesn't protect against someone with RBAC read on Secrets, since the API server decrypts for them. So I'd pair it with tight RBAC, and measure the share of clusters verified encrypted.",
+          keyPoints: [
+            'Base64 is not encryption, so an etcd snapshot exposes Secrets by default',
+            'EncryptionConfiguration with ordered providers, first one writes',
+            'Prefer the KMS provider over static keys on the control plane disk',
+            'Existing Secrets must be rewritten and then verified in etcd',
+            'Does not protect against API read access, so RBAC still matters',
+          ],
+          code: {
+            lang: 'bash',
+            caption: 'Rewrite every Secret so it is stored with the new provider, then check one in etcd.',
+            source:
+              'kubectl get secrets --all-namespaces -o json | kubectl replace -f -\nETCDCTL_API=3 etcdctl get /registry/secrets/default/my-secret | hexdump -C | head',
+          },
+        },
+        {
+          id: 'rt-etcd-2',
+          kind: 'code-bug',
+          bridge: 'Good. A teammate enabled it and claims it is done, yet the snapshot still shows plaintext.',
+          interviewer: 'Click the line that stops new Secrets from being encrypted.',
+          code: {
+            lang: 'yaml',
+            source:
+              'apiVersion: apiserver.config.k8s.io/v1\nkind: EncryptionConfiguration\nresources:\n  - resources: ["secrets"]\n    providers:\n      - identity: {}\n      - aescbc:\n          keys:\n            - name: key1\n              secret: <BASE64_32_BYTE_KEY>',
+          },
+          bugLines: [6],
+          explanation:
+            'The first provider in the list is used for writes. With identity first, new Secrets are stored unencrypted, and the aescbc provider is only tried when reading. Put the real provider first and keep identity last, if at all, to read legacy data.',
+          fixedSource:
+            'apiVersion: apiserver.config.k8s.io/v1\nkind: EncryptionConfiguration\nresources:\n  - resources: ["secrets"]\n    providers:\n      - aescbc:\n          keys:\n            - name: key1\n              secret: <BASE64_32_BYTE_KEY>\n      - identity: {}',
+        },
+        {
+          id: 'rt-etcd-3',
+          kind: 'mcq',
+          bridge: 'Yes. Now what this does and does not buy you.',
+          interviewer:
+            'With KMS-provider encryption on, which attack is still fully possible?',
+          options: [
+            {
+              text: 'A user with get on secrets in the namespace reading the values through the API',
+              why: 'Correct. The API server decrypts transparently for any authorised caller, so RBAC is the control here, not at-rest encryption.',
+            },
+            {
+              text: 'Reading Secret values from a stolen etcd disk snapshot',
+              why: 'This is exactly what at-rest encryption defends against, provided the KMS key is not available to the thief.',
+            },
+            {
+              text: 'Reading Secret values from an etcd backup copied to object storage',
+              why: 'Same case as a snapshot: the stored values are ciphertext without access to the KMS key.',
+            },
+            {
+              text: 'Reading Secrets from a raw copy of the etcd data directory by someone with no cluster access',
+              why: 'Offline disk access is the threat model for encryption at rest, so the values stay protected.',
+            },
+          ],
+          answerIndex: 0,
+        },
+      ],
+      takeaway:
+        'Base64 protects nothing. Configure EncryptionConfiguration with the real provider first, prefer KMS, rewrite existing Secrets, verify in etcd, and keep RBAC tight because the API still decrypts.',
+    },
+
+    // ───────────────────────── O. Metadata service and pod identity ─────────────────────────
+    {
+      id: 'rt-imds',
+      title: 'Metadata service, IRSA trust and pod credentials',
+      level: 'deep',
+      setup:
+        'The interviewer walks through the classic cloud attack path: a bug in an app turns into stolen cloud credentials.',
+      steps: [
+        {
+          id: 'rt-imds-1',
+          kind: 'open',
+          interviewer:
+            'An SSRF bug in a web app running on an EKS node lets an attacker make the server fetch arbitrary URLs. What can they reach, and what do you change to make that bug much less valuable?',
+          modelAnswer:
+            "The first target is the instance metadata service at `169.254.169.254`. With IMDSv1 a plain GET returns the node role's temporary credentials, and with those the attacker acts as the node, which is often very broad. The 2019 Capital One breach followed this shape.\n\nFixes, layered. Require IMDSv2: it needs a PUT to get a session token and then a header on later requests, which a simple SSRF that can only issue GETs can't do. Set the hop limit to 1 so a request from inside a pod, which adds a network hop, can't reach it. Be aware that this breaks pods that legitimately read IMDS, so test first.\n\nThen make the node role boring. Pods get their own identity through IRSA or EKS Pod Identity, scoped per service account, so a stolen pod credential is narrow. Add a NetworkPolicy egress rule blocking the metadata address as a second layer.\n\nFinally the app: validate and allow-list outbound URLs, resolve DNS once and pin the IP to avoid rebinding, and block link-local and private ranges.\n\nI'd verify by running curl to the metadata address from a test pod and expecting a timeout, and use a config rule to flag instances without `HttpTokens: required`.",
+          keyPoints: [
+            'SSRF reaches the metadata service and steals node role credentials',
+            'Require IMDSv2 and hop limit 1, testing for pods that need IMDS',
+            'Per-pod identity via IRSA or Pod Identity so the node role stays small',
+            'Egress block as a second layer, plus URL allow-listing in the app',
+            'Verify from a pod and audit instances for HttpTokens required',
+          ],
+          code: {
+            lang: 'bash',
+            source:
+              'aws ec2 modify-instance-metadata-options --instance-id i-0abc123 --http-tokens required --http-put-response-hop-limit 1 --http-endpoint enabled',
+          },
+        },
+        {
+          id: 'rt-imds-2',
+          kind: 'code-fill',
+          bridge: 'Good. Show me the command that enforces it on an instance.',
+          interviewer: 'Fill in the flags to require IMDSv2 tokens and limit the response hop count so pods cannot reach it.',
+          lang: 'bash',
+          template:
+            'aws ec2 modify-instance-metadata-options --instance-id i-0abc123 --http-tokens ___ --http-put-response-hop-limit ___',
+          blanks: [['required'], ['1']],
+          explanation:
+            'http-tokens required turns off IMDSv1 and forces the token flow. A hop limit of 1 stops the PUT response from crossing the extra hop into a container network namespace, so pods using default overlay networking cannot get a token. Workloads that must use IMDS need a deliberate exception.',
+        },
+        {
+          id: 'rt-imds-3',
+          kind: 'mcq',
+          bridge: 'Now IRSA itself, which has its own common misconfiguration.',
+          interviewer:
+            'An IRSA role trust policy only checks that the OIDC provider is your cluster and that the audience is sts.amazonaws.com. What is the risk?',
+          options: [
+            {
+              text: 'Any service account in the cluster can assume the role, because the sub claim was never restricted',
+              why: 'Correct. The trust policy should also pin the OIDC provider sub condition to system:serviceaccount:namespace:name. Without it, anyone who can create a pod and service account can assume the role.',
+            },
+            {
+              text: 'The role can only be assumed from outside the cluster',
+              why: 'Nothing in the policy makes it external. The missing condition makes it too permissive, not unreachable.',
+            },
+            {
+              text: 'Tokens never expire',
+              why: 'Projected service account tokens are short-lived and the STS credentials have their own expiry.',
+            },
+            {
+              text: 'There is no risk, because the audience check is enough',
+              why: 'The audience only says the token was meant for STS. It says nothing about which service account holds it.',
+            },
+          ],
+          answerIndex: 0,
+        },
+      ],
+      takeaway:
+        'SSRF to metadata is the textbook path to cloud credentials: require IMDSv2 with hop limit 1, give pods their own narrowly scoped identity, and pin IRSA trust to a specific service account.',
+    },
+
+    // ───────────────────────── P. Triage at 3am ─────────────────────────
+    {
+      id: 'rt-triage',
+      title: 'Triaging a cryptomining finding at 3am',
+      level: 'deep',
+      setup:
+        'You are on call. A GuardDuty finding for cryptocurrency activity on an EKS worker node just paged you.',
+      steps: [
+        {
+          id: 'rt-triage-1',
+          kind: 'open',
+          interviewer:
+            'GuardDuty reports DNS lookups for a mining pool from one of your EKS nodes. It is 3am. What do you check first, and in what order?',
+          modelAnswer:
+            "First, confirm it is real and find the workload, because the finding names an instance, not a pod. I'd check the finding details for the instance, the domain and the time, then find what is burning CPU: `kubectl top pods -A --sort-by=cpu`, or on the node `crictl ps` plus `top`. Cryptominers are rarely subtle about CPU.\n\nSecond, scope the blast radius before touching anything. Which image digest and who deployed it, from the audit log? Does the pod have a service account token or IAM role, and what can it reach? Check for other pods on the same node and other nodes resolving the same domain, using DNS query logs.\n\nThird, contain without destroying evidence. Relabel into the quarantine policy, cordon the node, and keep the pod. A deny policy may not cut connections that are already established on every CNI, so I'd verify the traffic actually stopped.\n\nFourth, find the entry point, because the miner is the symptom. The usual suspects are an exposed dashboard or API with no auth, a vulnerable public app, a compromised image or dependency, and leaked credentials. I'd review recent audit events for unusual creates and exec calls.\n\nThen rotate whatever that pod could use, rebuild from a clean image, and add a guard against the entry point. I'd record time to contain.",
+          keyPoints: [
+            'Map the instance-level finding to a pod using CPU and process data',
+            'Scope identity, image provenance and other affected nodes before acting',
+            'Contain by quarantine and cordon, and verify traffic really stopped',
+            'Find the entry point, since the miner is only the symptom',
+            'Rotate credentials, rebuild clean and close the entry path',
+          ],
+          code: {
+            lang: 'bash',
+            source:
+              'kubectl top pods -A --sort-by=cpu | tail\nkubectl get pod -n shop web-7d9c-xk2lp -o jsonpath=\'{.status.containerStatuses[*].imageID}\'\nkubectl cordon ip-10-0-3-17.ec2.internal',
+          },
+        },
+        {
+          id: 'rt-triage-2',
+          kind: 'code-fill',
+          bridge: 'Good. Let me see you find the culprit fast.',
+          interviewer: 'Fill in the flag value to list pods across all namespaces ordered by CPU use.',
+          lang: 'bash',
+          template:
+            'kubectl top pods -A --sort-by=___',
+          blanks: [['cpu']],
+          explanation:
+            'kubectl top needs metrics-server installed. Sorting by cpu puts the busiest pods at the end of the list, so pipe through tail to see the top consumers. A miner usually pins a core or more.',
+        },
+        {
+          id: 'rt-triage-3',
+          kind: 'mcq',
+          bridge: 'Last judgment call.',
+          interviewer:
+            'The pod is clearly running a miner and your teammate wants to delete the pod and the Deployment right now to stop the cost. What is the best reply?',
+          options: [
+            {
+              text: 'Go ahead, the miner is the incident and deleting it ends it',
+              why: 'Deleting removes the evidence of how they got in, and the same entry point will be exploited again by the replacement pod.',
+            },
+            {
+              text: 'Isolate first with a quarantine label and deny-all policy, preserve evidence, then rebuild after finding the entry point',
+              why: 'Correct. Cost stops once the pod is cut off from the pool, while the pod, its logs and the image digest stay available to find the real entry point.',
+            },
+            {
+              text: 'Ignore it until morning since mining only costs money',
+              why: 'A miner means someone ran code on your infrastructure, and the same access can read secrets and credentials.',
+            },
+            {
+              text: 'Reboot the node to clear it',
+              why: 'A reboot destroys volatile evidence and does nothing about the entry point or any credentials already stolen.',
+            },
+          ],
+          answerIndex: 1,
+        },
+      ],
+      takeaway:
+        'The miner is the symptom. Map the finding to a pod, scope identity and blast radius, isolate without deleting, then hunt the entry point before rebuilding and rotating credentials.',
     },
   ],
 }

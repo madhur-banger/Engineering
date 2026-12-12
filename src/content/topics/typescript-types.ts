@@ -444,7 +444,7 @@ export const topic: Topic = {
           bridge: 'Last one in this cluster, because it splits teams. Enums.',
           interviewer: 'Would you use a TypeScript enum, or a const object with a union type? What are the trade-offs?',
           modelAnswer:
-            "My default is a const object plus a derived union. An `enum` is one of the few TypeScript features that emits runtime code, an object with, for numeric enums, reverse mappings. It's not erasable, so it doesn't fit tooling that strips types without understanding them, like Node's type-stripping or Babel setups with `isolatedModules`. `const enum` makes that worse, since inlining needs whole-program knowledge, and it is a known source of trouble across package boundaries.\n\nA const object with `as const` gives me the same dotted access, `Status.Active`, and the derived type `(typeof Status)[keyof typeof Status]` is a plain union of string literals. It's erased cleanly, JSON-friendly, and what an API returns is directly assignable to it.\n\nI'd still accept enums where the codebase already uses them or where I want a nominal type, since two different enums are not interchangeable even if their values match. For anything crossing a network boundary I prefer string literal unions.",
+            "My default is a const object plus a derived union. An `enum` is one of the few TypeScript features that emits runtime code, an object with, for numeric enums, reverse mappings. It's not erasable, so it doesn't fit tooling that strips types without understanding them. Node's built-in type stripping, which runs .ts files directly on recent versions, rejects enums for exactly that reason, and TS 5.8 added `erasableSyntaxOnly` to make tsc flag enums, namespaces and parameter properties up front. `const enum` makes that worse, since inlining needs whole-program knowledge, and it is a known source of trouble across package boundaries.\n\nA const object with `as const` gives me the same dotted access, `Status.Active`, and the derived type `(typeof Status)[keyof typeof Status]` is a plain union of string literals. It's erased cleanly, JSON-friendly, and what an API returns is directly assignable to it.\n\nI'd still accept enums where the codebase already uses them or where I want a nominal type, since two different enums are not interchangeable even if their values match. For anything crossing a network boundary I prefer string literal unions.",
           keyPoints: [
             'Enums emit runtime code and are not erasable syntax',
             'const enum has isolatedModules and cross-package problems',
@@ -842,7 +842,7 @@ export const topic: Topic = {
           interviewer:
             'What does strict turn on, what would you enable beyond it on a new project, and what do you set for module resolution?',
           modelAnswer:
-            "`strict: true` is a bundle: `strictNullChecks`, `noImplicitAny`, `strictFunctionTypes`, `strictBindCallApply`, `strictPropertyInitialization`, `noImplicitThis`, `useUnknownInCatchVariables` and `alwaysStrict`. On a new project there is no reason to start without it, since turning it on later is a long migration.\n\nBeyond strict I add `noUncheckedIndexedAccess`, which makes `xs[i]` and record lookups return `T | undefined`. It is not part of strict, because it causes many errors in existing code, but it matches reality. I'd consider `exactOptionalPropertyTypes` too, but it's noisy with libraries, so I'd evaluate it before committing.\n\nFor module resolution it depends on who consumes the output. For a bundled app, such as Vite or Next, I use `moduleResolution: bundler`. For code run directly by Node I use `NodeNext` with matching module settings, which requires file extensions in relative ESM imports. And I turn on `isolatedModules`, so the compiler flags constructs that a single-file transpiler like esbuild or SWC cannot handle correctly.",
+            "`strict: true` is a bundle: `strictNullChecks`, `noImplicitAny`, `strictFunctionTypes`, `strictBindCallApply`, `strictPropertyInitialization`, `noImplicitThis`, `useUnknownInCatchVariables`, `alwaysStrict` and, since TS 5.6, `strictBuiltinIteratorReturn`. On a new project there is no reason to start without it, since turning it on later is a long migration.\n\nBeyond strict I add `noUncheckedIndexedAccess`, which makes `xs[i]` and record lookups return `T | undefined`. It is not part of strict, because it causes many errors in existing code, but it matches reality. I'd consider `exactOptionalPropertyTypes` too, but it's noisy with libraries, so I'd evaluate it before committing.\n\nFor module resolution it depends on who consumes the output. For a bundled app, such as Vite or Next, I use `moduleResolution: bundler`. For code run directly by Node I use `NodeNext` with matching module settings, which requires file extensions in relative ESM imports. And I turn on `isolatedModules`, or the stricter `verbatimModuleSyntax` (TS 5.0), so the compiler flags constructs that a single-file transpiler like esbuild or SWC cannot handle correctly and forces `import type` for type-only imports.",
           keyPoints: [
             'strict is a bundle of flags, including strictNullChecks and noImplicitAny',
             'noUncheckedIndexedAccess is separate and worth enabling',
@@ -893,7 +893,7 @@ export const topic: Topic = {
           interviewer: 'Which compilerOptions key maps aliases like @/utils to a folder, for type resolution only?',
           accepted: ['paths', 'compilerOptions.paths'],
           explanation:
-            'paths (usually with baseUrl or a bundler alias) only tells the type checker how to resolve the import. tsc does not rewrite the specifier in emitted code, so the bundler, Node loader or test runner needs the same alias configured separately.',
+            'paths (resolved relative to the tsconfig, or to baseUrl if you set one) only tells the type checker how to resolve the import. tsc does not rewrite the specifier in emitted code, so the bundler, Node loader or test runner needs the same alias configured separately.',
         },
         {
           id: 'tst-tsconfig-decl-4',
@@ -1516,6 +1516,215 @@ export const topic: Topic = {
       ],
       takeaway:
         'For missing declarations write a minimal stub, for wide inference state the type argument, and for slow or recursive types measure with a trace before touching anything.',
+    },
+    // ───────────────────────── 17. Debug: module resolution ─────────────────────────
+    {
+      id: 'tst-debug-module-resolution',
+      title: 'Debug: "Cannot find module" and missing .js extensions under NodeNext',
+      level: 'core',
+      setup:
+        'A service type-checks fine in the editor but the build or the container fails on imports. This is one of the most common TypeScript-on-Node failures, and it comes from the compiler and the runtime disagreeing about how a path resolves.',
+      steps: [
+        {
+          id: 'tst-debug-module-resolution-1',
+          kind: 'mcq',
+          interviewer: 'After you switch the project to run directly under Node ESM, tsc prints this. What does it want from you?',
+          code: {
+            lang: 'text',
+            source: `src/server.ts:3:24 - error TS2835: Relative import paths need explicit file extensions in ECMAScript imports when '--moduleResolution' is 'node16' or 'nodenext'. Did you mean './routes.js'?
+
+3 import { router } from './routes'
+                         ~~~~~~~~~~`,
+          },
+          options: [
+            {
+              text: 'Write the extension of the emitted file, ./routes.js, even though the source file is routes.ts',
+              why: 'Correct. Node ESM does not guess extensions, and TypeScript does not rewrite import specifiers when it emits. The specifier must be what Node will see at runtime, and tsc maps ./routes.js back to routes.ts for type checking.',
+            },
+            {
+              text: 'Rename routes.ts to routes.js so the extension matches',
+              why: 'That removes the types from the file. The extension in the import refers to the emitted JavaScript, not the source file name.',
+            },
+            {
+              text: 'Delete moduleResolution so it falls back to the old node setting',
+              why: 'It silences the compiler but not the runtime. Node ESM will still fail to load an extensionless relative import after the build.',
+            },
+            {
+              text: 'Install @types/node, which adds the missing resolution rules',
+              why: '@types/node types the Node built-ins. It has no say over how relative imports in your own code resolve.',
+            },
+          ],
+          answerIndex: 0,
+        },
+        {
+          id: 'tst-debug-module-resolution-2',
+          kind: 'oneword',
+          bridge: 'Right. In a bigger project the error is less obvious, and you want to see why a given import resolved to a particular file or to nothing.',
+          interviewer: 'Which tsc flag prints, for every import, each location the compiler tried and which one it picked?',
+          accepted: ['traceResolution', '--traceResolution', 'tsc --traceResolution'],
+          explanation:
+            'tsc --traceResolution --noEmit lists the lookups per import: the paths it tried, the package.json exports conditions it applied and the final file. It is the quickest way to see that a package exports map hides a subpath or that a paths alias resolves to the wrong folder. Pair it with tsc --showConfig to confirm which options are really in effect.',
+        },
+        {
+          id: 'tst-debug-module-resolution-3',
+          kind: 'code-bug',
+          bridge: 'Now the nastier version. The build is green with no extensions in the imports, and the container dies on startup.',
+          interviewer:
+            'The app is built with tsc and started with node dist/server.js in production, and the first error is ERR_MODULE_NOT_FOUND for ./routes. Which setting is the root cause?',
+          code: {
+            lang: 'text',
+            source: `{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "outDir": "dist",
+    "strict": true
+  }
+}`,
+          },
+          bugLines: [5],
+          explanation:
+            'moduleResolution bundler assumes a bundler will resolve extensionless imports later, so tsc accepts them and emits them unchanged. Plain Node ESM then cannot load them. When Node runs the output directly, use module and moduleResolution NodeNext, which makes the compiler enforce the same rules as the runtime. Keep bundler for code that really goes through Vite, esbuild or Next.',
+          fixedSource: `{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "outDir": "dist",
+    "strict": true
+  }
+}`,
+        },
+        {
+          id: 'tst-debug-module-resolution-4',
+          kind: 'open',
+          bridge: 'Good. Both of those compiled, so how do you make sure the compiler and the runtime cannot disagree again?',
+          interviewer: 'What do you add to the pipeline so a resolution mismatch fails in CI, not in the container?',
+          modelAnswer:
+            "The root of it is that tsc checks against a model of the runtime, and if the model is wrong the types still pass. So the check that matters is running the real output.\n\nFirst, the tsconfig matches who consumes the build: `NodeNext` when Node runs it, `bundler` only when a bundler does. If I want to write extensionless or .ts imports, TS 5.7 added `rewriteRelativeImportExtensions`, but I would rather keep the explicit .js extensions and let the compiler enforce them.\n\nSecond, a smoke test in CI that builds and then starts the built artifact, for example `node dist/server.js` with a flag that exits after boot, or an import of every entry point. That catches ERR_MODULE_NOT_FOUND and the `__dirname` class of ESM mistakes before an image is pushed. I run it in the same Docker image I ship, because a different Node version can change the answer.\n\nThird, if I publish a library, `publint` and `@arethetypeswrong/cli` check that the `exports` map, the `types` condition and the dual ESM and CJS outputs line up.\n\nI also pin the Node version in `engines` and `.nvmrc`, and keep `package.json` `type` explicit so nobody has to guess whether a .js file is ESM.",
+          keyPoints: [
+            'tsconfig module and moduleResolution match the real consumer: NodeNext for Node, bundler for bundlers',
+            'Run the built output in CI with a smoke test, in the shipped image',
+            'Explicit .js extensions in relative imports, enforced by the compiler',
+            'publint and arethetypeswrong for published libraries',
+            'Pin the Node version and keep package.json type explicit',
+          ],
+          code: {
+            lang: 'yaml',
+            source: `- run: npm ci
+- run: npx tsc -p tsconfig.build.json
+- run: node dist/server.js --check-boot   # app exits 0 after wiring routes
+- run: npx publint`,
+          },
+        },
+      ],
+      takeaway:
+        'TypeScript checks against a model of the runtime: set module and moduleResolution to match who runs the output, and smoke-test the built artifact in CI.',
+    },
+    // ───────────────────────── 18. Modern TS features ─────────────────────────
+    {
+      id: 'tst-modern-features',
+      title: 'TypeScript 5.x features that change how you write code',
+      level: 'deep',
+      setup:
+        'The interviewer wants to know whether you keep up with the compiler, and more usefully whether you know which recent features remove real boilerplate or bugs.',
+      steps: [
+        {
+          id: 'tst-modern-features-1',
+          kind: 'open',
+          interviewer:
+            'Which TypeScript features from the 5.x line do you actually use, and what problem does each one remove?',
+          modelAnswer:
+            "A short list, each tied to a problem. **Inferred type predicates** from 5.5: `arr.filter((x) => x !== null)` now narrows to the non-null element type, where I used to write a manual `x is T` guard. **`NoInfer`** from 5.4 stops a parameter from contributing to inference, which fixes the case where a default value silently widens a generic. **`const` type parameters** from 5.0 let a generic function infer literal tuples and objects without the caller writing `as const`.\n\nOn the module side, `verbatimModuleSyntax` from 5.0 forces `import type` for types, which keeps emit predictable with esbuild and SWC. And `erasableSyntaxOnly` from 5.8 makes tsc reject enums, namespaces and parameter properties, so the code also runs under Node's built-in type stripping with no build step.\n\nTS 5.4 also kept narrowing inside closures after the last assignment, which removed a whole genre of needless `!` assertions. `using` declarations from 5.2 give deterministic cleanup for resources like file handles, if the runtime supports `Symbol.dispose`.\n\nI would not claim to use all of them. I check the release notes when I upgrade, turn on the flags that tighten the build, and avoid features my minimum runtime or my bundler cannot handle yet.",
+          keyPoints: [
+            'Inferred type predicates make filter(Boolean-like checks) narrow without a manual guard (5.5)',
+            'NoInfer stops a position from driving inference (5.4)',
+            'const type parameters infer literal shapes without as const at the call site (5.0)',
+            'verbatimModuleSyntax and erasableSyntaxOnly keep emit and type stripping predictable',
+            'Check runtime and bundler support before adopting syntax features such as using',
+          ],
+          code: {
+            lang: 'typescript',
+            source: `const raw: (string | null)[] = ['a', null, 'b']
+const clean = raw.filter((x) => x !== null) // string[] on TS 5.5+
+
+function routes<const T extends readonly string[]>(paths: T): T {
+  return paths
+}
+const r = routes(['/users', '/orders']) // readonly ['/users', '/orders']`,
+          },
+        },
+        {
+          id: 'tst-modern-features-2',
+          kind: 'mcq',
+          bridge: 'Fine. Let me check the first one concretely, because it depends on your compiler version.',
+          interviewer: 'What is the type of clean on TypeScript 5.5 or newer, and what was it before?',
+          code: {
+            lang: 'typescript',
+            source: `const raw: (string | null)[] = ['a', null, 'b']
+const clean = raw.filter((x) => x !== null)`,
+          },
+          options: [
+            {
+              text: '(string | null)[] on every version, because filter never changes the element type',
+              why: 'That is the pre-5.5 behaviour. Newer compilers infer that the arrow function is a type predicate and pick the filter overload that narrows.',
+            },
+            {
+              text: 'string[] on 5.5 and newer; (string | null)[] before, which needed a manual predicate',
+              why: 'Correct. TS 5.5 infers x is string from the x !== null body. Older versions needed (x): x is string => x !== null. Not every body infers a predicate, so check the editor tooltip.',
+            },
+            {
+              text: 'string[] | null[] on 5.5 and newer',
+              why: 'filter returns one array type of the element type, not a union of arrays.',
+            },
+            {
+              text: 'never[], because the predicate removes everything',
+              why: 'Only null is excluded. The string members stay, so the element type is string.',
+            },
+          ],
+          answerIndex: 1,
+        },
+        {
+          id: 'tst-modern-features-3',
+          kind: 'code-fill',
+          bridge: 'Good. Now the one people find confusing. This helper should reject a default that is not in the allowed list, and it currently accepts anything.',
+          interviewer: 'Fill in the utility type that stops the default from widening T.',
+          lang: 'typescript',
+          template: `function withDefault<T extends string>(allowed: T[], fallback: ___<T>): T {
+  return allowed.includes(fallback) ? fallback : allowed[0]
+}
+
+withDefault(['asc', 'desc'], 'sideways') // should be an error`,
+          blanks: [['NoInfer']],
+          explanation:
+            "Without NoInfer, T is inferred from both arguments, so 'sideways' joins the union and the call compiles. NoInfer<T> (TS 5.4) tells the compiler not to use that position as an inference site. T comes only from the allowed array, and the fallback must then be assignable to it.",
+        },
+        {
+          id: 'tst-modern-features-4',
+          kind: 'code-bug',
+          bridge: 'Last one, on the runtime side. A teammate wants to drop the build step and run the TypeScript file directly with a recent Node.',
+          interviewer: 'Running node src/server.ts with Node type stripping fails at startup. Which line causes it?',
+          code: {
+            lang: 'typescript',
+            source: `import { createServer } from 'node:http'
+
+enum Role { Admin, Member }
+
+createServer((_req, res) => res.end(String(Role.Admin))).listen(3000)`,
+          },
+          bugLines: [3],
+          explanation:
+            'Node type stripping only erases type annotations, it does not transform syntax. An enum emits runtime code, so Node rejects the file with an unsupported TypeScript syntax error (ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX). Use a const object with a derived union, and set erasableSyntaxOnly in tsconfig so tsc reports enums, namespaces and parameter properties at compile time. Check the Node docs for your version, because the flags around TypeScript support have changed between releases.',
+          fixedSource: `import { createServer } from 'node:http'
+
+const Role = { Admin: 0, Member: 1 } as const
+
+createServer((_req, res) => res.end(String(Role.Admin))).listen(3000)`,
+        },
+      ],
+      takeaway:
+        'Know the 5.x features that delete boilerplate, and use erasableSyntaxOnly and verbatimModuleSyntax to keep code compatible with strippers and single-file transpilers.',
     },
   ],
 }

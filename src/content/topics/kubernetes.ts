@@ -594,7 +594,7 @@ export const topic: Topic = {
           interviewer:
             'The managed node group upgrade has been stuck for an hour on one node. How do you find out why, and what do you fix versus force?',
           modelAnswer:
-            "I start by finding what is blocking the drain. `kubectl get pods -A --field-selector spec.nodeName=<node>` shows what is still there. Then `kubectl get pdb -A` and I look at **ALLOWED DISRUPTIONS**: a zero on any PDB covering one of those pods is the usual suspect.\n\nCommon causes: a single-replica workload with `minAvailable: 1`, so the budget can never allow an eviction. A PDB that is mis-scoped, or a workload that is already unhealthy, so one more eviction would breach it. Replacement pods that can't be scheduled, because of capacity, a zone-bound volume, or a hard anti-affinity rule. Pods that block drain, like bare pods without a controller, or local emptyDir data without the delete flag. Or a long `terminationGracePeriodSeconds` plus a slow shutdown.\n\nThe right fix is to repair the cause: add replicas, correct the budget, add capacity, or fix the readiness of the already-unhealthy pods. I only force as a last resort, and consciously, for example by temporarily scaling up or editing the PDB with the owning team's agreement. Deleting pods directly bypasses the budget, and I treat that as accepting an outage risk.\n\nLong term I'd add policy that rejects PDBs allowing zero disruptions.",
+            "I start by finding what is blocking the drain. `kubectl get pods -A --field-selector spec.nodeName=<node>` shows what is still there. Then `kubectl get pdb -A` and I look at **ALLOWED DISRUPTIONS**: a zero on any PDB covering one of those pods is the usual suspect.\n\nCommon causes: a single-replica workload with `minAvailable: 1`, so the budget can never allow an eviction. A PDB that is mis-scoped, or a workload that is already unhealthy, so one more eviction would breach it. Newer clusters have `unhealthyPodEvictionPolicy: AlwaysAllow` on the PDB for exactly the unhealthy case, so check your version. Replacement pods that can't be scheduled, because of capacity, a zone-bound volume, or a hard anti-affinity rule. Pods that block drain, like bare pods without a controller, or local emptyDir data without the delete flag. Or a long `terminationGracePeriodSeconds` plus a slow shutdown.\n\nThe right fix is to repair the cause: add replicas, correct the budget, add capacity, or fix the readiness of the already-unhealthy pods. I only force as a last resort, and consciously, for example by temporarily scaling up or editing the PDB with the owning team's agreement. Deleting pods directly bypasses the budget, and I treat that as accepting an outage risk.\n\nLong term I'd add policy that rejects PDBs allowing zero disruptions.",
           keyPoints: [
             'Looks at pods left on the node and ALLOWED DISRUPTIONS in kubectl get pdb',
             'Single replica with minAvailable 1 and unhealthy pods are common causes',
@@ -714,7 +714,7 @@ export const topic: Topic = {
           interviewer:
             'How do you expose twenty HTTP services from one cluster? Compare Ingress with the Gateway API and tell me which you would choose for a new cluster.',
           modelAnswer:
-            "A **Service of type LoadBalancer** per app works but costs one cloud load balancer each, and it is only L4. For HTTP I put an L7 entry point in front: an **Ingress** or a **Gateway API** setup, backed by a controller such as NGINX, Envoy-based gateways or the cloud's load balancer controller.\n\nIngress is simple: host and path rules to Services, TLS, and a single resource type. Its weakness is that anything beyond that, like rewrites, timeouts, header matching or canary weights, lives in controller-specific annotations, which makes it non-portable and hard to review. It also mixes the infrastructure owner and the app owner in one object.\n\nThe **Gateway API** splits the roles. A platform team owns `GatewayClass` and `Gateway`, which define listeners, ports and TLS. App teams own `HTTPRoute` objects attached to the gateway, with typed fields for header matches, weighted traffic splitting, redirects and cross-namespace rules governed by explicit allow-lists. It also covers TCP, gRPC and other routes.\n\nFor a new cluster I'd choose Gateway API if my controller supports it well, since it's where upstream development is going. I'd keep Ingress for existing setups that work, and not migrate just for fashion. I'd verify controller conformance and TLS automation with cert-manager first.",
+            "A **Service of type LoadBalancer** per app works but costs one cloud load balancer each, and it is only L4. For HTTP I put an L7 entry point in front: an **Ingress** or a **Gateway API** setup, backed by a controller such as Envoy-based gateways, Traefik, the cloud's load balancer controller, or NGINX from F5. The community ingress-nginx project was retired in March 2026 with no further security fixes, so if I inherit a cluster running it, migrating is on my list.\n\nIngress is simple: host and path rules to Services, TLS, and a single resource type. Its weakness is that anything beyond that, like rewrites, timeouts, header matching or canary weights, lives in controller-specific annotations, which makes it non-portable and hard to review. It also mixes the infrastructure owner and the app owner in one object.\n\nThe **Gateway API** splits the roles. A platform team owns `GatewayClass` and `Gateway`, which define listeners, ports and TLS. App teams own `HTTPRoute` objects attached to the gateway, with typed fields for header matches, weighted traffic splitting, redirects and cross-namespace rules governed by explicit allow-lists. It also covers TCP, gRPC and other routes.\n\nFor a new cluster I'd choose Gateway API if my controller supports it well, since it's where upstream development is going. I'd keep Ingress for existing setups that work, and not migrate just for fashion. I'd verify controller conformance and TLS automation with cert-manager first.",
           keyPoints: [
             'LoadBalancer per Service is expensive and L4 only',
             'Ingress is simple but extended through non-portable annotations',
@@ -943,7 +943,7 @@ export const topic: Topic = {
           interviewer:
             'Traffic goes up tenfold within thirty seconds. Even with an HPA, users see errors. Where does the time go, and how would you attack it?',
           modelAnswer:
-            "The HPA reacts through a chain of delays. Metrics are scraped on an interval, and metrics-server data can be around a minute old. The HPA loop then runs every 15 seconds. New pods need scheduling, and if there is no node room, a node must be provisioned, which is minutes. Then the image pulls, the app starts, and the readiness probe passes. Add those up and the spike is over, or the existing pods have already collapsed.\n\nSo I attack each stage. For metrics, scale on a leading signal like requests per second or queue depth rather than CPU, and shorten the scrape interval. For scale-up policy, use `behavior` to allow doubling every 30 seconds with no stabilization window. For headroom, run a higher baseline with a lower target utilization, or use low-priority **overprovisioning** pods that hold spare nodes and get preempted instantly. For startup, shrink the image, pre-pull it with a DaemonSet or cached node images, and use a startup probe rather than a long initial delay.\n\nIf the spike is predictable, like a scheduled email, I'd pre-scale on a schedule with KEDA's cron scaler. I'd also protect the service meanwhile with rate limiting and load shedding. I'd test it with k6 and watch error rate against replica count.",
+            "The HPA reacts through a chain of delays. Metrics are scraped on an interval (metrics-server defaults to 15 seconds, and a Prometheus adapter adds its own scrape and rate-window lag), so the number the HPA sees is already stale. The HPA loop then runs every 15 seconds. New pods need scheduling, and if there is no node room, a node must be provisioned, which is minutes. Then the image pulls, the app starts, and the readiness probe passes. Add those up and the spike is over, or the existing pods have already collapsed.\n\nSo I attack each stage. For metrics, scale on a leading signal like requests per second or queue depth rather than CPU, and shorten the scrape interval. For scale-up policy, use `behavior` to allow doubling every 30 seconds with no stabilization window. For headroom, run a higher baseline with a lower target utilization, or use low-priority **overprovisioning** pods that hold spare nodes and get preempted instantly. For startup, shrink the image, pre-pull it with a DaemonSet or cached node images, and use a startup probe rather than a long initial delay.\n\nIf the spike is predictable, like a scheduled email, I'd pre-scale on a schedule with KEDA's cron scaler. I'd also protect the service meanwhile with rate limiting and load shedding. I'd test it with k6 and watch error rate against replica count.",
           keyPoints: [
             'Lists the delay chain: metric lag, HPA interval, scheduling, node provisioning, image pull, readiness',
             'Scales on leading signals rather than CPU',
@@ -983,7 +983,7 @@ export const topic: Topic = {
             lang: 'yaml',
             caption: 'Sketch of a Karpenter NodePool; field names depend on the installed version.',
             source:
-              'apiVersion: karpenter.sh/v1\nkind: NodePool\nmetadata:\n  name: general\nspec:\n  template:\n    spec:\n      requirements:\n        - key: karpenter.sh/capacity-type\n          operator: In\n          values: ["spot", "on-demand"]\n      nodeClassRef:\n        group: karpenter.k8s.aws\n        kind: EC2NodeClass\n        name: default\n  limits:\n    cpu: "200"\n  disruption:\n    consolidationPolicy: WhenEmptyOrUnderutilized',
+              'apiVersion: karpenter.sh/v1\nkind: NodePool\nmetadata:\n  name: general\nspec:\n  template:\n    spec:\n      requirements:\n        - key: karpenter.sh/capacity-type\n          operator: In\n          values: ["spot", "on-demand"]\n      nodeClassRef:\n        group: karpenter.k8s.aws\n        kind: EC2NodeClass\n        name: default\n  limits:\n    cpu: "200"\n  disruption:\n    consolidationPolicy: WhenEmptyOrUnderutilized\n    consolidateAfter: 1m',
           },
         },
         {
@@ -1005,7 +1005,7 @@ export const topic: Topic = {
           options: [
             {
               text: 'A pod on it is not managed by a controller and cannot be safely rescheduled',
-              why: 'By default the autoscaler will not evict standalone pods, since nothing would recreate them. Other blockers include restrictive PDBs, local storage, or a do-not-evict annotation.',
+              why: 'By default the autoscaler will not evict standalone pods, since nothing would recreate them. Other blockers include restrictive PDBs, local storage, or a cluster-autoscaler.kubernetes.io/safe-to-evict: "false" annotation.',
             },
             {
               text: 'The node is in a different availability zone from the pending pods',
@@ -1306,7 +1306,7 @@ export const topic: Topic = {
           interviewer:
             'Walk me through what happens when a pod is deleted during a rolling update, and why that can cause a few failed requests even with perfect readiness probes.',
           modelAnswer:
-            "When a pod is deleted, two things start at the same time. The API server sets a deletion timestamp, and the kubelet begins shutting the pod down: it runs the **preStop** hook, then sends SIGTERM to PID 1 of each container, then waits up to **terminationGracePeriodSeconds**, 30 by default, and sends SIGKILL if it's still running. In parallel, the EndpointSlice controller removes the pod from the Service, and kube-proxy, the ingress controller or the load balancer must each learn about that and update.\n\nThe problem is the race. Endpoint removal propagates asynchronously, so for a moment after SIGTERM, some nodes or load balancers still send new requests to the pod. If the app closes its listener right on SIGTERM, those requests fail with 502s or resets.\n\nThe standard fix is a short **preStop sleep**, around 5 to 15 seconds, so the pod keeps serving while the removal propagates. After that, SIGTERM lets the app stop accepting new connections and finish in-flight ones. The grace period must cover preStop time plus the longest request or drain, because the preStop time counts against it.\n\nSo the order I want is: readiness drops and endpoints update, a delay, SIGTERM, a drain, a clean exit. I'd validate it with a load test during a rollout, expecting zero errors.",
+            "When a pod is deleted, two things start at the same time. The API server sets a deletion timestamp, and the kubelet begins shutting the pod down: it runs the **preStop** hook, then sends SIGTERM to PID 1 of each container, then waits up to **terminationGracePeriodSeconds**, 30 by default, and sends SIGKILL if it's still running. In parallel, the EndpointSlice controller removes the pod from the Service, and kube-proxy, the ingress controller or the load balancer must each learn about that and update.\n\nThe problem is the race. Endpoint removal propagates asynchronously, so for a moment after SIGTERM, some nodes or load balancers still send new requests to the pod. If the app closes its listener right on SIGTERM, those requests fail with 502s or resets.\n\nThe standard fix is a short **preStop sleep**, around 5 to 15 seconds, so the pod keeps serving while the removal propagates. After that, SIGTERM lets the app stop accepting new connections and finish in-flight ones. The grace period must cover preStop time plus the longest request or drain, because the preStop time counts against it. One catch: an exec `sleep` needs a sleep binary in the image, which distroless images lack. Newer clusters have a native `sleep` lifecycle action for that, so check your version.\n\nSo the order I want is: readiness drops and endpoints update, a delay, SIGTERM, a drain, a clean exit. I'd validate it with a load test during a rollout, expecting zero errors.",
           keyPoints: [
             'Deletion starts preStop, then SIGTERM, then SIGKILL after the grace period',
             'Endpoint removal is concurrent and asynchronous, creating a race',
@@ -1640,14 +1640,151 @@ export const topic: Topic = {
           ],
           code: {
             lang: 'hcl',
-            caption: 'Starting point only: EKS via the community module.',
+            caption: 'Starting point only: EKS via the community module. Pin the module and a currently supported cluster version.',
             source:
-              'module "eks" {\n  source  = "terraform-aws-modules/eks/aws"\n  version = "~> 20.0"\n\n  cluster_name    = "interview-lab"\n  cluster_version = "1.31"\n  vpc_id          = module.vpc.vpc_id\n  subnet_ids      = module.vpc.private_subnets\n\n  eks_managed_node_groups = {\n    default = {\n      instance_types = ["m6i.large"]\n      min_size       = 3\n      max_size       = 6\n      desired_size   = 3\n    }\n  }\n}',
+              'module "eks" {\n  source  = "terraform-aws-modules/eks/aws"\n  version = "<pinned-module-version>"\n\n  cluster_name    = "interview-lab"\n  cluster_version = "<supported-version>"\n  vpc_id          = module.vpc.vpc_id\n  subnet_ids      = module.vpc.private_subnets\n\n  eks_managed_node_groups = {\n    default = {\n      instance_types = ["m6i.large"]\n      min_size       = 3\n      max_size       = 6\n      desired_size   = 3\n    }\n  }\n}',
           },
         },
       ],
       takeaway:
         'Zero downtime is a property you prove with load plus real faults. Use drain, not delete, read the timing of errors, and expect cloud load balancers to add their own propagation delays.',
+    },
+
+    // ───────────────────────── T. Stuck pods triage ─────────────────────────
+    {
+      id: 'k8s-stuck-pods',
+      title: 'Pending, ContainerCreating, ImagePullBackOff and Terminating',
+      level: 'core',
+      setup:
+        'The page says several pods are stuck, but not crashing. The interviewer wants to know how you read each stuck state.',
+      steps: [
+        {
+          id: 'k8s-stuck-pods-1',
+          kind: 'open',
+          interviewer:
+            'Four pods in the same namespace are stuck: one Pending, one ContainerCreating, one ImagePullBackOff and one Terminating for twenty minutes. How do you triage each, and what is the first command every time?',
+          modelAnswer:
+            "The first command is always `kubectl describe pod`, and I read the Events at the bottom, because each stuck state belongs to a different component and the event names it.\n\n**Pending** with no node means the scheduler. The `FailedScheduling` event lists why per node: insufficient CPU or memory against requests, untolerated taints, node affinity or selector mismatch, a PVC that is unbound, or topology spread that cannot be satisfied. **ContainerCreating** means the pod is bound and the kubelet is working. Usual suspects are `FailedMount` on a volume or secret that doesn't exist, a CNI problem such as no free IPs, or a RWO volume still attached to the old node. **ImagePullBackOff** is the kubelet failing to pull: wrong tag, a private registry without `imagePullSecrets` or node IAM permission, rate limits, or no network path. The event includes the real error, so I read it instead of guessing.\n\n**Terminating** means deletion started and something blocks it: a finalizer still on the object, a container ignoring SIGTERM until the grace period ends, or the node is unreachable so the kubelet can't confirm the stop. I check `metadata.finalizers` and the node status before I even think about `--force`, since force-deleting only removes the API object and can leave a stateful process running.\n\nAcross all of them, `kubectl get events -A --sort-by=.lastTimestamp` shows the cluster-wide picture.",
+          keyPoints: [
+            'describe pod Events name the component at fault',
+            'Pending is the scheduler; read FailedScheduling per-node reasons',
+            'ContainerCreating is kubelet, volumes or CNI; ImagePullBackOff is the registry path',
+            'Terminating: finalizers, ignored SIGTERM, or an unreachable node',
+            'Force delete removes the API object only and is a last resort',
+          ],
+          code: {
+            lang: 'bash',
+            caption: 'Same first moves for every stuck state.',
+            source:
+              'kubectl describe pod stuck-pod-abc12 | sed -n "/Events:/,\\$p"\nkubectl get pod stuck-pod-abc12 -o jsonpath="{.metadata.finalizers}"\nkubectl get nodes\nkubectl get events -A --sort-by=.lastTimestamp | tail -30',
+          },
+        },
+        {
+          id: 'k8s-stuck-pods-2',
+          kind: 'mcq',
+          bridge: 'Good. Now a specific one I see after node failures.',
+          interviewer:
+            "After a node died, the replacement StatefulSet pod has been in ContainerCreating for ten minutes with the event 'Multi-Attach error for volume: Volume is already exclusively attached to one node'. What is going on?",
+          options: [
+            {
+              text: 'The ReadWriteOnce volume is still attached to the dead node, so it cannot attach to the new one until the old attachment is released.',
+              why: 'Correct. RWO block volumes attach to one node at a time. After a node failure the attach/detach controller has to detach it, which can take minutes, and you can speed it up by confirming the node is really gone and deleting the stale VolumeAttachment or the node object.',
+            },
+            {
+              text: 'The image is too large and the pull is still running.',
+              why: 'A slow pull shows Pulling events, not a volume attach error.',
+            },
+            {
+              text: 'The scheduler has not found a node with enough memory.',
+              why: 'That would leave the pod Pending with FailedScheduling, not ContainerCreating with an attach error.',
+            },
+            {
+              text: 'The PodDisruptionBudget is blocking the new pod from starting.',
+              why: 'A PDB only gates evictions. It never delays the start of a replacement pod.',
+            },
+          ],
+          answerIndex: 0,
+        },
+        {
+          id: 'k8s-stuck-pods-3',
+          kind: 'code-fill',
+          bridge: 'Right. Last, the quick way to see only the problems across the cluster.',
+          interviewer: 'Fill in the event type filter and the sort field to list recent problem events across all namespaces.',
+          lang: 'bash',
+          template:
+            'kubectl get events -A --field-selector type=___ --sort-by=.___',
+          blanks: [['Warning'], ['lastTimestamp', 'metadata.creationTimestamp']],
+          explanation:
+            'Events are typed Normal or Warning, and filtering to Warning removes the routine noise. Sorting by lastTimestamp puts the most recent problems at the bottom. Events expire after about an hour by default, so on an old incident you need your logging pipeline instead.',
+        },
+      ],
+      takeaway:
+        'Each stuck state points at a component: Pending is the scheduler, ContainerCreating is the kubelet, volumes or CNI, ImagePullBackOff is the registry path, Terminating is a finalizer or a dead node. The Events section tells you which.',
+    },
+
+    // ───────────────────────── U. Cluster upgrades ─────────────────────────
+    {
+      id: 'k8s-cluster-upgrade',
+      title: 'Upgrading a cluster without an outage',
+      level: 'deep',
+      setup:
+        'Your EKS cluster is two minor versions behind and the provider will soon stop supporting it. The interviewer asks for the plan.',
+      steps: [
+        {
+          id: 'k8s-cluster-upgrade-1',
+          kind: 'open',
+          interviewer:
+            'You own a production EKS cluster that is two minor versions behind. How do you upgrade it, in what order, and what breaks most often?',
+          modelAnswer:
+            "One minor version at a time, never skipping, and I treat it as a project with a staging dry run. First I find what will break: removed or deprecated APIs. I scan manifests and Helm releases with a tool like pluto or kubent, and check the API server's `apiserver_requested_deprecated_apis` metric to see what clients are actually calling, since old controllers and CI tooling are the usual offenders. I also read the release notes for behaviour changes in the CNI, CSI drivers and ingress controller I run.\n\nOrder matters because of version skew. The control plane goes first, since kubelets can be older than the API server but never newer. Then the add-ons that have compatibility matrices, like CoreDNS, kube-proxy, the VPC CNI and the EBS CSI driver. Then the nodes, either by rolling a managed node group or, with Karpenter, by letting nodes drift to a new AMI. Node rolls are drains, so PDBs, spread and graceful shutdown decide whether users notice. Check the skew policy for your exact versions.\n\nThe control plane upgrade can't be rolled back, which is why staging matters. Falling too far behind costs money too, because EKS charges more for versions in extended support.\n\nI'd schedule this quarterly so each upgrade is small, and keep the upgrade runbook in Git.",
+          keyPoints: [
+            'One minor at a time; test in staging first',
+            'Find removed APIs with pluto or kubent and the deprecated-APIs metric',
+            'Control plane, then add-ons, then nodes, because kubelets may lag but never lead',
+            'Node roll is a drain, so PDBs and graceful shutdown matter',
+            'Control plane upgrades cannot be rolled back; do them regularly and small',
+          ],
+          code: {
+            lang: 'bash',
+            caption: 'Find deprecated API usage before touching the cluster.',
+            source:
+              'pluto detect-helm -o wide\npluto detect-files -d ./manifests\nkubectl get --raw /metrics | grep apiserver_requested_deprecated_apis',
+          },
+        },
+        {
+          id: 'k8s-cluster-upgrade-2',
+          kind: 'oneword',
+          bridge: 'Good. Name the kind of tooling you would use for the API scan.',
+          interviewer:
+            'Name one open-source CLI that scans manifests or Helm releases for deprecated or removed Kubernetes API versions.',
+          accepted: ['pluto', 'kubent', 'kube-no-trouble', 'kube no trouble'],
+          explanation:
+            'Pluto and kubent (kube-no-trouble) both compare what you have deployed against the removed-API lists. Scanning live clients through the apiserver_requested_deprecated_apis metric complements them, because it catches callers that never appear in your manifests.',
+        },
+        {
+          id: 'k8s-cluster-upgrade-3',
+          kind: 'mcq',
+          bridge: 'Fine. One ordering trap to finish.',
+          interviewer: 'Which upgrade order is safe with respect to version skew?',
+          options: [
+            {
+              text: 'Upgrade the nodes first, then the control plane.',
+              why: 'Kubelets must not be newer than the API server. Upgrading nodes first would violate the skew policy.',
+            },
+            {
+              text: 'Upgrade the control plane first, then the nodes.',
+              why: 'Correct. The API server may be ahead of the kubelets within the supported skew, so you upgrade it first and roll the nodes after it.',
+            },
+            {
+              text: 'Upgrade both at once so they never disagree.',
+              why: 'They cannot be switched atomically, and a rolling node upgrade takes time. The skew window exists precisely so they can differ temporarily.',
+            },
+          ],
+          answerIndex: 1,
+        },
+      ],
+      takeaway:
+        'Upgrade one minor at a time: scan for removed APIs, control plane first, then add-ons, then nodes, and do it often enough that each step is boring.',
     },
   ],
 }

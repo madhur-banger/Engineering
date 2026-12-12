@@ -159,12 +159,12 @@ export const topic: Topic = {
             '',
             '  cluster_name = "flagship"',
             '  vpc_id       = module.vpc.vpc_id',
-            '  subnet_ids   = module.vpc.___',
+            '  subnet_ids   = module.___.private_subnet_ids',
             '}',
           ),
-          blanks: [['source'], ['private_subnet_ids', 'private_subnets']],
+          blanks: [['source'], ['vpc']],
           explanation:
-            'A module call needs a source. Worker nodes belong in private subnets, so the VPC module should export those IDs as outputs and the EKS module consumes them. Exact output names are yours to define.',
+            'A module call needs a source. Worker nodes belong in private subnets, so the VPC module exports their IDs as an output and the EKS module consumes them by referencing module.vpc.',
         },
         {
           id: 'flag-eks-ecs-4',
@@ -890,11 +890,11 @@ export const topic: Topic = {
           ],
           code: {
             lang: 'yaml',
-            caption: 'Spread replicas so one node loss cannot take most of them.',
+            caption: 'Spread replicas across nodes so one node loss cannot take most of them (add a zone constraint too).',
             source: L(
               'topologySpreadConstraints:',
               '  - maxSkew: 1',
-              '    topologyKey: topology.kubernetes.io/zone',
+              '    topologyKey: kubernetes.io/hostname',
               '    whenUnsatisfiable: ScheduleAnyway',
               '    labelSelector:',
               '      matchLabels:',
@@ -945,7 +945,7 @@ export const topic: Topic = {
           interviewer:
             'Tell me about a mistake that was entirely yours, and how you handled it.',
           modelAnswer:
-            "I will give one that was mine. I set up the burn-rate alert thresholds once and did not test the alert end to end. During the game day, the fast-burn alert did not fire because the metric label I filtered on, `code`, was renamed to `status_code` by an OpenTelemetry semantic-convention change in my instrumentation. The dashboard looked fine because it used a different query.\n\nI found it because I wrote down the expected detection time before the experiment, and the pager stayed silent. That is the benefit of a hypothesis: the silence was evidence.\n\nI took ownership in the postmortem without drama: what I assumed, what I did not verify, and the fix. The fix was systemic, not 'be more careful'. I added a synthetic alert test that injects errors in a staging environment and asserts the alert fires, plus a recording rule so the alert and the dashboard share one definition.\n\nWhat I would say to an interviewer is that I am not looking for a story where nothing went wrong. I want to show I find my own errors quickly, say so plainly, and turn them into a check that makes the same mistake impossible to repeat quietly.",
+            "I will give one that was mine. I set up the burn-rate alert thresholds once and did not test the alert end to end. During the game day, the fast-burn alert did not fire because the metric label I filtered on, `code`, was renamed to `status_code` when I swapped the instrumentation library. The dashboard looked fine because it used a different query.\n\nI found it because I wrote down the expected detection time before the experiment, and the pager stayed silent. That is the benefit of a hypothesis: the silence was evidence.\n\nI took ownership in the postmortem without drama: what I assumed, what I did not verify, and the fix. The fix was systemic, not 'be more careful'. I added a synthetic alert test that injects errors in a staging environment and asserts the alert fires, plus a recording rule so the alert and the dashboard share one definition.\n\nWhat I would say to an interviewer is that I am not looking for a story where nothing went wrong. I want to show I find my own errors quickly, say so plainly, and turn them into a check that makes the same mistake impossible to repeat quietly.",
           keyPoints: [
             'Owns the mistake plainly without blaming',
             'Found it because a prediction was written beforehand',
@@ -1106,7 +1106,7 @@ export const topic: Topic = {
           id: 'flag-load-cost-2',
           kind: 'code-fill',
           bridge: 'Show me how a regression fails the build.',
-          interviewer: 'Fill in the metric name and the failure-rate threshold in this k6 options block.',
+          interviewer: 'Fill in the metric name and a 1 percent failure-rate threshold in this k6 options block.',
           lang: 'typescript',
           template: L(
             'export const options = {',
@@ -1119,7 +1119,7 @@ export const topic: Topic = {
             '  },',
             '}',
           ),
-          blanks: [['http_req_duration'], ['0.01', '0.001', '.01', '.001']],
+          blanks: [['http_req_duration'], ['0.01', '.01']],
           explanation:
             'k6 thresholds attach pass or fail conditions to built-in metrics: http_req_duration for latency percentiles and http_req_failed for the error rate. If a threshold fails, k6 exits non-zero, so CI can gate on it. The rate and numbers here are examples.',
         },

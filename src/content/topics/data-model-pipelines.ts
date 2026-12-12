@@ -25,7 +25,7 @@ export const topic: Topic = {
             "We run a terminal benchmark, a voice eval and an RL environment, and every one has its own results spreadsheet. Design one data model that serves all three. What rules do you hold to, and what are the tables?",
           modelAnswer: para(
             "I start from four rules, because they are what makes a schema survive. **Nothing is scored without a version**: a score points at a task version with the instruction, tests and image digest pinned, otherwise last month's number cannot be reproduced. **An attempt is not a run**: a run is a configuration over a task set, a trial is one attempt at one task inside it, and pass@1 and pass^k both come from trials. **Scores are per criterion, per scorer**, so a judge verdict and a human label are different rows and agreement is a join. And **every score keeps its evidence**.",
-            "Tables: tasks for stable identity, task_versions for the pinned thing you actually run, criteria for the versioned rubric, runs, trials, scores, and an exploits table that remembers every way a task was gameable. The source I am working from calls it six tables; the DDL it shows has seven if you count exploits separately.",
+            "Tables: tasks for stable identity, task_versions for the pinned thing you actually run, criteria for the versioned rubric, runs, trials, scores, and an exploits table that remembers every way a task was gameable.",
             "The three projects differ only in what a task and a scorer are. A voice eval's trial is one call with an audio URI and judge scorers; an RL environment's trial is a rollout with a reward and token counts; a terminal benchmark's scorer is pytest.",
           ),
           keyPoints: [
@@ -336,7 +336,7 @@ ON CONFLICT (___) DO ___;`,
             },
             {
               text: '0.24',
-              why: '3 x 0.8 is not a probability, and 0.24 is 3 x 0.08; neither corresponds to either metric.',
+              why: 'No formula for pass@k or pass^k gives this. Multiplying 0.8 by 3 is not a probability, and 0.24 is not 0.8 raised to any power here.',
             },
           ],
           answerIndex: 1,
@@ -617,7 +617,7 @@ class Claim:
     recomputed = recompute(claim)
     if abs(recomputed - claim.value) > ___:
         raise ValueError("refusing: value does not match ledger")`,
-          blanks: [['==', '<=', '< 1'], ['1e-9', '1e-6', '0.001', '1e-4']],
+          blanks: [['==', '<='], ['1e-9', '1e-6', '0.001', '1e-4']],
           explanation:
             "Zero trials or a missing manifest hash means there is nothing to trace, so refuse. Recomputing and comparing with a small tolerance, rather than exact float equality, catches a stale or hand-typed value without tripping over rounding.",
         },
@@ -732,7 +732,7 @@ WHERE rowid NOT IN (
 CREATE ___ INDEX trials_key ON trials (run_id, task_version_id, seed, attempt);`,
           blanks: [['attempt'], ['UNIQUE', 'unique']],
           explanation:
-            "Grouping by the full logical key including attempt and keeping the lowest rowid (the earliest inserted) retains one row per key. The unique index then makes the database refuse any future duplicate. Note that MIN(rowid) is the earliest by insert order, which only approximates the earliest completed attempt; use a timestamp column if you have one. The source's trial id comment names attempt, so add that column if your table lacks it.",
+            "Grouping by the full logical key including attempt and keeping the lowest rowid (the earliest inserted) retains one row per key. The unique index then makes the database refuse any future duplicate. Note that MIN(rowid) is the earliest by insert order, which only approximates the earliest completed attempt; use a timestamp column if you have one. Add the attempt column first if your table lacks it.",
         },
       ],
       takeaway:
@@ -923,7 +923,7 @@ echo "ACCEPT"`,
           id: 'dat-synthetic-generation-4',
           kind: 'code-fill',
           bridge: "Finish the gate in Python.",
-          interviewer: "Complete the acceptance function.",
+          interviewer: "Complete the acceptance function. Require at least three mutants.",
           lang: 'python',
           template: `def accept(task, mutants):
     if not run_tests(task, task.oracle).passed:
@@ -933,7 +933,7 @@ echo "ACCEPT"`,
     return all(not run_tests(task, m).___ for m in mutants)`,
           blanks: [['3'], ['passed']],
           explanation:
-            "The oracle must pass, and every mutated wrong solution must fail. Requiring a minimum number of mutants stops a task being accepted vacuously when mutant generation failed. Three follows the source's worked example of three mutated wrong solutions.",
+            "The oracle must pass, and every mutated wrong solution must fail. Requiring a minimum number of mutants stops a task being accepted vacuously when mutant generation failed. Three is a reasonable floor, not a magic number; more mutants catch more weak tests at more cost.",
         },
       ],
       takeaway:
@@ -1353,7 +1353,7 @@ ORDER BY gold_acc ___;`,
           options: [
             {
               text: 'Fine-tuning a judge model and hosting a public leaderboard',
-              why: 'Correct. Both are separate projects on top of the first loop. The source lists judge fine-tuning, reward models, leaderboards and public benchmark hosting as things to defer.',
+              why: 'Correct. Both are separate projects on top of the first loop. Judge fine-tuning, reward models, leaderboards and public benchmark hosting are all worth deferring.',
             },
             {
               text: 'Pinning the image digest in the task version',
@@ -1392,6 +1392,168 @@ ORDER BY gold_acc ___;`,
       ],
       takeaway:
         "Close the loop on one task, then attack the verifier, then scale, and defer judge tuning, leaderboards and your own fleet. Treat a reward grader as something a policy will attack.",
+    },
+
+    // ───────────────────────── 15. Debug: secrets in trajectories ─────────────────────────
+    {
+      id: 'dat-debug-trajectory-secrets',
+      title: 'Debug: a credential shows up in stored trajectories',
+      level: 'core',
+      setup:
+        "Debugging round. A routine grep over the trajectory bucket before sharing a dataset with a lab turns up something it should not.",
+      steps: [
+        {
+          id: 'dat-debug-trajectory-secrets-1',
+          kind: 'open',
+          interviewer:
+            "The grep below hits 14 trajectory files. Nothing has been shared yet. What is your first move, and how do you find the root cause?",
+          modelAnswer: para(
+            "First move is containment, not analysis: treat the key as leaked, rotate it, and freeze any export job from that bucket. Rotation is cheap and the files have been sitting in storage that other people and jobs can read. Only then do I investigate.",
+            "The evidence says the key is in a tool_result, the output of a shell command, not in anything the model wrote. So the agent ran something like env or cat on a config file inside the sandbox, which means the sandbox held a real credential. That is the root cause, and the redaction is only the second line of defence. I check which task images or harness config inject it, whether it was a long-lived key with broad scope, and whether any of the 14 trials used it for something outbound.",
+            "Fix in layers. Do not put real secrets in the sandbox at all: use a short-lived, narrowly scoped token or a proxy outside the sandbox that attaches credentials. Redact at write time, before the row reaches object storage, over every field that carries text. Add a scan to the export path that fails closed. Then purge or rewrite the 14 files and note that the ledger is derived, so a rebuild will pick up the clean files.",
+          ),
+          keyPoints: [
+            'Contain first: rotate the key, freeze exports',
+            'Secret is in a tool_result, so the sandbox held a real credential: that is the root cause',
+            'Use short-lived scoped tokens or an outside proxy, not secrets in the sandbox',
+            'Redact at write time on every text field; scan on export and fail closed',
+            'Rewrite the files, then rebuild the derived ledger',
+          ],
+          code: {
+            lang: 'text',
+            caption: 'Evidence',
+            source: `$ grep -rlE 'AKIA[0-9A-Z]{16}' trajectories/ | wc -l
+14
+$ grep -hE 'AKIA' trajectories/r51/*.jsonl | head -1 | cut -c1-120
+{"type":"tool_result","step":4,"exit_code":0,"stdout_tail":"AWS_ACCESS_KEY_ID=AKIA...\\nAWS_SECRET_ACCESS_KEY=..."}`,
+          },
+        },
+        {
+          id: 'dat-debug-trajectory-secrets-2',
+          kind: 'code-bug',
+          bridge: "You mentioned write-time redaction. This is the version someone shipped last quarter.",
+          interviewer: "It still let the key through. Find the bug.",
+          code: {
+            lang: 'python',
+            source: `import re
+
+SECRET = re.compile(r"(sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})")
+
+def redact(row):
+    if row["type"] == "assistant":
+        row["content"] = SECRET.sub("[REDACTED]", row["content"])
+    return row`,
+          },
+          bugLines: [6],
+          explanation:
+            "The model's own messages are the least likely place for a secret. Tool results and tool-call arguments carry command output and file contents, which is where an env dump lands. Redact every string field in every row type. A regex list also only catches formats you thought of, so it complements removing the secret from the sandbox rather than replacing it.",
+          fixedSource: `def redact(row):
+    for key, value in row.items():
+        if isinstance(value, str):
+            row[key] = SECRET.sub("[REDACTED]", value)
+    return row`,
+        },
+        {
+          id: 'dat-debug-trajectory-secrets-3',
+          kind: 'mcq',
+          bridge: "Last, the design choice behind the fix.",
+          interviewer:
+            "Which control removes the most risk for this class of incident?",
+          options: [
+            {
+              text: 'A better regex list in the redactor',
+              why: 'It helps, but it only catches formats you anticipated, and the secret has already been read by the agent and sits in its context.',
+            },
+            {
+              text: 'Never placing long-lived credentials in the sandbox; hand the agent a short-lived scoped token or a proxy',
+              why: 'Correct. If the secret is not in the sandbox it cannot reach the trajectory, the model context or a training set, and a leaked short-lived token expires on its own.',
+            },
+            {
+              text: 'Encrypting the trajectory bucket',
+              why: 'Encryption at rest protects against disk theft, not against people and jobs that are allowed to read the bucket.',
+            },
+            {
+              text: 'Telling the agent in the prompt not to print environment variables',
+              why: 'A prompt is not a control. The agent may be adversarial, confused or simply thorough, and the instruction does nothing for the model after a context change.',
+            },
+          ],
+          answerIndex: 1,
+        },
+      ],
+      takeaway:
+        "A secret in a trajectory means a secret in the sandbox. Rotate first, remove the credential from the environment, then redact on every text field at write time and scan on export.",
+    },
+
+    // ───────────────────────── 16. Cost per rollout ─────────────────────────
+    {
+      id: 'dat-cost-per-rollout',
+      title: 'Cost per rollout and cost per solved task',
+      level: 'core',
+      setup:
+        "The interviewer asks the question finance asks: what will a thousand rollouts cost, and is the cost column in the ledger useful.",
+      steps: [
+        {
+          id: 'dat-cost-per-rollout-1',
+          kind: 'open',
+          interviewer:
+            "Estimate the model cost of a 1,000-rollout run, then tell me how you would make the estimate trustworthy before you spend it. Assume 30 turns per rollout, an average context of 20k tokens per turn, 20k output tokens in total, and hypothetical prices of $3 per million input and $15 per million output tokens.",
+          modelAnswer: para(
+            "Input dominates because every turn resends the context. 30 turns times 20k average context is 600k input tokens per rollout, which at $3 per million is $1.80. Output is 20k tokens at $15 per million, $0.30. So about $2.10 per rollout and about $2,100 for 1,000, before sandbox compute. The prices are placeholders; I would take real ones from the current price sheet.",
+            "Two things move it a lot. Prompt caching, if the provider supports it and your harness keeps the prefix stable, can cut the input line sharply, so I check whether cached tokens are billed differently and record them separately. And the rollout length distribution is not the average: a few runaway rollouts that hit the turn cap can dominate, so I look at the p95 as well as the mean.",
+            "To trust it, I run 20 real rollouts first, record input, output and cached tokens plus sandbox seconds per trial in the ledger, and extrapolate from the measured mean and spread. I also set a hard budget cap in the harness so a bad estimate stops the run instead of finishing it. Then the real number goes into the manifest next to the estimate.",
+          ),
+          keyPoints: [
+            'Input tokens dominate: turns times average context, resent every turn',
+            '600k input at $3/M = $1.80; 20k output at $15/M = $0.30; about $2.10, about $2,100 per 1,000',
+            'Caching and the p95 rollout length change the answer; record cached tokens separately',
+            'Measure 20 pilot rollouts before extrapolating; set a hard budget cap',
+            'Prices are placeholders: use the current price sheet',
+          ],
+        },
+        {
+          id: 'dat-cost-per-rollout-2',
+          kind: 'mcq',
+          bridge: "Now the number that decides whether a task is worth running.",
+          interviewer:
+            "A task costs $2.10 per rollout and the pass rate is 35%. What is the cost per solved rollout, and why does it matter?",
+          options: [
+            {
+              text: '$6.00; it is the cost to get one verified success, which is what an SFT or RL data budget actually buys',
+              why: 'Correct. 2.10 / 0.35 = 6.00. Cheap-per-rollout tasks with a very low pass rate can be the expensive ones per success.',
+            },
+            {
+              text: '$0.74; it is the cost multiplied by the pass rate',
+              why: 'Multiplying by 0.35 gives 0.735, which is not a meaningful cost. You divide by the success rate to get cost per success.',
+            },
+            {
+              text: '$2.10; the pass rate does not change the cost',
+              why: 'The cost per rollout is unchanged, but the cost of each success is what you pay when you only keep verified successes.',
+            },
+            {
+              text: '$17.50; it is the cost divided by 0.12',
+              why: 'Nothing in the problem gives 0.12. The pass rate is 0.35, and cost per success is cost divided by that.',
+            },
+          ],
+          answerIndex: 0,
+        },
+        {
+          id: 'dat-cost-per-rollout-3',
+          kind: 'code-fill',
+          bridge: "Put it in the ledger so it is a query, not a spreadsheet.",
+          interviewer:
+            "Complete the query that gives cost per verified pass for each run. Assume reward is 1.0 on a pass and 0.0 otherwise, and cost_usd is stored per trial.",
+          lang: 'sql',
+          template: `SELECT run_id,
+       SUM(cost_usd) / NULLIF(SUM(reward), ___) AS cost_per_pass
+FROM trials
+GROUP BY ___;`,
+          blanks: [['0'], ['run_id']],
+          explanation:
+            "NULLIF turns a zero pass count into NULL instead of a division error, so a run with no successes reports no number rather than a crash or an infinite cost. The sum includes failed rollouts on purpose: that is what you paid to find the successes.",
+        },
+      ],
+      takeaway:
+        "Cost is turns times context, not output length. Measure a pilot, cap the budget, and judge tasks by cost per verified success.",
     },
   ],
 }

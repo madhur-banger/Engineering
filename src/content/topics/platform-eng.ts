@@ -175,7 +175,7 @@ export const topic: Topic = {
       title: 'Backstage scaffolder templates',
       level: 'core',
       setup:
-        'The interviewer asks you to walk through building a "new FastAPI service" template in Backstage, the practical project for this role.',
+        'The interviewer asks you to walk through building a "new FastAPI service" template in Backstage.',
       steps: [
         {
           id: 'plat-scaffolder-1',
@@ -753,7 +753,7 @@ export const topic: Topic = {
           interviewer:
             'How do you demonstrate that the platform team is improving developer productivity? Which metrics, and which would you avoid?',
           modelAnswer:
-            "I'd use a small set of metrics at three levels. For delivery outcomes, the DORA metrics: deployment frequency, lead time for changes, change failure rate, and time to restore service. They're outcome measures across the whole system, so they show whether engineering is speeding up and staying stable. For platform-specific experience, time to first deploy for a new service or a new hire is my headline, plus adoption rate: the percentage of services on the golden path. For sentiment, a short quarterly developer survey asking about satisfaction and the top frictions, since numbers alone miss why.\n\nI would avoid vanity and individual metrics such as lines of code or story points, and never use DORA numbers to rank teams, because they get gamed and context differs a lot between, say, a mobile app and a payments core.\n\nI'd baseline before launching anything, so I can attribute change, and I'd pair a speed metric with a quality one so we don't trade stability for velocity. I'd also track platform reliability itself, for example CI availability and pipeline duration, because an unreliable platform erodes trust.\n\nI'd report trends, with a couple of developer quotes, not just a dashboard.",
+            "I'd use a small set of metrics at three levels. For delivery outcomes, the DORA metrics: deployment frequency, lead time for changes, change failure rate, and time to restore service (newer DORA reports call it failed deployment recovery time, so check which version your org follows). They're outcome measures across the whole system, so they show whether engineering is speeding up and staying stable. For platform-specific experience, time to first deploy for a new service or a new hire is my headline, plus adoption rate: the percentage of services on the golden path. For sentiment, a short quarterly developer survey asking about satisfaction and the top frictions, since numbers alone miss why.\n\nI would avoid vanity and individual metrics such as lines of code or story points, and never use DORA numbers to rank teams, because they get gamed and context differs a lot between, say, a mobile app and a payments core.\n\nI'd baseline before launching anything, so I can attribute change, and I'd pair a speed metric with a quality one so we don't trade stability for velocity. I'd also track platform reliability itself, for example CI availability and pipeline duration, because an unreliable platform erodes trust.\n\nI'd report trends, with a couple of developer quotes, not just a dashboard.",
           keyPoints: [
             'Names the four DORA metrics and treats them as team or system outcomes',
             'Uses time to first deploy and adoption rate as platform-specific metrics',
@@ -791,7 +791,7 @@ export const topic: Topic = {
         {
           id: 'plat-metrics-3',
           kind: 'oneword',
-          bridge: 'Right. And the headline metric from the practical project.',
+          bridge: 'Right. And the headline metric for a platform team.',
           interviewer:
             'Complete the phrase: the headline platform metric is time to first what?',
           accepted: ['deploy', 'deployment', 'production deploy', 'prod deploy'],
@@ -887,6 +887,81 @@ export const topic: Topic = {
       ],
       takeaway:
         'Saying no works when it is transparent: understand the need, offer the language-independent layers, publish promotion criteria, and prioritise by evidence of reach.',
+    },
+
+    // ───────────────────────── 12. Cluster upgrades ─────────────────────────
+    {
+      id: 'plat-upgrades',
+      title: 'Upgrading a fleet of Kubernetes clusters without an outage',
+      level: 'core',
+      setup:
+        "The platform runs a dozen clusters, and the Kubernetes version two clusters are on is about to leave support.",
+      steps: [
+        {
+          id: 'plat-upgrades-1',
+          kind: 'open',
+          interviewer:
+            "Kubernetes ships a minor release every few months and we are two minors behind on a dozen clusters. How do you make upgrades routine, and how do you do one safely?",
+          modelAnswer:
+            "The way out is cadence: upgrade one minor at a time, on a schedule, so each upgrade is small and rehearsed. Skipping minors is unsupported, and falling two or three behind means you are doing a risky catch-up under a support deadline. I'd check the provider's support window for our version, since upstream and managed services publish different timelines.\n\nSafe sequence for one cluster: first find what will break. Deprecated or removed APIs are the top failure, so I scan manifests and live objects with a tool like `pluto` or `kubent`, and read the release notes for the target version. Then upgrade the control plane, then add-ons that must match, such as CNI, CoreDNS, ingress controller and the autoscaler, then nodes. Nodes must not be newer than the control plane, which is why the order matters. For nodes I prefer replacing them with a new node group at the new version and draining the old, rather than in-place patching, because rollback is just scaling the old group back up.\n\nRollout across the fleet: dev cluster first, then staging, then a low-risk production cluster, with a soak period and the same checks each time, then the rest in batches. Control plane upgrades usually cannot be rolled back, so the canary clusters are my safety net.\n\nI'd track the fleet's version spread, days to upgrade after a release, and failed drains.",
+          keyPoints: [
+            'One minor at a time on a regular cadence, tied to the support window',
+            'Scan for removed APIs and read release notes before starting',
+            'Order: control plane, matching add-ons, then nodes',
+            'Replace node groups rather than patch in place for easy rollback',
+            'Canary through dev, staging and a low-risk prod cluster before the fleet',
+          ],
+          code: {
+            lang: 'bash',
+            source:
+              'pluto detect-all-in-cluster --target-versions k8s=v1.31.0\npluto detect-files -d ./manifests --target-versions k8s=v1.31.0\nkubectl get nodes -o wide\nkubectl drain <node> --ignore-daemonsets --delete-emptydir-data --timeout=10m',
+          },
+        },
+        {
+          id: 'plat-upgrades-2',
+          kind: 'code-bug',
+          bridge: "Good. Here is the thing that stalls most node upgrades. A team's service has this policy and drains hang.",
+          interviewer: 'Node drains hang forever on this service. Click the line responsible.',
+          code: {
+            lang: 'yaml',
+            source:
+              "apiVersion: policy/v1\nkind: PodDisruptionBudget\nmetadata:\n  name: orders\nspec:\n  minAvailable: 3\n  selector:\n    matchLabels:\n      app: orders\n# the orders Deployment has replicas: 3",
+          },
+          bugLines: [6],
+          explanation:
+            'With 3 replicas and minAvailable 3, no pod may ever be evicted, so kubectl drain waits forever and node upgrades stall. Use maxUnavailable: 1 (or a minAvailable below the replica count) so voluntary disruptions can proceed one pod at a time. A platform-level check that flags PDBs allowing zero disruptions catches this before upgrade day.',
+          fixedSource:
+            "  maxUnavailable: 1",
+        },
+        {
+          id: 'plat-upgrades-3',
+          kind: 'mcq',
+          bridge: "Right. And the ordering question, since people mix it up under pressure.",
+          interviewer:
+            'You are upgrading one cluster from one minor version to the next. Which order is correct?',
+          options: [
+            {
+              text: 'Worker nodes first, then the control plane',
+              why: 'Kubelets must not be newer than the API server. Upgrading nodes first would put them ahead of the control plane.',
+            },
+            {
+              text: 'Control plane first, then add-ons that need to match, then worker nodes',
+              why: 'Correct. The API server leads, supported add-on versions follow, and nodes catch up last within the allowed version skew.',
+            },
+            {
+              text: 'All at once, so the versions never diverge',
+              why: 'A simultaneous upgrade has no safe intermediate state and no rollback point, and removes your chance to catch problems on one layer.',
+            },
+            {
+              text: 'Only the workloads, because the control plane is managed',
+              why: 'Even on managed services, you trigger the control plane upgrade and must upgrade node groups and add-ons yourself.',
+            },
+          ],
+          answerIndex: 1,
+        },
+      ],
+      takeaway:
+        'Make upgrades small and routine: one minor at a time, scan for removed APIs, control plane then add-ons then nodes, and fix PDBs that block drains before upgrade day.',
     },
   ],
 }

@@ -479,7 +479,7 @@ export const topic: Topic = {
           },
           bugLines: [2],
           explanation:
-            'There is no explicit transaction. asyncpg runs each statement in autocommit mode, so the row lock taken by FOR UPDATE is released the moment the SELECT finishes. Another worker can select the same still-queued row before this worker runs the UPDATE on line 8. The SELECT and the UPDATE must share one transaction so the lock is held until the status change commits.',
+            'There is no explicit transaction. asyncpg runs each statement in autocommit mode, so the row lock taken by FOR UPDATE is released the moment the SELECT finishes. Another worker can select the same still-queued row before this worker runs the UPDATE on the next line. The SELECT and the UPDATE must share one transaction so the lock is held until the status change commits.',
           fixedSource:
             'async def claim_job(conn: asyncpg.Connection) -> Job | None:\n    async with conn.transaction():\n        row = await conn.fetchrow(\n            "SELECT id, payload FROM jobs WHERE status = \'queued\' "\n            "ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED"\n        )\n        if row is None:\n            return None\n        await conn.execute("UPDATE jobs SET status = \'running\' WHERE id = $1", row["id"])\n        return Job(id=row["id"], payload=row["payload"])',
         },
@@ -1148,5 +1148,156 @@ export const topic: Topic = {
       takeaway:
         'Zero-downtime changes mean every step is compatible with both the old and new app: expand, backfill in batches, switch, then contract later. Keep locks short and heavy scans out of exclusive locks.',
     },
+    // ───────────────────────── O. 3am triage ─────────────────────────
+    {
+      id: 'db-incident-triage',
+      title: 'Postgres at 100% CPU: what you check first',
+      level: 'core',
+      setup:
+        'You are on call. The pager says API p99 is ten times normal and the primary database is pinned. The interviewer wants your first ten minutes, in order.',
+      steps: [
+        {
+          id: 'db-incident-triage-1',
+          kind: 'open',
+          interviewer:
+            'It is 3 a.m., the primary Postgres is at 100 percent CPU and the API is timing out. Nothing was deployed tonight, as far as you know. What do you look at first, and what are you careful not to do?',
+          modelAnswer:
+            "I start with what is running right now, not with history. `pg_stat_activity` grouped by `state` and `wait_event_type` tells me whether I have a pile of active queries burning CPU, a pile waiting on locks, or a connection count that hit the ceiling. Then `pg_stat_statements` ordered by `total_exec_time`, which shows the queries eating the most time overall, usually a cheap query called fifty thousand times a second or one whose plan flipped.\n\nIf it is lock waits, I use `pg_blocking_pids()` to find the head of the chain and look at what that session is. Often it is an idle-in-transaction session or a migration holding a lock. I check recent changes too: a deploy, a feature flag, a cron job, or an autovacuum or analyze that changed statistics.\n\nWhat I avoid is restarting the database, which throws away the cache and the evidence, and raising `max_connections`, which usually makes it worse. I prefer `pg_cancel_backend` on a specific runaway query before `pg_terminate_backend`, and I shed load at the app with a feature flag or rate limit if I can. Afterwards I write down the query, the cause and the fix.",
+          keyPoints: [
+            'Looks at live state first: pg_stat_activity by state and wait event',
+            'pg_stat_statements ordered by total_exec_time, not just the slowest single call',
+            'Finds lock chains with pg_blocking_pids',
+            'Checks recent change: deploy, cron, plan flip, stats',
+            'Cancels a specific query rather than restarting or raising max_connections',
+          ],
+          code: {
+            lang: 'sql',
+            caption: 'First look: what are sessions doing, and what costs the most overall.',
+            source:
+              "SELECT state, wait_event_type, count(*)\nFROM pg_stat_activity\nWHERE backend_type = 'client backend'\nGROUP BY 1, 2\nORDER BY 3 DESC;\n\nSELECT left(query, 80) AS query, calls, round(total_exec_time) AS total_ms\nFROM pg_stat_statements\nORDER BY total_exec_time DESC\nLIMIT 10;",
+          },
+        },
+        {
+          id: 'db-incident-triage-2',
+          kind: 'code-bug',
+          bridge: 'That is the right order. A teammate wrote the top-queries report this way, and it keeps pointing at a nightly export nobody cares about.',
+          interviewer: 'Which line makes this report misleading during a CPU incident?',
+          code: {
+            lang: 'sql',
+            source:
+              'SELECT left(query, 80) AS query, calls, mean_exec_time\nFROM pg_stat_statements\nORDER BY mean_exec_time DESC\nLIMIT 5;',
+          },
+          bugLines: [3],
+          explanation:
+            'Sorting by mean time surfaces rare, slow statements such as a nightly export, while the load that is actually saturating the CPU is usually a modest query called an enormous number of times. Total time (calls times mean) ranks by real cost. In older Postgres versions the columns are named total_time and mean_time, so check your version.',
+          fixedSource:
+            'SELECT left(query, 80) AS query, calls, total_exec_time, mean_exec_time\nFROM pg_stat_statements\nORDER BY total_exec_time DESC\nLIMIT 5;',
+        },
+        {
+          id: 'db-incident-triage-3',
+          kind: 'code-fill',
+          bridge: 'Right. Now suppose the first query shows 200 sessions in wait_event_type Lock.',
+          interviewer: 'Complete the query that lists blocked sessions together with the sessions blocking them.',
+          lang: 'sql',
+          template:
+            'SELECT pid, ___(pid) AS blocked_by, left(query, 60) AS query\nFROM pg_stat_activity\nWHERE cardinality(___(pid)) > 0;',
+          blanks: [['pg_blocking_pids'], ['pg_blocking_pids']],
+          explanation:
+            'pg_blocking_pids(pid) returns the pids of sessions holding the locks that the given session is waiting for. Follow the chain until you reach a session that is not itself blocked; that is the one to inspect, and often an idle in transaction connection or a long migration.',
+        },
+        {
+          id: 'db-incident-triage-4',
+          kind: 'mcq',
+          bridge: 'The head of the chain is a session that has been idle in transaction for forty minutes, holding a row lock the checkout path needs.',
+          interviewer: 'What is the best immediate action?',
+          options: [
+            {
+              text: 'Restart the database so every lock is released.',
+              why: 'It does release the lock, but it drops every connection and the buffer cache, extends the outage, and loses the evidence of what the session was.',
+            },
+            {
+              text: 'Raise max_connections so the queue of waiters fits.',
+              why: 'The waiters are not the problem; more of them just consume more memory and make the pile-up bigger.',
+            },
+            {
+              text: 'Look at what the session is and who owns it, then pg_terminate_backend that pid, and add idle_in_transaction_session_timeout afterwards.',
+              why: 'Correct. Terminating one forgotten transaction rolls it back and releases the lock immediately. The timeout stops the same thing from recurring, and the owner fixes the code path that held the transaction open.',
+            },
+            {
+              text: 'Wait; Postgres will detect and resolve it as a deadlock.',
+              why: 'This is not a deadlock, there is no cycle. A plain lock wait behind an idle session lasts forever, because deadlock detection only breaks cycles.',
+            },
+          ],
+          answerIndex: 2,
+        },
+      ],
+      takeaway:
+        'Triage from live state to cost to blockers: pg_stat_activity, pg_stat_statements by total time, pg_blocking_pids. Cancel the one bad session; do not restart.',
+    },
+
+    // ───────────────────────── P. Backups, PITR, failover ─────────────────────────
+    {
+      id: 'db-backup-failover',
+      title: 'Backups, point-in-time recovery and failover',
+      level: 'core',
+      setup:
+        'A reliability interview. The interviewer starts with an accidental delete and ends with a dead primary.',
+      steps: [
+        {
+          id: 'db-backup-failover-1',
+          kind: 'open',
+          interviewer:
+            'At 14:02 an engineer ran a DELETE without a WHERE clause on the orders table in production. You have replicas and nightly snapshots. What do you do, and what does each of those protect you from?',
+          modelAnswer:
+            "First I stop the bleeding: block the writer, and I do not touch the replicas, because they replayed the delete within milliseconds. Replicas protect against hardware failure, not against bad writes. A nightly snapshot alone would take me back to last night and lose a day of orders.\n\nWhat I want is point-in-time recovery: a base backup plus continuously archived WAL, so I can replay to a moment just before 14:02. On RDS that is a restore-to-point-in-time into a new instance, and the latest restorable time typically trails by a few minutes. Self-managed, it is a base backup, a `restore_command` pointing at the WAL archive and `recovery_target_time`.\n\nI restore into a separate instance, not over production, then copy the missing rows back with a targeted insert, or swap over if the damage is total. That keeps new orders written since 14:02 and lets me verify first.\n\nAnd the rule I enforce is that a backup you have never restored is a hope. I want a scheduled restore test that checks row counts and reports the real recovery time. A delayed replica, using `recovery_min_apply_delay`, is a cheap extra safety net.",
+          keyPoints: [
+            'Replicas replay bad writes; they are not backups',
+            'PITR needs a base backup plus archived WAL, not just snapshots',
+            'Restore to a new instance and merge rows back, rather than overwriting production',
+            'Knows the recovery target settings or the managed equivalent',
+            'Tests restores regularly and measures actual recovery time',
+          ],
+          code: {
+            lang: 'text',
+            caption: 'Self-managed Postgres recovery settings (create recovery.signal in the data directory to start).',
+            source:
+              "restore_command = 'cp /wal_archive/%f %p'\nrecovery_target_time = '2025-03-14 14:01:30+00'\nrecovery_target_action = 'promote'",
+          },
+        },
+        {
+          id: 'db-backup-failover-2',
+          kind: 'oneword',
+          bridge: 'Good. Product asks how much data you can afford to lose in a disaster, and finance asks how long you can be down.',
+          interviewer: 'Which acronym names the maximum acceptable amount of data loss, measured as time?',
+          accepted: ['rpo', 'recovery point objective'],
+          explanation:
+            'RPO, the recovery point objective, is how far back in time you may lose data. RTO, the recovery time objective, is how long you may be down. Async replication or daily snapshots set your RPO; the restore procedure and its rehearsal set your RTO.',
+        },
+        {
+          id: 'db-backup-failover-3',
+          kind: 'open',
+          bridge: 'Now the other failure: the primary host is simply gone, and you have two asynchronous replicas.',
+          interviewer: 'Walk me through failover. What can go wrong, and how do you design around it?',
+          modelAnswer:
+            "I would rather not do this by hand, so the real answer is a tool that does it consistently: Patroni, a managed service like RDS Multi-AZ, or an orchestrator with a consensus store. The steps are the same either way. Confirm the primary is really dead, pick the replica with the highest replayed LSN, promote it, **fence the old primary** so it cannot accept writes if it comes back, repoint clients through a proxy, DNS or a virtual IP, and re-attach the other replicas, using `pg_rewind` for the old primary if it needs to rejoin.\n\nThe failure modes are the interesting part. With async replication the promoted replica can be missing the last few commits, so I accept an RPO above zero, or pay for synchronous replication and its latency. Split brain, two primaries accepting writes, is the worst outcome, which is why fencing and a consensus-backed leader lock matter. Clients also have to survive it: reconnect with backoff, retry idempotent work, and a short DNS TTL if DNS is the switch.\n\nI would rehearse it quarterly and record the real failover time, because the number in the runbook is usually optimistic.",
+          keyPoints: [
+            'Uses a tool or managed service rather than manual promotion',
+            'Promotes the replica with the highest replayed LSN',
+            'Fences the old primary to avoid split brain',
+            'Async replication can lose recent commits; sync trades latency',
+            'Clients need reconnect and retry; failover is rehearsed and timed',
+          ],
+          code: {
+            lang: 'sql',
+            caption: 'On each replica: how far has it replayed?',
+            source:
+              'SELECT pg_is_in_recovery() AS replica,\n       pg_last_wal_replay_lsn() AS replayed,\n       now() - pg_last_xact_replay_timestamp() AS replay_lag;',
+          },
+        },
+      ],
+      takeaway:
+        'Replicas are for availability, backups with archived WAL are for mistakes. Know your RPO and RTO, fence the old primary, and rehearse the restore and the failover.',
+    },
+
   ],
 }

@@ -353,7 +353,7 @@ export const topic: Topic = {
           code: {
             lang: 'tsx',
             source:
-              'export function useFeed() {\n  const [items, setItems] = useState<Item[]>([]);\n  const [cursor, setCursor] = useState<string | null>(null);\n  const [done, setDone] = useState(false);\n  const loading = useRef(false);\n\n  const loadMore = useCallback(async () => {\n    if (loading.current || done) return;\n    loading.current = true;\n    try {\n      const url = "/feed?limit=20" + (cursor ? "&cursor=" + cursor : "");\n      const body = await (await fetch(url)).json();\n      setItems((prev) => {\n        const seen = new Set(prev.map((p) => p.id));\n        return [...prev, ...body.items.filter((i: Item) => !seen.has(i.id))];\n      });\n      setCursor(body.nextCursor);\n      if (!body.nextCursor) setDone(true);\n    } finally {\n      loading.current = false;\n    }\n  }, [cursor, done]);\n\n  return { items, loadMore, done };\n}',
+              'export function useFeed() {\n  const [items, setItems] = useState<Item[]>([]);\n  const [cursor, setCursor] = useState<string | null>(null);\n  const [done, setDone] = useState(false);\n  const loading = useRef(false);\n\n  const loadMore = useCallback(async () => {\n    if (loading.current || done) return;\n    loading.current = true;\n    try {\n      const url = "/feed?limit=20" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "");\n      const body = await (await fetch(url)).json();\n      setItems((prev) => {\n        const seen = new Set(prev.map((p) => p.id));\n        return [...prev, ...body.items.filter((i: Item) => !seen.has(i.id))];\n      });\n      setCursor(body.nextCursor);\n      if (!body.nextCursor) setDone(true);\n    } finally {\n      loading.current = false;\n    }\n  }, [cursor, done]);\n\n  return { items, loadMore, done };\n}',
             caption: 'Infinite-scroll hook with an in-flight lock and id dedupe.',
           },
         },
@@ -694,6 +694,170 @@ export const topic: Topic = {
         },
       ],
       takeaway: 'Scale in order of cost: tune, cache, replicate, scale out, go async, partition, and only then split services. Stay a modular monolith until team and deploy friction, not traffic, says otherwise.',
+    },    {
+      id: 'sd-reliability-dr',
+      title: 'Multi-AZ, multi-region and disaster recovery',
+      level: 'core',
+      setup: 'The interviewer has the design on the board and now asks what happens when a zone, or a whole region, goes away.',
+      steps: [
+        {
+          id: 'sd-reliability-dr-1',
+          kind: 'open',
+          interviewer: 'The business says the checkout service must recover from a regional outage within 15 minutes with at most a minute of data loss. How do you design for that, and what would you push back on?',
+          modelAnswer:
+            "I start from the two numbers: RTO, how long we can be down, and RPO, how much data we can lose. They decide the architecture and the bill, so I make the business confirm them with the price attached.\n\nWithin a region I run across at least two or three availability zones by default: stateless tiers behind a load balancer in every zone, and the database with a synchronous standby in another zone, so a zone loss is a failover of a minute or two and loses nothing.\n\nFor a regional failure the options go up in cost: restore from cross-region backups, which has an RTO of hours; pilot light, where the data is replicated and the compute is off; warm standby with a scaled-down copy running; and active-active. A 15 minute RTO realistically means warm standby or better. The hard part is always data. Cross-region replication is asynchronous, so an RPO of one minute means monitoring replication lag against that budget, and true active-active means handling write conflicts.\n\nI'd push back on assuming it works without being exercised, and on hidden shared dependencies like DNS, certificates, secrets or the container registry living in the failed region. I'd run a game day and measure the real recovery time.",
+          keyPoints: [
+            'Starts from RTO and RPO and attaches cost',
+            'Multi-AZ by default with a standby database in another zone',
+            'Names the cross-region ladder: backup and restore, pilot light, warm standby, active-active',
+            'Data replication lag is the real constraint on RPO',
+            'Checks hidden regional dependencies and rehearses',
+          ],
+        },
+        {
+          id: 'sd-reliability-dr-2',
+          kind: 'mcq',
+          bridge: 'Fair. Now a different system, an internal reporting tool, where the owners say they can live with a day of data loss and several hours of downtime.',
+          interviewer: 'Which regional DR strategy fits best?',
+          options: [
+            {
+              text: 'Active-active across two regions with conflict resolution',
+              why: 'It meets the requirement and far exceeds it, at several times the cost and complexity. Wrong tool for a tolerance of hours.',
+            },
+            {
+              text: 'Warm standby with a scaled-down copy always running',
+              why: 'Faster than needed, and you pay for idle infrastructure around the clock to save time nobody asked for.',
+            },
+            {
+              text: 'Cross-region backup copies plus infrastructure as code, restored on demand',
+              why: 'Correct. With an RPO and RTO measured in hours to a day, copied backups and a rehearsed rebuild are the cheapest option that meets the stated tolerance.',
+            },
+            {
+              text: 'No plan; the cloud provider handles regional failures for you',
+              why: 'Providers run their infrastructure, not your data recovery. A regional outage is your problem to design for.',
+            },
+          ],
+          answerIndex: 2,
+        },
+        {
+          id: 'sd-reliability-dr-3',
+          kind: 'oneword',
+          bridge: 'Good. Quick vocabulary before we move on.',
+          interviewer: 'Which acronym names the maximum time a service can be down before the business is unacceptably harmed?',
+          accepted: ['rto', 'recovery time objective'],
+          explanation: 'RTO, the recovery time objective, is the allowed downtime. RPO, the recovery point objective, is the allowed data loss. A design is judged against both, and each rung up the DR ladder buys a smaller number for a higher cost.',
+        },
+        {
+          id: 'sd-reliability-dr-4',
+          kind: 'open',
+          bridge: 'Right. And the plan you described has never been run.',
+          interviewer: 'How do you test a DR plan without risking production, and what usually turns out to be broken?',
+          modelAnswer:
+            "I'd test it in layers, cheapest first. Restores come first: a scheduled job restores the latest backup into a scratch environment and checks it, with row counts, a checksum on key tables and an application smoke test, and it records how long the restore took. That gives me a measured RTO instead of a guess.\n\nNext, failover drills in staging that mirror production topology, then a game day in production in a low-traffic window, with a rollback plan, a named incident commander and the business told in advance. I'd rehearse the zone loss first, because it is common and cheap to simulate by draining one zone, and the region failover later.\n\nWhat usually breaks is not the database. It's the surroundings: DNS TTLs that are longer than the RTO, certificates or secrets that exist only in the primary region, a CI or container registry in the failed region so you can't deploy, quotas in the standby region that are too low to scale up, and runbooks that depend on a person who is on holiday. I'd turn each finding into a fix and re-run until the measured numbers meet the targets.",
+          keyPoints: [
+            'Automated restore tests with verification and measured time',
+            'Staging drills, then a scheduled production game day with rollback',
+            'Starts with zone loss before full region failover',
+            'Lists usual culprits: DNS TTL, secrets and certs, registry, quotas',
+            'Fixes findings and repeats until RTO and RPO are met',
+          ],
+        },
+      ],
+      takeaway: 'Start from RTO and RPO, pick the cheapest rung of the DR ladder that meets them, and prove it with restores and game days, since the broken part is usually a dependency nobody listed.',
     },
+    {
+      id: 'sd-id-generation',
+      title: 'Choosing IDs: UUIDs, time-ordered IDs and Snowflake',
+      level: 'core',
+      setup: 'A new orders service needs primary keys that work across several services and shards. The interviewer pushes on index behaviour and what the ID leaks.',
+      steps: [
+        {
+          id: 'sd-id-generation-1',
+          kind: 'open',
+          interviewer: 'You need globally unique IDs for orders, generated by many app servers without a central counter. Compare random UUIDs, time-ordered IDs like UUIDv7 or ULID, and Snowflake-style IDs. What do you pick?',
+          modelAnswer:
+            "A random UUIDv4 needs no coordination and can't collide in practice, but it hurts the primary key index. Inserts land at random places in the B-tree, so you get page splits, poorer cache locality and bigger indexes, and 16 bytes is double a bigint. It is fine at small scale and painful on a large write-heavy table.\n\nTime-ordered IDs, UUIDv7 or ULID, keep the no-coordination property but put a millisecond timestamp in the high bits, so new rows append near the end of the index like a sequence would. The trade-off is that they leak creation time and give weaker ordering inside the same millisecond.\n\nSnowflake-style IDs pack a timestamp, a worker id and a per-millisecond sequence into 64 bits. They are compact and sortable, but you must assign unique worker ids, and you must handle the clock stepping backwards, or you produce duplicates.\n\nMy default for a new service is UUIDv7 or ULID. I'd use Snowflake only when 64-bit keys really matter. Whatever I choose, I send IDs to JavaScript clients as strings, not numbers.",
+          keyPoints: [
+            'UUIDv4: no coordination, but random inserts fragment the index',
+            'UUIDv7 or ULID: time-ordered, append-friendly, leaks creation time',
+            'Snowflake: 64-bit packed timestamp, worker id, sequence; needs worker assignment and clock care',
+            'Gives a default and a reason',
+            'Sends large IDs to JS as strings',
+          ],
+        },
+        {
+          id: 'sd-id-generation-2',
+          kind: 'mcq',
+          bridge: 'Good point on JavaScript. Let me make it concrete.',
+          interviewer: 'The orders API returns {"id": 1789001234567890123} and a browser client shows a slightly different number, so lookups by that id fail. Why?',
+          options: [
+            {
+              text: 'JSON does not allow integers longer than 16 digits',
+              why: 'The JSON grammar has no such limit. The loss happens in the parser that turns the number into a JavaScript value.',
+            },
+            {
+              text: 'JavaScript numbers are 64-bit floats and only represent integers exactly up to 2^53 minus 1 (about 9 quadrillion), so a larger value is rounded when parsed',
+              why: 'Correct. Snowflake and many database bigint IDs exceed that range. Serialize them as strings, or use BigInt with a custom parser.',
+            },
+            {
+              text: 'The database stores the id in big-endian byte order',
+              why: 'Byte order is internal to the storage layer and is not visible once the value is serialized as text.',
+            },
+            {
+              text: 'The API gateway truncates response bodies',
+              why: 'Truncation would break the whole JSON document, not subtly change one number.',
+            },
+          ],
+          answerIndex: 1,
+        },
+        {
+          id: 'sd-id-generation-3',
+          kind: 'code-bug',
+          bridge: 'Right. Now a Snowflake generator someone wrote. It produced duplicate ids after a deploy, when the host clock was corrected by NTP.',
+          interviewer: 'Which lines let it produce duplicates?',
+          code: {
+            lang: 'python',
+            source: `class Snowflake:
+    def __init__(self, worker_id: int) -> None:
+        self.worker_id = worker_id
+        self.last_ms = 0
+        self.seq = 0
+
+    def next_id(self) -> int:
+        now = int(time.time() * 1000)
+        if now == self.last_ms:
+            self.seq = (self.seq + 1) & 0xFFF
+        else:
+            self.seq = 0
+        self.last_ms = now
+        return ((now - EPOCH_MS) << 22) | (self.worker_id << 12) | self.seq`,
+          },
+          bugLines: [8, 10],
+          explanation:
+            'Line 8 reads the wall clock, which can step backwards after an NTP correction; the code then reuses a timestamp it already issued, restarting the sequence at zero and producing duplicates. Line 10 lets the 12-bit sequence wrap to zero when more than 4096 ids are requested in one millisecond, which also repeats ids. Track the last timestamp, refuse or wait when the clock goes backwards, and spin to the next millisecond when the sequence overflows.',
+          fixedSource: `class Snowflake:
+    def __init__(self, worker_id: int) -> None:
+        self.worker_id = worker_id
+        self.last_ms = 0
+        self.seq = 0
+
+    def next_id(self) -> int:
+        now = time.time_ns() // 1_000_000
+        if now < self.last_ms:
+            raise RuntimeError("clock moved backwards")
+        if now == self.last_ms:
+            self.seq = (self.seq + 1) & 0xFFF
+            if self.seq == 0:
+                while now <= self.last_ms:
+                    now = time.time_ns() // 1_000_000
+        else:
+            self.seq = 0
+        self.last_ms = now
+        return ((now - EPOCH_MS) << 22) | (self.worker_id << 12) | self.seq`,
+        },
+      ],
+      takeaway: 'Random UUIDs fragment indexes, so prefer time-ordered IDs. If you roll Snowflake, guard against backwards clocks and sequence overflow, and ship 64-bit IDs to JavaScript as strings.',
+    },
+
   ],
 }

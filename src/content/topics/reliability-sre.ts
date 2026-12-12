@@ -182,7 +182,7 @@ export const topic: Topic = {
           interviewer:
             "Ten days into the month, one service has already burned 70% of its 30-day error budget, and the product team has a big launch next week. What does your error budget policy say, and who decides?",
           modelAnswer:
-            "The policy is something we agree in advance, with product and engineering signing it, precisely so we're not negotiating under pressure. A typical shape is: if the budget is healthy, we ship at full speed; if it's nearly spent or exhausted, we slow risky change and put reliability work first until it recovers.\n\nAt 70% burned in a third of the month, the burn rate is roughly 2.1, since 70% divided by one third is 2.1, so we'd be out in about 14 days even if nothing else broke. The first thing I do is find out why. Was it one big incident that's now fixed, or a steady leak? A single resolved outage is a different conversation from an ongoing 0.2% error rate.\n\nFor the launch I'd propose conditions rather than a flat veto: a feature flag with gradual rollout, extra canary time, a load test, and a rollback plan, while the team spends the week on the top contributor to the burn. If the budget is truly exhausted, the policy default is a freeze on non-reliability changes, with an escalation path where the product owner can explicitly accept the risk in writing.\n\nThe point is a shared, **pre-agreed** lever, not engineering saying no. I'd measure whether the policy actually changed decisions, such as how often a freeze or a delay was invoked.",
+            "The policy is something we agree in advance, with product and engineering signing it, precisely so we're not negotiating under pressure. A typical shape is: if the budget is healthy, we ship at full speed; if it's nearly spent or exhausted, we slow risky change and put reliability work first until it recovers.\n\nAt 70% burned in a third of the month, the burn rate is roughly 2.1, since 70% divided by one third is 2.1. At that pace the whole budget is gone around day 14, which is only about four days from now, even if nothing else breaks. The first thing I do is find out why. Was it one big incident that's now fixed, or a steady leak? A single resolved outage is a different conversation from an ongoing 0.2% error rate.\n\nFor the launch I'd propose conditions rather than a flat veto: a feature flag with gradual rollout, extra canary time, a load test, and a rollback plan, while the team spends the week on the top contributor to the burn. If the budget is truly exhausted, the policy default is a freeze on non-reliability changes, with an escalation path where the product owner can explicitly accept the risk in writing.\n\nThe point is a shared, **pre-agreed** lever, not engineering saying no. I'd measure whether the policy actually changed decisions, such as how often a freeze or a delay was invoked.",
           keyPoints: [
             'Policy agreed in advance by product and engineering',
             'Computes burn rate from budget used over time elapsed',
@@ -599,7 +599,7 @@ export const topic: Topic = {
             'apiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata:\n  name: api\nspec:\n  scaleTargetRef:\n    apiVersion: apps/v1\n    kind: Deployment\n    name: api\n  minReplicas: 6\n  maxReplicas: 40\n  metrics:\n    - type: Resource\n      resource:\n        name: cpu\n        target:\n          type: Utilization\n          ___: 55\n  behavior:\n    scaleDown:\n      ___: 300',
           blanks: [['averageUtilization'], ['stabilizationWindowSeconds']],
           explanation:
-            'averageUtilization is the percentage of requested CPU the HPA tries to hold across pods, so a low value buys headroom. In behavior.scaleDown, stabilizationWindowSeconds makes the HPA use the highest recommendation from the last window before scaling down, which prevents flapping after a spike. The minReplicas floor also keeps a baseline of spare capacity.',
+            'averageUtilization is the percentage of requested CPU the HPA tries to hold across pods, so a low value buys headroom. In behavior.scaleDown, stabilizationWindowSeconds makes the HPA use the highest recommendation from the last window before scaling down, which prevents flapping after a spike. The minReplicas floor also keeps a baseline of spare capacity. The scale-down stabilization window already defaults to 300 seconds, so set it explicitly only when you want something different; the scale-up side has no stabilization by default, which is why spikes are followed quickly but the metrics lag still hurts.',
         },
       ],
       takeaway:
@@ -671,7 +671,7 @@ export const topic: Topic = {
         {
           id: 'sre-chaos-4',
           kind: 'open',
-          bridge: 'Good. Now the human side, since that is what your prep project is about.',
+          bridge: 'Good. Now the human side of it.',
           interviewer:
             'You want to run a game day for the on-call team. How do you design it so that people learn something rather than just feel stressed?',
           modelAnswer:
@@ -876,6 +876,92 @@ export const topic: Topic = {
       ],
       takeaway:
         'Measure pages and manual work, delete or automate the repetitive parts, and write runbooks only as a bridge to automation while keeping on-call load fair.',
+    },
+
+    // ───────────────────────── M. Resilience patterns ─────────────────────────
+    {
+      id: 'sre-resilience-patterns',
+      title: 'Timeouts, retries, circuit breakers and load shedding',
+      level: 'core',
+      setup:
+        "The interviewer replays the retry storm from a past outage: one slow database turned into a full platform failure.",
+      steps: [
+        {
+          id: 'sre-resilience-patterns-1',
+          kind: 'open',
+          interviewer:
+            "One dependency got slow, and within minutes everything upstream of it was down, even though nothing else had changed. What mechanisms turn a slow dependency into a cascading failure, and what do you put in place to stop it?",
+          modelAnswer:
+            "The usual chain is: a dependency slows down, callers without tight timeouts hold threads or connections open, pools exhaust, the callers themselves become slow, and their callers repeat the pattern. Then **retries** pour fuel on it: every layer retrying turns one slow request into many, so the struggling service gets more load exactly when it has the least capacity.\n\nMy defences, in the order I'd apply them. First, **timeouts** on every outbound call, set from the dependency's real p99 plus margin, with an overall deadline propagated down so a caller's timeout isn't blown by a downstream retry. Second, bounded retries: only for idempotent or keyed operations, only on retryable errors, with exponential backoff and **jitter**, and ideally a **retry budget**, say retries limited to about 10% of request volume, so the amplification is capped. Retry at one layer, not every layer.\n\nThird, a **circuit breaker** that fails fast when the error rate to a dependency crosses a threshold, so we stop piling on and give it room to recover, with a half-open probe to resume. Fourth, **bulkheads**, separate pools per dependency so one slow one can't eat every thread. Fifth, **load shedding**: when saturated, reject early with 503 or 429 and a `Retry-After`, serving some users well beats serving everybody badly.\n\nI'd test it with latency injection on the dependency and check the caller degrades gracefully.",
+          keyPoints: [
+            'Slow dependency exhausts pools and retries amplify the load',
+            'Timeouts on every call with deadline propagation',
+            'Bounded retries with backoff, jitter and a retry budget, at one layer only',
+            'Circuit breakers and per-dependency bulkheads',
+            'Load shedding with 503 or 429 and Retry-After; verify with latency injection',
+          ],
+        },
+        {
+          id: 'sre-resilience-patterns-2',
+          kind: 'mcq',
+          bridge: "Good. Let me check you can size the amplification.",
+          interviewer:
+            'Three services call each other in a chain: A calls B, B calls C, C calls the database. Each hop makes up to 3 attempts on failure. The database is down. Roughly how many attempts can reach the database for one user request?',
+          options: [
+            {
+              text: '3',
+              why: 'That counts only the last hop. Each upstream layer also retries, and every retry of an upstream call re-runs the downstream retries.',
+            },
+            {
+              text: '9',
+              why: 'That adds the layers instead of multiplying them. Retries nest, so the counts multiply.',
+            },
+            {
+              text: '27',
+              why: 'Correct. 3 attempts at each of 3 layers nest to 3 x 3 x 3 = 27 attempts at the bottom, which is why retries belong at one layer or behind a budget.',
+            },
+            {
+              text: '1, because a down database fails the first request and the rest are cached',
+              why: 'Nothing caches failures by default. Each retry is a new call.',
+            },
+          ],
+          answerIndex: 2,
+        },
+        {
+          id: 'sre-resilience-patterns-3',
+          kind: 'code-bug',
+          bridge: "That is the number I wanted. Here is the retry helper that was in the incident.",
+          interviewer: 'Under load this helper made the outage worse. Click the line that is the problem.',
+          code: {
+            lang: 'typescript',
+            source:
+              "async function callWithRetry<T>(fn: () => Promise<T>): Promise<T> {\n  for (let attempt = 0; attempt < 5; attempt++) {\n    try {\n      return await fn()\n    } catch (err) {\n      await sleep(100)\n    }\n  }\n  throw new Error('retries exhausted')\n}",
+          },
+          bugLines: [6],
+          explanation:
+            'A fixed 100 ms delay means every client retries at the same cadence, so retries from many clients arrive in synchronized waves, and the delay never grows to give the dependency room. Use exponential backoff with full jitter, such as a random wait up to min(cap, base * 2^attempt). Also restrict retries to retryable errors and idempotent calls, which this helper does not check.',
+          fixedSource:
+            "async function callWithRetry<T>(fn: () => Promise<T>): Promise<T> {\n  for (let attempt = 0; attempt < 5; attempt++) {\n    try {\n      return await fn()\n    } catch (err) {\n      await sleep(Math.random() * Math.min(5000, 100 * 2 ** attempt))\n    }\n  }\n  throw new Error('retries exhausted')\n}",
+        },
+        {
+          id: 'sre-resilience-patterns-4',
+          kind: 'open',
+          bridge: "Right. Last one, from the receiving side of all those retries.",
+          interviewer:
+            "Your service is at 150% of its capacity and every request is slow. Walk me through what load shedding looks like in practice and how you choose what to drop.",
+          modelAnswer:
+            "When demand exceeds capacity, queues grow without bound, latency climbs for everyone, and eventually every request times out client-side while the server still burns CPU on work nobody is waiting for. Shedding means refusing some work quickly so the work I accept finishes in time.\n\nThe signal I'd shed on is local and cheap: concurrent in-flight requests over a limit, queue wait time over a threshold, or CPU. Queue time is a good one, because it directly measures whether a request will still be useful when served. I reject immediately with 503, or 429 for per-client limits, plus a `Retry-After`, so well-behaved clients back off.\n\nWhat to drop is a priority decision I make in advance: protect health checks, auth and checkout; shed background and bulk traffic first; drop the oldest queued requests, because their callers have probably timed out already, and prefer last-in-first-out under overload. For per-tenant fairness, a rate limit per customer stops one noisy client eating the capacity.\n\nTwo things to avoid: shedding at the application after the expensive work is done, and returning errors to clients that retry instantly. I'd measure rejected-request rate, accepted-request p99 during overload, and run a load test at 150% to confirm accepted traffic stays within SLO.",
+          keyPoints: [
+            'Unbounded queues make every request slow and waste work on timed-out callers',
+            'Sheds on in-flight limit or queue wait time, rejecting early with 503 or 429 and Retry-After',
+            'Decides priorities in advance, protecting critical paths and shedding bulk first',
+            'Prefers dropping stale queued requests',
+            'Validates with an overload test that accepted traffic stays within SLO',
+          ],
+        },
+      ],
+      takeaway:
+        'Cascades come from slow dependencies plus nested retries. Bound everything: timeouts, retry budgets with jitter, breakers, bulkheads and early load shedding.',
     },
   ],
 }

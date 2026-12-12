@@ -169,7 +169,7 @@ export const topic: Topic = {
           bridge: 'Fixed. Now how do you stop the next 422 from costing an hour?',
           interviewer: 'What would you add to the codebase so 422s are quick to diagnose, and what must you be careful about in the error body?',
           modelAnswer:
-            "First, a regression test that posts the bad payload with `TestClient` and asserts both the 422 status and the exact `loc`, so a change in where a parameter lives is caught in CI. Second, a handler for `RequestValidationError` that logs the method, path and the list of `loc` values with a request id. That turns 'the client says it is fine' into one log line.\n\nThe thing to be careful about is the `input` field. FastAPI echoes the offending value back, which for a login or payment endpoint can put passwords or card numbers into the response and into any log that captures bodies. So in my handler I return only `loc`, `msg` and `type`, and I log locations, not values.\n\nWhen debugging live I use `curl -v` to see the exact request that went out, compare with `/openapi.json`, and run uvicorn with `--log-level debug` if I need to see routing decisions. Beyond that, the contract is best kept honest with a generated client or schema checks so frontend and backend cannot drift.",
+            "First, a regression test that posts the bad payload with `TestClient` and asserts both the 422 status and the exact `loc`, so a change in where a parameter lives is caught in CI. Second, a handler for `RequestValidationError` that logs the method, path and the list of `loc` values with a request id. That turns 'the client says it is fine' into one log line.\n\nThe thing to be careful about is the `input` field. FastAPI echoes the offending value back, which for a login or payment endpoint can put passwords or card numbers into the response and into any log that captures bodies. So in my handler I return only `loc`, `msg` and `type`, and I log locations, not values.\n\nWhen debugging live I use `curl -v` to see the exact request that went out, compare with `/openapi.json`, which shows exactly where each parameter is declared. Beyond that, the contract is best kept honest with a generated client or schema checks so frontend and backend cannot drift.",
           keyPoints: [
             'Test asserts status and loc for the bad payload',
             'Custom RequestValidationError handler with logging',
@@ -486,8 +486,8 @@ export const topic: Topic = {
           interviewer: 'Fill in the blanks.',
           lang: 'python',
           template:
-            'class ItemOut(BaseModel):\n    id: int\n    price: ___ = None\n\n@app.get("/items/{item_id}", response_model=ItemOut, response_model_exclude____=True)\nasync def get_item(item_id: int):\n    return await load_item(item_id)',
-          blanks: [['float | None', 'Optional[float]', 'None | float'], ['none']],
+            'class ItemOut(BaseModel):\n    id: int\n    price: ___ = None\n\n@app.get("/items/{item_id}", response_model=ItemOut, response_model_exclude___=True)\nasync def get_item(item_id: int):\n    return await load_item(item_id)',
+          blanks: [['float | None', 'Optional[float]', 'None | float'], ['_none', 'none']],
           explanation:
             'Declare the field as float | None with a None default so NULL is valid. response_model_exclude_none=True then drops null fields from the JSON, if the client prefers absent keys to nulls.',
         },
@@ -717,7 +717,7 @@ export const topic: Topic = {
           interviewer:
             'Explain how dependency injection works end to end: sub-dependencies, caching, yield dependencies for a DB session, and how you would test and debug it.',
           modelAnswer:
-            "A dependency is any callable declared with `Depends`. FastAPI builds a graph per request: it resolves sub-dependencies first, calls each callable with its own resolved arguments, and passes results into the endpoint. By default a dependency used several times in one request runs once, because the result is cached for that request. I opt out with `use_cache=False` when I really want a fresh value.\n\nA dependency with `yield` is the pattern for resources: setup before the yield, the yielded value is injected, and cleanup after the yield. That is where the DB session lives. I would not rely on the session inside a background task, since exact timing of that cleanup has changed between FastAPI versions.\n\nFor tests I override with `app.dependency_overrides[get_db] = fake` and clear it in a fixture. For debugging, if something looks un-injected, I `print(type(arg))` or drop a `breakpoint()` in the endpoint: a `Depends` object means the function was called manually. And I keep business logic in plain functions that take their dependencies as arguments.",
+            "A dependency is any callable declared with `Depends`. FastAPI builds a graph per request: it resolves sub-dependencies first, calls each callable with its own resolved arguments, and passes results into the endpoint. By default a dependency used several times in one request runs once, because the result is cached for that request. I opt out with `use_cache=False` when I really want a fresh value.\n\nA dependency with `yield` is the pattern for resources: setup before the yield, the yielded value is injected, and cleanup after the yield. That is where the DB session lives. In current FastAPI the cleanup runs after the response is sent, and `Depends(scope=\"function\")` closes it earlier, but that timing changed in 0.106 and again in 0.118, so I check my version before touching the session from a background task.\n\nFor tests I override with `app.dependency_overrides[get_db] = fake` and clear it in a fixture. For debugging, if something looks un-injected, I `print(type(arg))` or drop a `breakpoint()` in the endpoint: a `Depends` object means the function was called manually. And I keep business logic in plain functions that take their dependencies as arguments.",
           keyPoints: [
             'Per-request graph with sub-dependencies resolved first',
             'Results cached per request unless use_cache=False',
@@ -1318,7 +1318,7 @@ export const topic: Topic = {
           interviewer:
             'How do you find out what routes the app really serves, how do you organise routers in a project, and how do you customise the OpenAPI docs?',
           modelAnswer:
-            "To see what the app really serves, I open `/openapi.json` or `/docs`, or print `[(r.path, r.methods) for r in app.routes]` in a shell. Running uvicorn with `--log-level debug` and using `curl -v` shows which path and method the server received. Reading the real route table beats guessing from the code.\n\nFor layout I use one `APIRouter` per domain, in modules like `app/users/router.py`, each with its own prefix, tags and shared `dependencies=[Depends(...)]`, such as auth for the whole router. `main.py` just creates the app and includes routers. I set the prefix in one place only, and I pick a single trailing-slash convention.\n\nFor docs, I set a title, version and description, give routes `summary` and `tags`, use `responses=` to document error shapes, and use `include_in_schema=False` for internal routes. In production I often disable `/docs` with `docs_url=None` or protect it. If I generate client code, I set stable operation ids with `generate_unique_id_function`.",
+            "To see what the app really serves, I open `/openapi.json` or `/docs`, or print `[(r.path, r.methods) for r in app.routes]` in a shell. The uvicorn access log and `curl -v` show which path and method actually arrived. Reading the real route table beats guessing from the code.\n\nFor layout I use one `APIRouter` per domain, in modules like `app/users/router.py`, each with its own prefix, tags and shared `dependencies=[Depends(...)]`, such as auth for the whole router. `main.py` just creates the app and includes routers. I set the prefix in one place only, and I pick a single trailing-slash convention.\n\nFor docs, I set a title, version and description, give routes `summary` and `tags`, use `responses=` to document error shapes, and use `include_in_schema=False` for internal routes. In production I often disable `/docs` with `docs_url=None` or protect it. If I generate client code, I set stable operation ids with `generate_unique_id_function`.",
           keyPoints: [
             '/openapi.json, /docs or app.routes show the real route table',
             'One APIRouter per domain with prefix, tags and dependencies',
@@ -1490,7 +1490,7 @@ export const topic: Topic = {
           code: {
             lang: 'python',
             source:
-              'MAX_BYTES = 10 * 1024 * 1024\n\n\n@app.post("/avatars")\nasync def upload_avatar(file: UploadFile):\n    if file.content_type not in {"image/png", "image/jpeg"}:\n        raise HTTPException(status_code=415, detail="PNG or JPEG only")\n    size = 0\n    with open(f"/data/{uuid4().hex}", "wb") as out:\n        while chunk := await file.read(64 * 1024):\n            size += len(chunk)\n            if size > MAX_BYTES:\n                raise HTTPException(status_code=413, detail="File too large")\n            out.write(chunk)\n    return {"bytes": size}',
+              'MAX_BYTES = 10 * 1024 * 1024\nSIGNATURES = (b"\\x89PNG\\r\\n\\x1a\\n", b"\\xff\\xd8\\xff")\n\n\n@app.post("/avatars")\nasync def upload_avatar(file: UploadFile):\n    head = await file.read(16)\n    if not head.startswith(SIGNATURES):\n        raise HTTPException(status_code=415, detail="PNG or JPEG only")\n    size = len(head)\n    with open(f"/data/{uuid4().hex}", "wb") as out:\n        out.write(head)\n        while chunk := await file.read(64 * 1024):\n            size += len(chunk)\n            if size > MAX_BYTES:\n                raise HTTPException(status_code=413, detail="File too large")\n            out.write(chunk)\n    return {"bytes": size}',
           },
         },
         {
@@ -1533,6 +1533,97 @@ export const topic: Topic = {
       ],
       takeaway:
         'Prefer UploadFile read in chunks with limits at the app and the proxy, stream large responses, and always accept a WebSocket and handle WebSocketDisconnect.',
+    },
+
+    // ───────────────────────── 17. Middleware and request ids ─────────────────────────
+    {
+      id: 'fa-middleware',
+      title: 'Middleware: pure ASGI vs BaseHTTPMiddleware and request ids',
+      level: 'deep',
+      setup:
+        'Support cannot trace a failing request through the logs. You are asked to add a request id to every log line and response header without slowing the API down.',
+      steps: [
+        {
+          id: 'fa-middleware-1',
+          kind: 'open',
+          interviewer:
+            'How would you attach a request id to every log line and response? Compare @app.middleware("http") with a pure ASGI middleware, and tell me which you would ship.',
+          modelAnswer:
+            "I'd store the id in a `ContextVar` so every log call in that request can read it through a logging filter, and echo it back in an `x-request-id` response header. If the caller already sent one from the gateway, I reuse it so traces line up across services.\n\n`@app.middleware(\"http\")` is the quick route, but it is built on `BaseHTTPMiddleware`. That runs the downstream app in a separate task and wraps the response in a stream, which adds overhead and, per the Starlette docs, stops `ContextVar` changes made in the endpoint from propagating back up to the middleware. Setting the id before `call_next` still works for logging inside the request, which is the case I need, but anything that wants to read values set by the endpoint afterwards sees the default.\n\nFor a service I'd ship a small pure ASGI class: it checks `scope[\"type\"]`, sets the contextvar, wraps `send` to add the header on `http.response.start`, and calls the next app. It is a few more lines but has no extra task, no buffering and no contextvar surprises. I'd also reset the contextvar token in a `finally`, and add a logging filter that copies the id onto every record.",
+          keyPoints: [
+            'ContextVar holds the id; a logging filter stamps every record',
+            'Reuse an incoming id from the gateway, otherwise generate one',
+            '@app.middleware("http") is BaseHTTPMiddleware: extra task and no upward contextvar propagation',
+            'Pure ASGI: check scope type, wrap send, call the app',
+            'Reset the token in finally',
+          ],
+          code: {
+            lang: 'python',
+            source:
+              'from contextvars import ContextVar\nfrom uuid import uuid4\n\nfrom starlette.datastructures import MutableHeaders\n\nrequest_id_var: ContextVar[str] = ContextVar("request_id", default="-")\n\n\nclass RequestIdMiddleware:\n    def __init__(self, app):\n        self.app = app\n\n    async def __call__(self, scope, receive, send):\n        if scope["type"] != "http":\n            await self.app(scope, receive, send)\n            return\n        incoming = dict(scope["headers"]).get(b"x-request-id")\n        request_id = incoming.decode() if incoming else uuid4().hex\n        token = request_id_var.set(request_id)\n\n        async def send_with_id(message):\n            if message["type"] == "http.response.start":\n                MutableHeaders(scope=message)["x-request-id"] = request_id\n            await send(message)\n\n        try:\n            await self.app(scope, receive, send_with_id)\n        finally:\n            request_id_var.reset(token)',
+          },
+        },
+        {
+          id: 'fa-middleware-2',
+          kind: 'mcq',
+          bridge: 'Good. Let me check the contextvar limitation you mentioned with a concrete case.',
+          interviewer: 'What does the middleware print for a request to /me?',
+          code: {
+            lang: 'python',
+            source:
+              'current_user: ContextVar[str] = ContextVar("current_user", default="anon")\n\n@app.middleware("http")\nasync def log_user(request: Request, call_next):\n    response = await call_next(request)\n    print(current_user.get())\n    return response\n\n@app.get("/me")\nasync def me():\n    current_user.set("ada")\n    return {"ok": True}',
+          },
+          options: [
+            {
+              text: 'ada',
+              why: 'This is what a pure ASGI middleware would see. BaseHTTPMiddleware runs the endpoint in a separate task with its own copy of the context, so the set() never reaches the middleware.',
+            },
+            {
+              text: 'anon',
+              why: 'Correct. The Starlette docs call this out as a known limitation: contextvar changes made downstream do not propagate up through BaseHTTPMiddleware, so the middleware reads the default.',
+            },
+            {
+              text: 'A LookupError, because the variable was never set in this task',
+              why: 'The variable was declared with default="anon", so get() returns the default instead of raising LookupError.',
+            },
+            {
+              text: 'Nothing, because print runs before the endpoint',
+              why: 'The print is after await call_next, so the endpoint has already run by then.',
+            },
+          ],
+          answerIndex: 1,
+        },
+        {
+          id: 'fa-middleware-3',
+          kind: 'code-bug',
+          bridge: 'Right. Now a pure ASGI version a colleague wrote. The service now fails at boot under uvicorn.',
+          interviewer: 'The log ends with "Application startup failed" and KeyError: \'headers\'. Which line is the root cause?',
+          code: {
+            lang: 'python',
+            source:
+              'from contextvars import ContextVar\nfrom uuid import uuid4\n\nrequest_id_var: ContextVar[str] = ContextVar("request_id", default="-")\n\n\nclass RequestIdMiddleware:\n    def __init__(self, app):\n        self.app = app\n\n    async def __call__(self, scope, receive, send):\n        incoming = dict(scope["headers"]).get(b"x-request-id")\n        request_id_var.set(incoming.decode() if incoming else uuid4().hex)\n        await self.app(scope, receive, send)',
+          },
+          bugLines: [11],
+          explanation:
+            'ASGI middleware sees every scope type, including the lifespan scope uvicorn sends at startup, and that scope has no headers. Reading scope["headers"] unconditionally raises KeyError during startup, so the app never boots. Guard with if scope["type"] != "http": pass it straight through (and handle "websocket" separately if you need ids there).',
+          fixedSource:
+            'class RequestIdMiddleware:\n    def __init__(self, app):\n        self.app = app\n\n    async def __call__(self, scope, receive, send):\n        if scope["type"] != "http":\n            await self.app(scope, receive, send)\n            return\n        incoming = dict(scope["headers"]).get(b"x-request-id")\n        request_id_var.set(incoming.decode() if incoming else uuid4().hex)\n        await self.app(scope, receive, send)',
+        },
+        {
+          id: 'fa-middleware-4',
+          kind: 'code-fill',
+          bridge: 'Good. Last piece: adding the response header safely.',
+          interviewer: 'Fill in the blank so the header is added to the response start message.',
+          lang: 'python',
+          template:
+            'async def send_with_id(message):\n    if message["type"] == "http.response.start":\n        headers = MutableHeaders(scope=___)\n        headers["x-request-id"] = request_id\n    await send(message)',
+          blanks: [['message']],
+          explanation:
+            'MutableHeaders(scope=message) wraps the header list inside the http.response.start message, so appending to it changes what goes on the wire. Headers can only be added on that first message; by the time body chunks are sent it is too late.',
+        },
+      ],
+      takeaway:
+        'Use a pure ASGI middleware with a ContextVar for request ids, pass non-http scopes straight through, and remember BaseHTTPMiddleware swallows contextvar changes made downstream.',
     },
 
     // ───────────────────────── 16. Running, settings, Docker ─────────────────────────
@@ -1653,7 +1744,7 @@ export const topic: Topic = {
             ['--reload'],
           ],
           explanation:
-            'Gunicorn manages processes and the uvicorn worker class runs the ASGI app in each (newer setups use the separate uvicorn-worker package). --reload watches files and restarts for development only; inside Docker it needs a bind-mounted source directory, and on some hosts file events do not propagate so polling may be needed. --log-level debug shows routing and protocol detail.',
+            'Gunicorn manages processes and the uvicorn worker class runs the ASGI app in each (newer setups use the separate uvicorn-worker package). --reload watches files and restarts for development only; inside Docker it needs a bind-mounted source directory, and on some hosts file events do not propagate so polling may be needed. --log-level debug adds protocol-level detail such as connection and lifespan events.',
         },
       ],
       takeaway:

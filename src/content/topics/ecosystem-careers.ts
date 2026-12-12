@@ -345,7 +345,7 @@ def arithmetic():
           interviewer:
             'You are starting a small project: ten original DevOps tasks, a runner, a trace store, and a way to check the graders are not hackable. How do you choose the tooling without ending up with twelve dependencies?',
           modelAnswer:
-            "I pick one primary tool per step and justify it by the cost of switching later. For the task format and runner, I would choose Harbor: one package owns the format, the runner and the sandbox drivers, and the task directory is reviewable in a pull request. Adopting it means no conversion layer later and the fleet is a flag. For traces, I would pick one store. Langfuse is self-hostable and accepts OpenTelemetry, which suits a shared store, while Arize Phoenix is the faster path to a working view in one container. I would choose by whether I need a shared store or a notebook.\n\nFor sandboxes, I would read the published pricing first and price a rollout before running one. For hack checking, I would study how an exploit suite is structured, such as the Terminal Wrench dataset, and keep my own exploits next to the tests.\n\nI would resist adding a second runner or a second trace store 'for comparison'. A second tool is justified only when the first cannot express the task, for example a dataset-row eval where Inspect is the better fit. I would write the choice and the reason down in the README.",
+            "I pick one primary tool per step and justify it by the cost of switching later. For the task format and runner, I would choose Harbor: one package owns the format, the runner and the sandbox drivers, and the task directory is reviewable in a pull request. Adopting it means no conversion layer later and the fleet is a flag. For traces, I would pick one store. Langfuse is self-hostable and accepts OpenTelemetry, which suits a shared store, while Arize Phoenix is the faster path to a working view in one container. I would choose by whether I need a shared store or a notebook.\n\nFor sandboxes, I would read the published pricing first and price a rollout before running one. For hack checking, I would study how an exploit suite is structured, such as the exploit-suite datasets the guide points to (I would check the current name and license before relying on one), and keep my own exploits next to the tests.\n\nI would resist adding a second runner or a second trace store 'for comparison'. A second tool is justified only when the first cannot express the task, for example a dataset-row eval where Inspect is the better fit. I would write the choice and the reason down in the README.",
           keyPoints: [
             'Commits to one primary tool per step',
             'Chooses Harbor because it owns format, runner and drivers',
@@ -388,7 +388,7 @@ def arithmetic():
           interviewer:
             'A teammate wants to adopt OpenHands to run the agent, SWE-agent for tool ideas, and mini-swe-agent as a baseline. How do you decide?',
           modelAnswer:
-            "I would separate what I want to measure from what I want to learn. If I need a competent agent to measure my tasks, I pick one and hold it fixed. mini-swe-agent is about a hundred lines of agent loop with a single bash tool, so there is very little harness to confound my results, and it runs against any OpenAI-compatible endpoint. It also supports the argument that the difficulty lives in the grader, not the harness. OpenHands is a full agent platform and is heavier than I need for a first loop, though it is useful when I want a stronger agent to measure.\n\nSWE-agent I would read for tool design and history but not depend on, since its own README points development at mini-swe-agent. So the decision is: one agent to run, one to read.\n\nWhat I would measure is whether results change when I swap the agent. If my task rankings flip, my task is measuring the harness, not the capability, and that is a finding worth writing up.",
+            "I would separate what I want to measure from what I want to learn. If I need a competent agent to measure my tasks, I pick one and hold it fixed. mini-swe-agent is a deliberately tiny agent loop (its README describes roughly a hundred lines, check the current repo) with a single bash tool, so there is very little harness to confound my results, and it is model-agnostic. It also supports the argument that the difficulty lives in the grader, not the harness. OpenHands is a full agent platform and is heavier than I need for a first loop, though it is useful when I want a stronger agent to measure.\n\nSWE-agent I would read for tool design and history but not depend on, since its own README points development at mini-swe-agent. So the decision is: one agent to run, one to read.\n\nWhat I would measure is whether results change when I swap the agent. If my task rankings flip, my task is measuring the harness, not the capability, and that is a finding worth writing up.",
           keyPoints: [
             'Separates what to measure from what to read',
             'Picks one agent and holds it fixed',
@@ -433,7 +433,7 @@ tests/___`,
             lang: 'bash',
             source: `#!/usr/bin/env bash
 set -u
-python -m pytest -q /app/tests | tee /logs/verifier/pytest.log
+python -m pytest -q /tests | tee /logs/verifier/pytest.log
 rc=$?
 echo $([ $rc -eq 0 ] && echo 1.0 || echo 0.0) > /logs/verifier/reward.txt`,
           },
@@ -442,7 +442,7 @@ echo $([ $rc -eq 0 ] && echo 1.0 || echo 0.0) > /logs/verifier/reward.txt`,
             'Piping pytest into tee makes the pipeline exit status that of tee, so $? is nearly always zero and every run earns 1.0 even when tests fail. Either redirect to the file instead of piping, or use set -o pipefail. The guide shows the redirect form, which keeps the exit code of pytest.',
           fixedSource: `#!/usr/bin/env bash
 set -u
-python -m pytest -q /app/tests > /logs/verifier/pytest.log
+python -m pytest -q /tests > /logs/verifier/pytest.log
 rc=$?
 echo $([ $rc -eq 0 ] && echo 1.0 || echo 0.0) > /logs/verifier/reward.txt`,
         },

@@ -216,7 +216,7 @@ export const topic: Topic = {
           interviewer:
             'Where do Postgres with read replicas, DynamoDB and S3 sit on the consistency spectrum, and what would you tell an application developer about each?',
           modelAnswer:
-            "A single Postgres primary gives me strong consistency, and with serializable or at least proper transactions I get strong guarantees on that one node. As soon as I add asynchronous read replicas, reads from them are stale by the replication lag, so I can lose read-your-writes unless I route a user's reads to the primary shortly after their write, or use synchronous replication and pay write latency.\n\nDynamoDB reads are eventually consistent by default; I can ask for a strongly consistent read with `ConsistentRead`, which goes to the leader replica, costs more, and is not available on global secondary indexes. Across regions in global tables, replication is asynchronous and conflicts are resolved last-writer-wins.\n\nS3 has offered strong read-after-write consistency for object PUTs, overwrites, deletes and list operations since late 2020, so the old advice about eventual consistency on overwrite no longer applies.\n\nWhat I tell developers: assume stale reads whenever there is a replica or cache in the path, decide which reads must be fresh, and use the stronger option only there, because it costs latency and money.",
+            "A single Postgres primary gives me strong consistency, and with serializable or at least proper transactions I get strong guarantees on that one node. As soon as I add asynchronous read replicas, reads from them are stale by the replication lag, so I can lose read-your-writes unless I route a user's reads to the primary shortly after their write, or use synchronous replication and pay write latency.\n\nDynamoDB reads are eventually consistent by default; I can ask for a strongly consistent read with `ConsistentRead`, which goes to the leader replica, costs more, and is not available on global secondary indexes. Across regions, global tables in the default eventual-consistency mode replicate asynchronously and resolve conflicts last-writer-wins; check your version for the newer strongly consistent multi-Region option.\n\nS3 has offered strong read-after-write consistency for object PUTs, overwrites, deletes and list operations since late 2020, so the old advice about eventual consistency on overwrite no longer applies.\n\nWhat I tell developers: assume stale reads whenever there is a replica or cache in the path, decide which reads must be fresh, and use the stronger option only there, because it costs latency and money.",
           keyPoints: [
             'Postgres primary is strong; async replicas lag and break read-your-writes',
             'DynamoDB eventually consistent default, ConsistentRead option, not on GSIs',
@@ -1000,5 +1000,164 @@ export const topic: Topic = {
       takeaway:
         'Token bucket gives bursts plus an average rate with tiny state. Distributed limiting needs an atomic update in one place, plus a deliberate fail-open or fail-closed choice.',
     },
+    {
+      id: 'ds-leases-fencing',
+      title: 'Distributed locks, leases and fencing tokens',
+      level: 'deep',
+      setup:
+        'Two workers each believe they own the same job. The interviewer wants to know why a lock with a timeout is not enough.',
+      steps: [
+        {
+          id: 'ds-leases-fencing-1',
+          kind: 'open',
+          interviewer:
+            'Worker A takes a 30 second lock on a job, hits a long GC pause, and the lock expires. Worker B takes it and starts writing. Then A wakes up and writes too. How do you keep A from corrupting the data?',
+          modelAnswer:
+            "A lease only tells a process that it owned the lock at some moment. It cannot tell the process it still owns it when the write happens, because pauses, slow networks and clock jumps can happen between the check and the write. So no amount of tuning the TTL fixes this. The protection has to live at the resource being written.\n\nThat is a **fencing token**: every time the lock is granted the lock service hands out a number that only goes up. The client sends the token with every write, and the storage layer remembers the highest token it has seen and rejects anything lower. A wakes up holding token 33, the store has already seen 34 from B, and the write is refused.\n\nThis needs a lock service that can produce monotonic numbers, such as etcd's revision, a ZooKeeper sequence node, or a database sequence. A plain Redis `SET NX PX` lock has no such number, so I treat it as an efficiency tool for avoiding duplicate work, not for correctness.\n\nIf I can, I skip the lock entirely and use a conditional write: a version column and `UPDATE ... WHERE version = ?`, which gives the same guarantee with less machinery.",
+          keyPoints: [
+            'A lease cannot guarantee ownership at the moment of the write',
+            'Fencing token: monotonically increasing number issued with the lock',
+            'The resource rejects writes with a lower token than it has seen',
+            'Needs etcd revision, ZooKeeper sequence or a DB sequence; plain Redis locks lack it',
+            'Prefers a conditional write or version check when possible',
+          ],
+          code: {
+            lang: 'sql',
+            caption: 'The store enforces the fence: an older token cannot overwrite a newer one.',
+            source:
+              'UPDATE job_state\nSET result = :result, fence = :token\nWHERE job_id = :job_id\n  AND fence < :token;\n-- zero rows updated: a newer lock holder already wrote, so abort',
+          },
+        },
+        {
+          id: 'ds-leases-fencing-2',
+          kind: 'mcq',
+          bridge: 'Good. Which of these lock services can actually hand you a usable fencing token?',
+          interviewer: 'You need a monotonically increasing number tied to each lock grant. Which source works?',
+          options: [
+            {
+              text: 'A Redis SET NX PX lock whose value is a random UUID',
+              why: 'A random value gives identity for safe release, but no ordering. The store cannot tell which holder is newer.',
+            },
+            {
+              text: 'The client wall-clock time at the moment it acquired the lock',
+              why: 'Clocks drift and step between machines, so a later holder can carry a smaller timestamp, which is the exact failure fencing is meant to prevent.',
+            },
+            {
+              text: 'The etcd key revision (or a ZooKeeper sequential node number) from the lock acquisition',
+              why: 'Correct. These come from a consensus-backed, totally ordered log, so every new grant gets a strictly larger number.',
+            },
+            {
+              text: 'A per-process counter in the lock client',
+              why: 'Each client counts independently, so two clients can produce overlapping or reversed numbers.',
+            },
+          ],
+          answerIndex: 2,
+        },
+        {
+          id: 'ds-leases-fencing-3',
+          kind: 'code-bug',
+          bridge: 'Fine. Even for a pure efficiency lock there is a classic mistake in how it is released. Here is the worker.',
+          interviewer: 'Which line can release a lock that another worker now holds?',
+          code: {
+            lang: 'python',
+            source:
+              'def process(job_id: str) -> None:\n    key = f"lock:{job_id}"\n    if not redis.set(key, WORKER_ID, nx=True, ex=30):\n        return\n    result = slow_transform(load(job_id))\n    store.write(job_id, result)\n    redis.delete(key)',
+          },
+          bugLines: [7],
+          explanation:
+            'If slow_transform runs past 30 seconds the lock expires and another worker takes it; this unconditional delete then removes that worker lock. Release only if the stored value is still yours, with an atomic compare-and-delete (a small Lua script). That makes the release safe, but it does not make the write safe, so correctness still needs a fencing token or a conditional write.',
+          fixedSource:
+            'RELEASE = "if redis.call(\'get\', KEYS[1]) == ARGV[1] then return redis.call(\'del\', KEYS[1]) else return 0 end"\n\ndef process(job_id: str) -> None:\n    key = f"lock:{job_id}"\n    if not redis.set(key, WORKER_ID, nx=True, ex=30):\n        return\n    result = slow_transform(load(job_id))\n    store.write(job_id, result)\n    redis.eval(RELEASE, 1, key, WORKER_ID)',
+        },
+      ],
+      takeaway:
+        'A timeout lock cannot protect a write after a pause. Pass a fencing token and make the resource reject stale holders, or use a conditional write and skip the lock.',
+    },
+
+    {
+      id: 'ds-kafka-consumers',
+      title: 'Kafka consumer groups, lag and rebalances',
+      level: 'core',
+      setup:
+        'A topic feeding the billing consumer is falling behind and the group keeps rebalancing. The interviewer wants the checks you run, not the glossary.',
+      steps: [
+        {
+          id: 'ds-kafka-consumers-1',
+          kind: 'open',
+          interviewer:
+            'Consumer lag on a 12 partition topic keeps growing, you have 20 consumers in the group, and the logs show a rebalance every few minutes. What do you check, and in what order?',
+          modelAnswer:
+            "First, parallelism: within one group a partition goes to at most one consumer, so with 12 partitions only 12 of the 20 consumers do work, and the other eight idle. Adding consumers past the partition count changes nothing.\n\nSecond, **per-partition lag** with `kafka-consumer-groups.sh --describe`. If lag is on one or two partitions, I have a hot key or a poison message, not a capacity problem. If it is even, processing is simply too slow per message.\n\nThird, the rebalance loop. A consumer that doesn't call `poll()` again within `max.poll.interval.ms`, five minutes by default, is evicted from the group, which triggers a rebalance, and the work it held is redelivered. Slow handlers, big `max.poll.records` batches or a stuck downstream call cause exactly this. The fix is smaller batches, faster or off-thread processing with care about offsets, and a longer interval if the work truly needs it.\n\nFor deploys, I use the cooperative sticky assignor and static membership with `group.instance.id`, so a restart does not reshuffle everything. Defaults vary by version, so I check the broker and client docs I'm on. I would alert on lag growth and time since last commit, not on lag alone.",
+          keyPoints: [
+            'Consumers beyond the partition count sit idle',
+            'Per-partition lag distinguishes hot key or poison message from slow processing',
+            'Exceeding max.poll.interval.ms evicts the consumer and triggers rebalances',
+            'Smaller batches or faster handlers; cooperative assignor and static membership for deploys',
+            'Alerts on lag trend and commit age, and checks version-specific defaults',
+          ],
+          code: {
+            lang: 'bash',
+            caption: 'Per-partition lag, current offset and owning consumer for one group.',
+            source:
+              'kafka-consumer-groups.sh --bootstrap-server broker:9092 --describe --group billing',
+          },
+        },
+        {
+          id: 'ds-kafka-consumers-2',
+          kind: 'mcq',
+          bridge: 'Good. Make sure the arithmetic is automatic.',
+          interviewer: 'A group of 20 consumers subscribes to a 12 partition topic. How many consumers receive messages?',
+          options: [
+            {
+              text: '20, because Kafka splits partitions into ranges between all consumers',
+              why: 'Kafka never splits a single partition across consumers in one group; that is what preserves per-partition ordering.',
+            },
+            {
+              text: '12, and the other 8 are idle standbys until a member leaves',
+              why: 'Correct. Each partition is assigned to exactly one consumer in the group, so parallelism is capped by partition count. The idle ones take over when someone dies.',
+            },
+            {
+              text: '6, because each consumer needs two partitions',
+              why: 'There is no such minimum. One consumer can own one partition, or many.',
+            },
+            {
+              text: '1, because only the group leader consumes',
+              why: 'The group coordinator and the leader only manage assignment. Every assigned member consumes.',
+            },
+          ],
+          answerIndex: 1,
+        },
+        {
+          id: 'ds-kafka-consumers-3',
+          kind: 'code-fill',
+          bridge: 'Right. Here is the config we are about to ship to stop the rebalance loop.',
+          interviewer: 'Fill in the two consumer settings: the one that bounds time between poll() calls, and the one that gives each pod a stable identity across restarts.',
+          lang: 'text',
+          template:
+            'max.poll.records=100\n___=300000\n___=billing-consumer-3',
+          blanks: [['max.poll.interval.ms'], ['group.instance.id']],
+          explanation:
+            'max.poll.interval.ms is the maximum gap between poll() calls before the consumer is considered stuck and removed from the group. group.instance.id turns on static membership, so a pod that restarts within the session timeout rejoins with its old partitions and does not trigger a rebalance for the whole group.',
+        },
+        {
+          id: 'ds-kafka-consumers-4',
+          kind: 'open',
+          bridge: 'Say lag is even and the handler cannot go faster. Someone suggests simply adding partitions.',
+          interviewer: 'What are the consequences of adding partitions to a live topic, and what would you do instead?',
+          modelAnswer:
+            "Adding partitions is possible but not free, and it cannot be undone because Kafka cannot reduce a topic's partition count. The bigger problem is ordering. The partition for a keyed message is a hash of the key modulo the partition count, so after the change the same customer id can map to a different partition. For a while, old and new messages for that key sit on different partitions and can be processed out of order. If consumers keep per-key state, it is now in the wrong place.\n\nSo before I add partitions I ask whether strict per-key ordering matters. If it does, I'd rather create a new topic with the right count and migrate producers and consumers deliberately, draining the old topic first. If ordering is irrelevant, adding partitions is fine.\n\nBetter still is to size partitions with headroom up front, based on target throughput divided by what one consumer can handle, rounded up generously. And I would look at the handler first: batching database writes, removing a synchronous downstream call, or moving heavy work to a queue often buys more than extra partitions.",
+          keyPoints: [
+            'Partition count cannot be reduced',
+            'Key to partition mapping changes, breaking per-key ordering during the transition',
+            'Consumer state per key can end up on the wrong consumer',
+            'Alternative: new topic with planned migration',
+            'Size with headroom and optimize the handler first',
+          ],
+        },
+      ],
+      takeaway:
+        'Parallelism is capped by partitions, lag shape tells you hot key versus slow handler, and rebalances come from missing poll deadlines. Adding partitions breaks key ordering, so plan them up front.',
+    },
+
   ],
 }

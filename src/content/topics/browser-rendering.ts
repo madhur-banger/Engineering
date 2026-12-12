@@ -162,7 +162,7 @@ export const topic: Topic = {
           explanation:
             'loading=lazy defers the request until layout shows the image is near the viewport. For the LCP element that adds a pointless delay, so it should load eagerly and with high priority.',
           fixedSource:
-            'export function Hero({ product }: { product: Product }) {\n  return (\n    <img src={product.heroUrl} alt={product.name} fetchpriority="high" width={1200} height={600} />\n  )\n}',
+            'export function Hero({ product }: { product: Product }) {\n  return (\n    <img src={product.heroUrl} alt={product.name} fetchPriority="high" width={1200} height={600} />\n  )\n}',
         },
         {
           id: 'br-lcp-3',
@@ -272,7 +272,7 @@ export const topic: Topic = {
           interviewer:
             'Our CLS is 0.28. List the usual causes of layout shift and how you would find and fix the ones on this page.',
           modelAnswer:
-            "CLS adds up unexpected layout shifts, each scored by how much of the viewport moved and how far. Good is 0.1 or lower at p75. Shifts that happen within 500 ms of a user input do not count.\n\nThe usual suspects are images and iframes without dimensions, web fonts that swap in with different metrics, ads or embeds that resize their slot, content injected above existing content like a cookie or promo banner, and animations that move elements with layout properties instead of transforms.\n\nTo find them I use the Layout Shift regions in the DevTools Performance panel, or the web-vitals attribution build, which names the element that shifted. Fixes: set `width` and `height`, or `aspect-ratio`, so space is reserved before load; reserve fixed space for ads and banners, or overlay them with fixed positioning; use `font-display` with a metric-matched fallback via `size-adjust`; and animate `transform` and `opacity`. I would also check the bfcache, since a page restored from it does not reload and shifts less. Then I verify the score in field data.",
+            "CLS adds up unexpected layout shifts, each scored by how much of the viewport moved and how far. Good is 0.1 or lower at p75. Shifts that happen within 500 ms of a user input do not count.\n\nThe usual suspects are images and iframes without dimensions, web fonts that swap in with different metrics, ads or embeds that resize their slot, content injected above existing content like a cookie or promo banner, and animations that move elements with layout properties instead of transforms.\n\nTo find them I use the Layout Shift regions in the DevTools Performance panel, or the web-vitals attribution build, which names the element that shifted. Fixes: set `width` and `height`, or `aspect-ratio`, so space is reserved before load; reserve fixed space for ads and banners, or overlay them with fixed positioning; use `font-display` with a metric-matched fallback via `size-adjust`; and animate `transform` and `opacity`. CLS is scored in session windows, so I check the worst window, not the page total. Then I verify the score in field data.",
           keyPoints: [
             'Score reflects impact fraction and distance',
             'Causes: missing dimensions, fonts, ads, injected content',
@@ -657,6 +657,58 @@ export const topic: Topic = {
         },
       ],
       takeaway: 'Version what never changes, revalidate what does, and purge by tag rather than all at once.',
+    },
+    {
+      id: 'br-bfcache',
+      title: 'Back/forward cache and unload handlers',
+      level: 'core',
+      setup: 'Analytics shows back-button navigations on the shop reload from scratch, and product wants them instant.',
+      steps: [
+        {
+          id: 'br-bfcache-1',
+          kind: 'open',
+          interviewer:
+            'Users hit Back from a product page and the listing reloads from scratch, losing scroll position. What is the back/forward cache, and how do you find out why our pages are not using it?',
+          modelAnswer:
+            "The bfcache keeps a whole page frozen in memory, DOM, JS heap and scroll position included, when the user navigates away. Back or forward then restores it instantly, with no network and no re-render. It is usually the cheapest big win for back navigations, and those are a large share of mobile traffic.\n\nPages get excluded for specific reasons. The classic ones are an `unload` handler, `Cache-Control: no-store` on the main document in some browsers and versions, an open connection such as a WebSocket or an in-flight fetch, and pages opened with a `window.opener` reference. Rules differ per browser and change over time, so I do not guess.\n\nTo debug I open DevTools, Application, Back/forward cache, and run the test. It lists the failure reasons per frame. In the field I can read `performance.getEntriesByType('navigation')[0].notRestoredReasons` where it is supported. The fixes are boring: replace `unload` with `pagehide` or `visibilitychange`, drop `no-store` where the page has no sensitive data, and close connections on `pagehide`, reopening them on `pageshow` when `event.persisted` is true.\n\nI would measure the share of back/forward navigations that were restored, and compare their LCP.",
+          keyPoints: [
+            'Restores a frozen full page, instant back navigation',
+            'Blockers: unload handlers, no-store in some browsers, open connections, opener references',
+            'Debugs with the DevTools Back/forward cache test and notRestoredReasons',
+            'Uses pagehide and pageshow with persisted instead of unload',
+            'Rules vary by browser, so verify rather than assume',
+          ],
+        },
+        {
+          id: 'br-bfcache-2',
+          kind: 'code-bug',
+          bridge: 'That is the workflow I want. This is the RUM flush code that DevTools flagged as the blocker.',
+          interviewer: 'Which line makes the page ineligible for the bfcache and is also unreliable for sending data?',
+          code: {
+            lang: 'typescript',
+            source:
+              "const queue: unknown[] = []\nfunction flush() { navigator.sendBeacon('/rum', JSON.stringify(queue)) }\nwindow.addEventListener('unload', flush)",
+          },
+          bugLines: [3],
+          explanation:
+            'An unload listener blocks the bfcache in most browsers and does not fire reliably on mobile, where tabs are often just killed in the background. Flush on visibilitychange when the state becomes hidden, which fires in both cases.',
+          fixedSource:
+            "const queue: unknown[] = []\nfunction flush() { navigator.sendBeacon('/rum', JSON.stringify(queue)) }\ndocument.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush() })",
+        },
+        {
+          id: 'br-bfcache-3',
+          kind: 'mcq',
+          bridge: 'Right. Now the other side: what breaks when a page does come back from the cache.',
+          interviewer: 'After a bfcache restore, the cart badge shows a stale count, because nothing re-ran. What is the right fix?',
+          options: [
+            { text: 'Disable the bfcache for the whole site with no-store.', why: 'That throws away the win for every page to fix one stale widget.' },
+            { text: 'Listen for pageshow and, when event.persisted is true, refresh the stale data.', why: 'Correct. A restored page does not reload or re-run scripts, but pageshow still fires with persisted set, so you refetch only what can be stale.' },
+            { text: 'Listen for DOMContentLoaded again.', why: 'DOMContentLoaded does not fire on a bfcache restore, because the document was never torn down.' },
+          ],
+          answerIndex: 1,
+        },
+      ],
+      takeaway: 'Make pages bfcache-eligible, flush on visibilitychange, and refresh stale state on pageshow when persisted.',
     },
     {
       id: 'br-eventloop',

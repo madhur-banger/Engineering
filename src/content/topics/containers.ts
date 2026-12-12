@@ -225,8 +225,8 @@ export const topic: Topic = {
           interviewer: 'Which is the biggest practical pitfall of using Alpine as the base for a Python app?',
           options: [
             {
-              text: 'Alpine uses musl instead of glibc, so many prebuilt manylinux wheels do not apply and packages compile from source',
-              why: 'Correct. Prebuilt wheels target glibc, so on musl pip often builds from source (slow builds, extra toolchain) and there can be subtle behavior differences, including DNS or performance quirks.',
+              text: 'Alpine uses musl instead of glibc, so manylinux wheels do not apply and packages without musllinux wheels compile from source',
+              why: 'Correct. manylinux wheels target glibc. Many popular packages now publish musllinux wheels, but the ones that do not force a source build (slow builds, extra toolchain), and there can be subtle behavior differences, including DNS or performance quirks. Check your dependency list before committing.',
             },
             {
               text: 'Alpine has no package manager, so nothing can be installed',
@@ -430,7 +430,7 @@ export const topic: Topic = {
           interviewer:
             'How would you build images in CI without mounting the host Docker socket, and what other layers of isolation would you add for running untrusted workloads?',
           modelAnswer:
-            "For builds, I'd avoid handing a build job the host daemon. Options: **rootless BuildKit** or Kaniko or buildah, which build from a Dockerfile without a privileged daemon, or ephemeral VM-based runners where the Docker daemon is isolated and thrown away after the job. Hosted CI runners already use throwaway VMs. Docker-in-Docker needs `--privileged`, so it's only slightly better than the socket unless the host is disposable. I'd pick based on the threat model, and for untrusted pull request builds I'd prefer ephemeral VMs.\n\nFor running untrusted workloads, containers share the host kernel, so a kernel bug can break out. I'd add **user namespaces or rootless mode** so root in the container maps to an unprivileged host user, a tight seccomp profile and AppArmor or SELinux, and for really untrusted code a sandboxed runtime like gVisor or Kata Containers, or Firecracker microVMs, which put a user-space kernel or a hypervisor boundary in the path.\n\nThe cost is performance and compatibility, so I'd only use the heavier options where the threat model justifies it.",
+            "For builds, I'd avoid handing a build job the host daemon. Options: **rootless BuildKit** or buildah (Kaniko too, though check its maintenance status, since the upstream project was archived), which build from a Dockerfile without a privileged daemon, or ephemeral VM-based runners where the Docker daemon is isolated and thrown away after the job. Hosted CI runners already use throwaway VMs. Docker-in-Docker needs `--privileged`, so it's only slightly better than the socket unless the host is disposable. I'd pick based on the threat model, and for untrusted pull request builds I'd prefer ephemeral VMs.\n\nFor running untrusted workloads, containers share the host kernel, so a kernel bug can break out. I'd add **user namespaces or rootless mode** so root in the container maps to an unprivileged host user, a tight seccomp profile and AppArmor or SELinux, and for really untrusted code a sandboxed runtime like gVisor or Kata Containers, or Firecracker microVMs, which put a user-space kernel or a hypervisor boundary in the path.\n\nThe cost is performance and compatibility, so I'd only use the heavier options where the threat model justifies it.",
           keyPoints: [
             'Avoid host socket and privileged DinD for untrusted builds',
             'Rootless BuildKit, Kaniko or buildah, or ephemeral VM runners',
@@ -458,7 +458,7 @@ export const topic: Topic = {
           interviewer:
             'Describe the main Docker network drivers and when you would use each. Include how a published port reaches a container.',
           modelAnswer:
-            "**Bridge** is the default on a single host. Each container gets its own network namespace and a virtual ethernet pair connected to a Linux bridge, with NAT for outbound traffic. **Host** removes the namespace boundary, so the container shares the host's network stack. There's no NAT overhead and no port mapping, but also no isolation and port conflicts, so I'd use it only for special cases like network tooling or very high-throughput proxies. **None** gives no networking. **Overlay** builds a VXLAN-based network across multiple hosts, which is what Swarm uses. In Kubernetes you don't choose these; a CNI plugin provides pod networking instead.\n\nFor a published port like `-p 8000:8000`, Docker sets up NAT rules on the host, DNAT in iptables or nftables, plus a userland proxy in some setups, so traffic arriving on the host port is forwarded to the container's IP. Note that these rules can bypass host firewall tools like ufw, so publishing a port binds it to all interfaces by default. I'd bind to `127.0.0.1:` when only local access is needed.\n\nFor service-to-service traffic, I use a user-defined bridge, where containers resolve each other by name through Docker's embedded DNS.",
+            "**Bridge** is the default on a single host. Each container gets its own network namespace and a virtual ethernet pair connected to a Linux bridge, with NAT for outbound traffic. **Host** removes the namespace boundary, so the container shares the host's network stack. There's no NAT overhead and no port mapping, but also no isolation and port conflicts, so I'd use it only for special cases like network tooling or very high-throughput proxies. **None** gives no networking. **Overlay** builds a VXLAN-based network across multiple hosts, which is what Swarm uses. In Kubernetes you don't choose these; a CNI plugin provides pod networking instead.\n\nFor a published port like `-p 8000:8000`, Docker sets up NAT rules on the host, DNAT in iptables or nftables, plus a userland proxy in some setups, so traffic arriving on the host port is forwarded to the container's IP. Two gotchas: these rules are inserted ahead of host firewall tools like ufw, so ufw may not block a published port, and publishing binds to all interfaces by default. I'd bind to `127.0.0.1:` when only local access is needed.\n\nFor service-to-service traffic, I use a user-defined bridge, where containers resolve each other by name through Docker's embedded DNS.",
           keyPoints: [
             'Bridge: per-container namespace, veth pair, NAT; the default on one host',
             'Host: shares host network stack, no isolation, no port mapping',
@@ -603,7 +603,7 @@ export const topic: Topic = {
           interviewer:
             'What does a good health endpoint check, and does the Dockerfile HEALTHCHECK still matter once you run on Kubernetes?',
           modelAnswer:
-            "Kubernetes **ignores** the Dockerfile `HEALTHCHECK`. It uses its own liveness, readiness and startup probes, defined on the pod. The Docker HEALTHCHECK still matters on plain Docker, compose and Swarm, where it sets the container's health status and gates `service_healthy` dependencies.\n\nFor the endpoint itself, I'd separate concerns. **Liveness** should be cheap and check only that the process is functioning, like the event loop responding, with no dependency calls. Otherwise a database blip makes the orchestrator restart every healthy pod, which turns a small outage into a large one. **Readiness** can include critical dependencies, such as whether the pool can get a connection, so traffic is withheld from a pod that cannot serve. Keep both fast, with short timeouts, and don't do heavy queries on every probe.\n\nSlow-starting apps need a startup probe or a generous initial delay, so liveness doesn't kill them while they warm up. I'd verify by deliberately breaking the database and confirming pods go unready without restarting, and watching restart counts.",
+            "Kubernetes **ignores** the Dockerfile `HEALTHCHECK`. It uses its own liveness, readiness and startup probes, defined on the pod. The Docker HEALTHCHECK still matters on plain Docker, compose and Swarm, where it sets the container's health status and gates `service_healthy` dependencies.\n\nFor the endpoint itself, I'd separate concerns. **Liveness** should be cheap and check only that the process is functioning, like the event loop responding, with no dependency calls. Otherwise a database blip makes the orchestrator restart every healthy pod, which turns a small outage into a large one. **Readiness** can include critical dependencies, such as whether the pool can get a connection, so traffic is withheld from a pod that cannot serve. Be careful with a shared database though: if every pod fails readiness at once, you've turned a DB blip into a full outage, so some teams check only dependencies that are local to the pod. Keep both fast, with short timeouts, and don't do heavy queries on every probe.\n\nSlow-starting apps need a startup probe or a generous initial delay, so liveness doesn't kill them while they warm up. I'd verify by deliberately breaking the database and confirming pods go unready without restarting, and watching restart counts.",
           keyPoints: [
             'Kubernetes ignores Dockerfile HEALTHCHECK and uses its own probes',
             'HEALTHCHECK is still used by Docker, compose and Swarm',
@@ -708,7 +708,7 @@ export const topic: Topic = {
             lang: 'yaml',
             caption: 'Nightly rescan of the deployed tag in GitHub Actions.',
             source:
-              'on:\n  schedule:\n    - cron: "0 3 * * *"\njobs:\n  rescan:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: aquasecurity/trivy-action@master\n        with:\n          image-ref: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/myapi:prod\n          severity: HIGH,CRITICAL\n          ignore-unfixed: true\n          exit-code: "1"',
+              'on:\n  schedule:\n    - cron: "0 3 * * *"\njobs:\n  rescan:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: aquasecurity/trivy-action@<pinned-commit-sha>\n        with:\n          image-ref: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/myapi:prod\n          severity: HIGH,CRITICAL\n          ignore-unfixed: true\n          exit-code: "1"',
           },
         },
       ],
@@ -979,6 +979,78 @@ export const topic: Topic = {
       ],
       takeaway:
         'Measure cold and warm builds honestly, record tool versions, and interpret scanner counts as a reduction in surface, not as a security score. Keep the table, and the caveats, for the interview.',
+    },
+
+    // ───────────────────────── L. Multi-arch images ─────────────────────────
+    {
+      id: 'ctr-multiarch',
+      title: 'Multi-architecture images and exec format error',
+      level: 'core',
+      setup:
+        'Your team is moving part of a cluster to Arm nodes while developers build on Apple Silicon laptops and CI runs on amd64.',
+      steps: [
+        {
+          id: 'ctr-multiarch-1',
+          kind: 'open',
+          interviewer:
+            "After adding Arm nodes, some pods crash with 'exec format error', and a teammate's laptop-built image runs locally but not in the cluster. What is happening and how do you fix it properly?",
+          modelAnswer:
+            "That error means the kernel was asked to run a binary built for a different CPU architecture. An image is built for one platform, and a laptop on Apple Silicon quietly produces linux/arm64 while the old nodes are amd64, or the other way round.\n\nThe proper fix is a **multi-platform image**: one tag that points at an OCI image index, a manifest list, with one image per platform. The container runtime pulls the entry matching the node, so the same tag works everywhere. I build it with `docker buildx build --platform linux/amd64,linux/arm64 --push`, because a multi-platform result can't be loaded into the local image store with the classic driver, it has to go to a registry.\n\nThe cost is build time. Emulating the other architecture with QEMU works but is often several times slower, so for anything heavy I'd use native builders for each platform, or cross-compile in the build stage using `--platform=$BUILDPLATFORM` and the `TARGETARCH` arg. Python and Node dependencies need a check too: a package with no arm64 wheel compiles from source and may fail.\n\nTo verify, I run `docker buildx imagetools inspect` on the tag and confirm both platforms exist, then smoke-test on a node of each type. Until the rollout is done I'd keep a `nodeSelector` on `kubernetes.io/arch` for anything not yet multi-arch.",
+          keyPoints: [
+            'exec format error means a binary for the wrong CPU architecture',
+            'Fix with a multi-platform image: one tag pointing at an image index',
+            'buildx --platform with --push; emulation is slow, so use native or cross-compile builders',
+            'Check dependencies for arm64 wheels or builds',
+            'Verify with imagetools inspect and use kubernetes.io/arch during the transition',
+          ],
+          code: {
+            lang: 'bash',
+            caption: 'Build both platforms, push one tag, confirm the index.',
+            source:
+              'docker buildx build --platform linux/amd64,linux/arm64 -t "$REF:$SHA" --push .\ndocker buildx imagetools inspect "$REF:$SHA"',
+          },
+        },
+        {
+          id: 'ctr-multiarch-2',
+          kind: 'code-fill',
+          bridge: 'Right. Write the build so a single tag serves both node types.',
+          interviewer: 'Fill in the platform list and the flag that publishes a multi-platform result to the registry.',
+          lang: 'bash',
+          template:
+            'docker buildx build --platform ___ -t "$REF:$SHA" ___ .',
+          blanks: [['linux/amd64,linux/arm64', 'linux/arm64,linux/amd64'], ['--push']],
+          explanation:
+            '--platform takes a comma-separated list, and --push sends the manifest list and every platform image to the registry. The classic local image store cannot hold a multi-platform result, which is why --load does not work here.',
+        },
+        {
+          id: 'ctr-multiarch-3',
+          kind: 'mcq',
+          bridge: 'Good. The build is slow now, so tell me what you would do about it.',
+          interviewer:
+            'Your arm64 build under QEMU emulation takes four times longer than amd64, mostly compiling dependencies. What is the best first move?',
+          options: [
+            {
+              text: 'Add --no-cache so the emulated steps run cleanly.',
+              why: 'Disabling the cache makes it slower. The cost is emulation, not stale layers.',
+            },
+            {
+              text: 'Build each platform on a native runner, or cross-compile in the builder stage, then merge into one manifest list.',
+              why: 'Correct. Native arm64 runners or cross-compilation with BUILDPLATFORM and TARGETARCH avoid instruction emulation, and the platform images are combined into one tag.',
+            },
+            {
+              text: 'Ship only amd64 and let the Arm nodes emulate it at runtime.',
+              why: 'Containers share the host kernel and do not emulate CPUs by default. The pod fails with exec format error instead of running.',
+            },
+            {
+              text: 'Switch the base image to latest so it is multi-arch.',
+              why: 'Most official base images are already multi-arch, and latest is a mutable tag. It does not change how your own build steps run.',
+            },
+          ],
+          answerIndex: 1,
+        },
+      ],
+      takeaway:
+        'exec format error is an architecture mismatch: publish one tag backed by a multi-platform index, build natively or cross-compile instead of emulating, and verify with imagetools inspect.',
     },
   ],
 }
