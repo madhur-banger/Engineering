@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
-const code = z.object({
-  lang: z.enum(['python', 'typescript', 'tsx', 'sql', 'hcl', 'yaml', 'bash', 'text']),
+export const codeSnippet = z.object({
+  lang: z.enum(['python', 'typescript', 'tsx', 'sql', 'hcl', 'yaml', 'bash', 'json', 'toml', 'dockerfile', 'text']),
   source: z.string().min(1),
   caption: z.string().optional(),
 })
@@ -18,13 +18,13 @@ export const openStep = z.object({
   kind: z.literal('open'),
   modelAnswer: z.string().min(80),
   keyPoints: z.array(z.string().min(3)).min(2).max(7),
-  code: code.optional(),
+  code: codeSnippet.optional(),
 })
 
 export const mcqStep = z.object({
   ...base,
   kind: z.literal('mcq'),
-  code: code.optional(),
+  code: codeSnippet.optional(),
   options: z.array(z.object({ text: z.string().min(1), why: z.string().min(10) })).min(3).max(5),
   answerIndex: z.number().int().min(0),
 }).refine((s) => s.answerIndex < s.options.length, { message: 'answerIndex out of range' })
@@ -39,7 +39,7 @@ export const onewordStep = z.object({
 export const codeBugStep = z.object({
   ...base,
   kind: z.literal('code-bug'),
-  code,
+  code: codeSnippet,
   bugLines: z.array(z.number().int().min(1)).min(1),
   explanation: z.string().min(20),
   fixedSource: z.string().optional(),
@@ -50,7 +50,7 @@ export const codeBugStep = z.object({
 export const codeFillStep = z.object({
   ...base,
   kind: z.literal('code-fill'),
-  lang: code.shape.lang,
+  lang: codeSnippet.shape.lang,
   template: z.string().min(1),
   blanks: z.array(z.array(z.string().min(1)).min(1)).min(1),
   explanation: z.string().min(20),
@@ -91,7 +91,7 @@ export type CodeBugStep = z.infer<typeof codeBugStep>
 export type CodeFillStep = z.infer<typeof codeFillStep>
 export type Chain = z.infer<typeof chainSchema>
 export type Topic = z.infer<typeof topicSchema>
-export type CodeSnippet = z.infer<typeof code>
+export type CodeSnippet = z.infer<typeof codeSnippet>
 
 export interface TopicStub {
   number: number

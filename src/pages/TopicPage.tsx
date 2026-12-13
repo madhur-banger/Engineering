@@ -1,5 +1,6 @@
 import { Link, useParams } from 'react-router-dom'
 import { topicBySlug } from '../content'
+import { guideBySlug } from '../content/guides'
 import { verticalOfSlug } from '../content/verticals'
 import { useProgress } from '../lib/store'
 
@@ -10,6 +11,7 @@ export function TopicPage() {
   const topic = topicBySlug(slug)
   const p = useProgress()
   const vertical = verticalOfSlug(slug)
+  const guide = guideBySlug(slug)
   if (!topic) return <p className="empty">That topic isn't written yet. <Link to="/">Back</Link></p>
 
   return (
@@ -23,6 +25,14 @@ export function TopicPage() {
           <p className="lede">{topic.blurb}</p>
         </div>
       </header>
+      {guide && (
+        <Link to={`/topic/${slug}/guide`} className="guide-card">
+          <span className="eyebrow">Start here · about {guide.readingMinutes} min read</span>
+          <h3>Read the guide</h3>
+          <p>{guide.sections.length} sections with worked examples, real code and sources. Read it first, then practise below.</p>
+        </Link>
+      )}
+      {guide && <h2 className="practice-head">Practice questions</h2>}
       <div className="chain-list">
         {topic.chains.map((c, i) => {
           const prog = p.chains[c.id]

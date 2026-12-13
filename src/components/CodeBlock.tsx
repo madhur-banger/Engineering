@@ -15,6 +15,8 @@ function commentPattern(lang: CodeSnippet['lang']): string {
     case 'python':
     case 'yaml':
     case 'bash':
+    case 'toml':
+    case 'dockerfile':
       return '#.*$'
     case 'sql':
       return '--.*$'
