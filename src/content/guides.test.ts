@@ -5,10 +5,10 @@ import { ROADMAP } from './roadmap'
 const modules = import.meta.glob<{ guide: unknown }>('./guides/*.ts', { eager: true })
 const entries = Object.entries(modules)
 
-const tier8 = ROADMAP.filter((t) => t.tier.startsWith('Tier 8'))
+const tier8 = ROADMAP.filter((t) => t.tier.startsWith('Tier 8') || /^Tier [A-D] /.test(t.tier) || t.tier === 'Flagship project')
 
 describe('guides', () => {
-  it('every Tier 8 topic has a guide', () => {
+  it('every Tier 8 and Vertical 2 topic has a guide', () => {
     const have = new Set(entries.map(([, m]) => (m.guide as { slug: string }).slug))
     const missing = tier8.filter((t) => !have.has(t.slug)).map((t) => t.slug)
     expect(missing).toEqual([])

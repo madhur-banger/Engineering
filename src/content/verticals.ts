@@ -1,4 +1,4 @@
-import { JOBS, PROJECTS, ROADMAP } from './roadmap'
+import { FLAGSHIP, JOBS, PROJECTS, ROADMAP } from './roadmap'
 import type { TopicStub } from './schema'
 
 export type VerticalId = 'engineering' | 'agentic' | 'rl' | 'interviews'
@@ -15,6 +15,7 @@ export interface Vertical {
 }
 
 const isRl = (t: TopicStub) => t.tier.startsWith('Tier 8')
+const isAgentic = (t: TopicStub) => /^Tier [A-D] /.test(t.tier) || t.tier === FLAGSHIP
 const isInterviews = (t: TopicStub) => t.tier === JOBS || t.tier === PROJECTS
 
 export const VERTICALS: Vertical[] = [
@@ -25,16 +26,16 @@ export const VERTICALS: Vertical[] = [
     emoji: '🛠️',
     blurb: 'Backend, infrastructure, cloud, DevOps, security and frontend, plus the Python, TypeScript, FastAPI and Express fundamentals behind them.',
     available: true,
-    owns: (t) => !isRl(t) && !isInterviews(t),
+    owns: (t) => !isRl(t) && !isInterviews(t) && !isAgentic(t),
   },
   {
     id: 'agentic',
     number: 2,
     title: 'Agentic engineering',
     emoji: '🤖',
-    blurb: 'Building and operating AI agents: tools, MCP, harnesses, guardrails and agent evaluation.',
-    available: false,
-    owns: () => false,
+    blurb: 'Agent = model + harness. Build and run AI agents from zero to production: tools, context, harnesses, evals, security, RAG, durable orchestration and deployment.',
+    available: true,
+    owns: isAgentic,
   },
   {
     id: 'rl',

@@ -1,6 +1,8 @@
 import { Link, useParams } from 'react-router-dom'
 import { topicBySlug } from '../content'
 import { guideBySlug } from '../content/guides'
+import { groupById } from '../content/groups'
+import { ROADMAP } from '../content/roadmap'
 import { verticalOfSlug } from '../content/verticals'
 import { useProgress } from '../lib/store'
 
@@ -12,11 +14,12 @@ export function TopicPage() {
   const p = useProgress()
   const vertical = verticalOfSlug(slug)
   const guide = guideBySlug(slug)
+  const group = groupById(ROADMAP.find((t) => t.slug === slug)?.group ?? '')
   if (!topic) return <p className="empty">That topic isn't written yet. <Link to="/">Back</Link></p>
 
   return (
     <>
-      <Link to={vertical ? `/v/${vertical.id}` : '/'} className="back">← {vertical ? vertical.title : 'All verticals'}</Link>
+      <Link to={group ? `/group/${group.id}` : vertical ? `/v/${vertical.id}` : '/'} className="back">← {group ? group.title : vertical ? vertical.title : 'All verticals'}</Link>
       <header className="topic-head fade-up">
         <span className="emoji big">{topic.emoji}</span>
         <div>
@@ -29,10 +32,10 @@ export function TopicPage() {
         <Link to={`/topic/${slug}/guide`} className="guide-card">
           <span className="eyebrow">Start here · about {guide.readingMinutes} min read</span>
           <h3>Read the guide</h3>
-          <p>{guide.sections.length} sections with worked examples, real code and sources. Read it first, then practise below.</p>
+          <p>{guide.sections.length} sections with worked examples, real code and sources.{topic.chains.length > 0 ? ' Read it first, then practise below.' : ''}</p>
         </Link>
       )}
-      {guide && <h2 className="practice-head">Practice questions</h2>}
+      {guide && topic.chains.length > 0 && <h2 className="practice-head">Practice questions</h2>}
       <div className="chain-list">
         {topic.chains.map((c, i) => {
           const prog = p.chains[c.id]

@@ -2,6 +2,7 @@ import { Link, NavLink, Route, Routes } from 'react-router-dom'
 import { dueStepIds } from './lib/progress'
 import { useProgress } from './lib/store'
 import { ChainPage } from './pages/ChainPage'
+import { GroupPage } from './pages/GroupPage'
 import { GuidePage } from './pages/GuidePage'
 import { Home } from './pages/Home'
 import { Mock } from './pages/Mock'
@@ -27,6 +28,7 @@ export function App() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/v/:id" element={<VerticalPage />} />
+          <Route path="/group/:id" element={<GroupPage />} />
           <Route path="/topic/:slug" element={<TopicPage />} />
           <Route path="/topic/:slug/guide" element={<GuidePage />} />
           <Route path="/chain/:id" element={<ChainPage />} />

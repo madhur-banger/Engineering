@@ -75,12 +75,13 @@ export const chainSchema = z
 
 export const topicSchema = z.object({
   slug: z.string().regex(/^[a-z0-9-]+$/),
-  number: z.number().int().min(1).max(60),
+  number: z.number().int().min(1).max(200),
   title: z.string(),
   tier: z.string(),
   emoji: z.string(),
   blurb: z.string(),
-  chains: z.array(chainSchema).min(1),
+  /** Empty for guide-only topics (Vertical 2); every other topic needs practice chains. */
+  chains: z.array(chainSchema),
 })
 
 export type Step = z.infer<typeof stepSchema>
@@ -100,4 +101,6 @@ export interface TopicStub {
   tier: string
   emoji: string
   blurb: string
+  /** Topics sharing a group render as one card on their vertical page and open a hub page. */
+  group?: string
 }

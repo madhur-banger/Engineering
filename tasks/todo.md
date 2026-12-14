@@ -29,3 +29,11 @@
 - [ ] User must fill every `[confirm: ...]` (role, dates, team size, what the client saw) for Mercor and ChefPulse.
 - [ ] Unverified: Gemini 2.5 Flash thinking/2048-token cap, google-generativeai deprecation, top-k/top-p order, default NMS IoU by Ultralytics version, thread-pool size formula.
 - [ ] Not pushed: commits after a3422b6 are local on feat/guides-and-interviews.
+
+## Update 2026-12-15
+- [x] Deep Research Agent (Projects): 30 chains + 16-section guide.
+- [x] AstriX (Projects, one card -> /group/astrix hub with 9 parts): each part has a guide and 22-27 practice chains. src/content/groups.ts, GroupPage.
+- [x] Vertical 2 live: 23 guide-only topics (22 roadmap topics + flagship), Tier A-D headings. Schema allows chains: [] and topic number up to 200.
+- [ ] Possible bug in the user's AstriX code: member.service.ts catches Postgres 23505 via error.code, but drizzle-orm 0.45.2 wraps it in DrizzleQueryError (code lives in .cause). Unverified at runtime; not fixed (repo read-only for us).
+- [ ] User must fill every `[confirm: ...]` in Mercor, ChefPulse, Deep Research Agent, AstriX content.
+- [ ] Not pushed: commits after 314208b are local on feat/guides-and-interviews.

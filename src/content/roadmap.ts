@@ -8,6 +8,11 @@ const T5 = 'Tier 5 · Frontend depth'
 const T6 = 'Tier 6 · Interview craft'
 const T7 = 'Tier 7 · Language & framework fundamentals'
 const T8 = 'Tier 8 · RL environments, evals & red teaming'
+export const TIER_A = 'Tier A · Core skills (learn these first)'
+export const TIER_B = 'Tier B · Building real systems'
+export const TIER_C = 'Tier C · Production and platform'
+export const TIER_D = 'Tier D · Later, or only if your path needs it'
+export const FLAGSHIP = 'Flagship project'
 export const JOBS = 'Jobs'
 export const PROJECTS = 'Projects'
 
@@ -58,4 +63,37 @@ export const ROADMAP: TopicStub[] = [
   { number: 45, slug: 'mercor-experience', title: 'Mercor: restoring legacy repos and grading frontier models', tier: JOBS, emoji: '🧰', blurb: 'Your AI training and evaluation contract: environment forensics, Docker baselines, rubric scoring, and every follow-up an interviewer will ask.' },
   { number: 46, slug: 'chefpulse-unternehmertum', title: 'ChefPulse: AI for a combi oven (UnternehmerTUM x Marmon)', tier: JOBS, emoji: '🍳', blurb: 'Cooking-program prediction for a commercial combi oven: Gemini, YOLO, history, a verifying agent, a regressor fallback, and a benchmark you can defend.' },
   { number: 44, slug: 'verity-builds', title: 'Defending your builds (Verity)', tier: PROJECTS, emoji: '🔬', blurb: 'Walk through a grader-attack lab, an env server and a judge harness.' },
+  { number: 47, slug: 'deep-research-agent', title: 'Deep Research Agent: a durable, citation-checked LangGraph service', tier: PROJECTS, emoji: '🔎', blurb: 'Guardrails, parallel researchers, a critic loop, checkpointed runs, a budget guard, and a simulation harness that measures failure behaviour.' },
+  { number: 48, slug: 'astrix-overview', group: 'astrix', title: 'AstriX 0: Project story, architecture and flows', tier: PROJECTS, emoji: '⭐', blurb: 'Pitches, feature inventory, stack rationale, data model, environments, ten traced request flows, and the project-level questions.' },
+  { number: 49, slug: 'astrix-auth-sessions', group: 'astrix', title: 'AstriX 1: Auth, sessions and Redis', tier: PROJECTS, emoji: '🔐', blurb: 'JWT plus rotating refresh tokens, server-side sessions, one-time tokens, OAuth, and Redis-backed rate limiting.' },
+  { number: 50, slug: 'astrix-data-rbac', group: 'astrix', title: 'AstriX 2: Data, RBAC and services', tier: PROJECTS, emoji: '🗄️', blurb: 'Postgres and Drizzle schema, transactions, roles and permissions, and the service layer.' },
+  { number: 51, slug: 'astrix-api-observability', group: 'astrix', title: 'AstriX 3: API layer and observability', tier: PROJECTS, emoji: '📡', blurb: 'The Express middleware pipeline, validation, error handling, logging, metrics and health checks.' },
+  { number: 52, slug: 'astrix-frontend-state', group: 'astrix', title: 'AstriX 4: Frontend architecture, state and data', tier: PROJECTS, emoji: '⚛️', blurb: 'Routing, Zustand, TanStack Query and axios interceptors in the React SPA.' },
+  { number: 53, slug: 'astrix-frontend-ui', group: 'astrix', title: 'AstriX 5: Frontend UI, forms and resilience', tier: PROJECTS, emoji: '🧩', blurb: 'Components, forms, error boundaries and the Vite build.' },
+  { number: 54, slug: 'astrix-infra-aws', group: 'astrix', title: 'AstriX 6: Infrastructure with Terraform and AWS', tier: PROJECTS, emoji: '☁️', blurb: 'VPC, ALB, ECS Fargate, CloudFront and S3, SSM and IAM.' },
+  { number: 55, slug: 'astrix-cicd-security', group: 'astrix', title: 'AstriX 7: CI/CD, Docker, deploys and supply-chain security', tier: PROJECTS, emoji: '🚢', blurb: 'GitHub Actions workflows, OIDC, image scanning, rollbacks and supply-chain controls.' },
+  { number: 56, slug: 'astrix-testing-cross', group: 'astrix', title: 'AstriX 8: Testing and cross-layer questions', tier: PROJECTS, emoji: '🧪', blurb: 'The real test suite, plus system-design, security, reliability and behavioural questions across layers.' },
+  { number: 57, slug: 'agent-llm-mental-model', title: 'A working mental model of LLMs', tier: TIER_A, emoji: '🧠', blurb: 'Highest priority. Tokens, context windows, sampling, hallucination, reasoning models, prompt caching and model tiers.' },
+  { number: 58, slug: 'agent-model-apis', title: 'Model APIs: tool calling, structured output, streaming', tier: TIER_A, emoji: '🔌', blurb: 'Highest priority. The stateless message API, the tool-calling loop, schema-constrained output, streaming, retries and cost controls.' },
+  { number: 59, slug: 'agent-prompting', title: 'Prompting as engineering', tier: TIER_A, emoji: '✍️', blurb: 'High priority. System prompt anatomy, structure, examples, prompts as versioned code, and optimizers.' },
+  { number: 60, slug: 'agent-loop-tools', title: 'The agent loop and tool design', tier: TIER_A, emoji: '🔁', blurb: 'Highest priority. Build the loop from scratch, workflows vs agents, stopping rails, and designing tools for a model.' },
+  { number: 61, slug: 'agent-context', title: 'Context engineering', tier: TIER_A, emoji: '🪟', blurb: 'Highest priority. Selection, compression, offloading, isolation and cache-friendly layout for long tasks.' },
+  { number: 62, slug: 'agent-harness', title: 'Harness engineering', tier: TIER_A, emoji: '🧰', blurb: 'Highest priority. Guides and sensors, verification loops, hooks, permissions and the ratchet principle.' },
+  { number: 63, slug: 'agent-mcp-skills', title: 'MCP and skills', tier: TIER_A, emoji: '🔗', blurb: 'High priority. MCP architecture and primitives, building servers, auth, context cost, security, and skills.' },
+  { number: 64, slug: 'agent-evals', title: 'Evals for agents', tier: TIER_A, emoji: '📏', blurb: 'Highest priority. Levels of evaluation, graders, pass@k vs pass^k, error analysis, datasets and CI gating.' },
+  { number: 65, slug: 'agent-observability', title: 'Observability and telemetry for agents', tier: TIER_A, emoji: '📈', blurb: 'High priority. Traces, OpenTelemetry for GenAI, what to record, metrics, alerting and closing the loop.' },
+  { number: 66, slug: 'agent-security', title: 'Agent security and guardrails', tier: TIER_A, emoji: '🛡️', blurb: 'Highest priority. Prompt injection, the lethal trifecta, the OWASP agentic Top 10, layered defence and red teaming.' },
+  { number: 67, slug: 'agent-rag', title: 'RAG, the modern version', tier: TIER_B, emoji: '📚', blurb: 'High priority. Parsing, chunking, hybrid search, reranking, agentic RAG, access control and evaluating retrieval.' },
+  { number: 68, slug: 'agent-memory', title: 'Memory', tier: TIER_B, emoji: '🗂️', blurb: 'Medium-high priority. Memory types, write and read policy, maintenance, privacy and poisoning.' },
+  { number: 69, slug: 'agent-orchestration', title: 'Workflows, orchestration and durable execution', tier: TIER_B, emoji: '⛓️', blurb: 'High priority. Graphs, durable execution, human-in-the-loop, idempotency, sagas and async agents.' },
+  { number: 70, slug: 'agent-multi', title: 'Multi-agent systems', tier: TIER_B, emoji: '🕸️', blurb: 'Medium priority. When splitting helps, orchestrator-worker and handoff patterns, failure modes and honest evaluation.' },
+  { number: 71, slug: 'agent-reliability', title: 'Reliability, cost and latency engineering', tier: TIER_B, emoji: '⚙️', blurb: 'High priority. Failure taxonomy, defences, cost and latency levers, SLOs and safe model upgrades.' },
+  { number: 72, slug: 'agent-sandboxing', title: 'Sandboxing, code execution, computer and browser use', tier: TIER_B, emoji: '📦', blurb: 'Medium-high priority. Isolation options, controls, the code interpreter pattern, browser and computer-use agents.' },
+  { number: 73, slug: 'agent-voice', title: 'Voice agents', tier: TIER_B, emoji: '🎙️', blurb: 'Medium priority. Cascaded vs realtime, the latency budget, turn-taking, barge-in, telephony and evaluation.' },
+  { number: 74, slug: 'agent-deploy', title: 'Deploying agent systems', tier: TIER_C, emoji: '🚀', blurb: 'High priority. Queue-and-worker architecture, streaming, model gateways, multi-tenancy and CI/CD for prompts.' },
+  { number: 75, slug: 'agent-governance', title: 'Identity, permissions and governance', tier: TIER_C, emoji: '🪪', blurb: 'Medium-high priority. Agent identity, delegated access, policy engines, approvals, audit and regulation awareness.' },
+  { number: 76, slug: 'agent-cost-routing', title: 'Cost, model selection and routing', tier: TIER_C, emoji: '💰', blurb: 'High priority. Unit economics, routing and cascading, caching, batching, budgets and reading pricing.' },
+  { number: 77, slug: 'agent-finetuning', title: 'Fine-tuning, distillation and open models', tier: TIER_D, emoji: '🔧', blurb: 'Low priority for now. When it makes sense, LoRA, DPO, distillation, data quality and serving.' },
+  { number: 78, slug: 'agent-ecosystem', title: 'Frameworks and ecosystem map', tier: TIER_D, emoji: '🗺️', blurb: 'Reference. Provider SDKs, LangGraph, Pydantic AI, DSPy, voice, retrieval, observability and what to skip.' },
+  { number: 79, slug: 'agent-flagship', title: 'The flagship project and study order', tier: FLAGSHIP, emoji: '🏁', blurb: 'Build one agent product that touches most of this vertical, with the 20-week study order and the measured before-and-after write-up.' },
 ]
