@@ -56,5 +56,6 @@ export const ROADMAP: TopicStub[] = [
   { number: 42, slug: 'red-teaming', title: 'Red teaming & safety evals', tier: T8, emoji: '🛑', blurb: 'Scoping, method, tooling, reporting, and dangerous-capability evals.' },
   { number: 43, slug: 'ecosystem-careers', title: 'Ecosystem, tools & careers', tier: T8, emoji: '🧭', blurb: 'Vendors, open-source frameworks, builders, and how people get in.' },
   { number: 45, slug: 'mercor-experience', title: 'Mercor: restoring legacy repos and grading frontier models', tier: JOBS, emoji: '🧰', blurb: 'Your AI training and evaluation contract: environment forensics, Docker baselines, rubric scoring, and every follow-up an interviewer will ask.' },
+  { number: 46, slug: 'chefpulse-unternehmertum', title: 'ChefPulse: AI for a combi oven (UnternehmerTUM x Marmon)', tier: JOBS, emoji: '🍳', blurb: 'Cooking-program prediction for a commercial combi oven: Gemini, YOLO, history, a verifying agent, a regressor fallback, and a benchmark you can defend.' },
   { number: 44, slug: 'verity-builds', title: 'Defending your builds (Verity)', tier: PROJECTS, emoji: '🔬', blurb: 'Walk through a grader-attack lab, an env server and a judge harness.' },
 ]

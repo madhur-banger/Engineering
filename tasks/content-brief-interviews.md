@@ -20,3 +20,12 @@ First person, plain, specific, concise: 20-45 seconds spoken per answer, then a 
 
 ## Style of the questions
 Interviewers escalate: opener, then follow-ups that probe why, how do you know, what if, what would you do differently, what did it cost, how would you scale it, how do you know you were right. Include skeptical ones ("isn't pinning just hiding the problem?", "95% of what?", "how do you know the other 5% weren't your fault?", "why does that matter for model evaluation?", "how do you prevent reward hacking in a coding eval?", "how would you automate this across 1,000 repos?").
+
+## Addendum: the ChefPulse job (UnternehmerTUM x Marmon Holdings combi-oven business)
+Source canon: the user's own generated deep-dive (6,486 lines, real code from their repo, Q1-Q37 plus Theory A-H, rapid fire, traps, behavioural): `/Users/madhur/Library/Application Support/orca/agent-session-attachments/7e9e8d45-7630-4d05-a988-65ec7e963fff/orca-paste-1797264879509-8fd67dbd-21b1-4599-928a-d297ef40d226.txt` (read it ALL with the Read tool in slices of about 1,500 lines using offset/limit; it is large) and `tasks/chefpulse-claims-register.md`. They are the canon for what the system does and what the numbers are.
+- Every accuracy/load number is from a SYNTHETIC evaluation with a SIMULATED LLM. Whenever a number appears in a spoken answer it carries that label in the same sentence. Never present a synthetic number as production performance. The doc already says "never say them without that label"; enforce it.
+- The user's real role, title, dates, team size and what the client actually saw in production are NOT in the sources. Do not invent them. Use `[confirm: ...]` in coaching text. Use "we" for team work and "I" only for things the doc states the author did.
+- Confidentiality: client is a named industrial group; coach on what is safe to say (architecture, techniques, labelled synthetic results) versus client-internal data, recipes, customer names, and any real production figures.
+- Where the doc cites general knowledge flagged "(approx.; check)" (e.g. YOLOv8n parameter count and mAP), verify it against Ultralytics docs or soften it.
+- Keep the doc's honesty (it admits unused config, untested real-key paths, untuned thresholds): honest limits make the answers credible, keep them.
+- Correct anything technically wrong in the doc, in the coaching text.

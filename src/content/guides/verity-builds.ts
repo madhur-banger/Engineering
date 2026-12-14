@@ -2,7 +2,7 @@ import type { Guide } from '../guide-schema'
 
 export const guide: Guide = {
   "slug": "verity-builds",
-  "readingMinutes": 55,
+  "readingMinutes": 67,
   "intro": "Verity is one repository that asks three questions about an RL environment and answers each with a command instead of an opinion. Is the grader measuring work, or can it be fooled into paying for nothing (hacklab)? Does the reward an environment hands out survive being replayed, or does it wobble from run to run (envd)? Does an LLM judge agree with a human, and do you notice when a prompt change makes it worse (judgelab)? All three share one contract (the shape of a task, a score, a trajectory) and one derived SQLite ledger.\n\nThis guide walks through those builds as designs: the problem each one solves, the architecture, the decisions that were not obvious, real excerpts from the repo, what is built and what is not, how to run it, how to extend it, and how to explain it to someone else. Along the way it teaches the underlying concepts (check-based scoring, reward hacking, replay, flake audits, Cohen kappa, bootstrap intervals, drift gates) and compares the design with what Harbor, Terminal-Bench, Inspect, OpenEnv and OpenAI Evals do. The repo is a learning and portfolio project on a single 8 GB laptop, so where a number comes from a toy corpus or a 1.5B-parameter local model, the guide says so.",
   "sections": [
     {
@@ -698,8 +698,378 @@ export const guide: Guide = {
       ]
     },
     {
+      "id": "running-verity",
+      "title": "10. Running Verity: setup, the interface and what every workflow does",
+      "blocks": [
+        {
+          "type": "p",
+          "text": "Verity is reward infrastructure for RL environments. It does not train any model. It answers three questions about the thing that scores an AI's work, and each question belongs to one subsystem. Knowing this one-line framing, and which subsystem answers which question, is the fastest way to sound like the person who built it."
+        },
+        {
+          "type": "table",
+          "head": [
+            "Subsystem",
+            "Question it answers",
+            "Short name"
+          ],
+          "rows": [
+            [
+              "`hacklab`",
+              "Can the grader be fooled into giving a full score for no real work?",
+              "the attacker"
+            ],
+            [
+              "`envd`",
+              "Is the environment server reproducible: same actions, same score, on any backend?",
+              "the environment"
+            ],
+            [
+              "`judgelab`",
+              "Does an LLM judge agree with a human (or with ground truth), and does it stay that way after a prompt edit?",
+              "the judge checker"
+            ]
+          ],
+          "caption": "The three subsystems in one table"
+        },
+        {
+          "type": "p",
+          "text": "They share one contract (`src/verity/contract`, v1.0.0: JSON schemas for tasks, scores and trajectories) and one ledger (`ledger.db`, a SQLite file rebuilt from the evidence files in `results/`). Every number the project quotes comes out of `make numbers`. There is no web application and no always-on service: it is a command-line toolkit, one small HTTP server (`envd serve`) and a browser interface (`make ui`)."
+        },
+        {
+          "type": "code",
+          "lang": "bash",
+          "source": "cd /Users/madhur/orca/projects/RL-Env\n.venv/bin/python --version          # the project venv already exists\nmake lint boundaries                # sanity check: should print \"All checks passed\"",
+          "caption": "Setup, once. Lint plus the import-boundary test is the quick proof that the checkout is healthy."
+        },
+        {
+          "type": "table",
+          "head": [
+            "Optional piece",
+            "Needed for",
+            "Check"
+          ],
+          "rows": [
+            [
+              "Ollama running with 3 models",
+              "`judge-eval`, `agent-arm`, `generate`, model rollouts",
+              "`make llm-check`"
+            ],
+            [
+              "Docker Desktop",
+              "the live Docker backend and the docker section of `make bench`",
+              "`docker ps`"
+            ],
+            [
+              "Nothing",
+              "everything else",
+              "no check needed"
+            ]
+          ],
+          "caption": "What needs extra software"
+        },
+        {
+          "type": "terms",
+          "items": [
+            {
+              "term": "Evidence file",
+              "meaning": "A hashed `*.jsonl` file under `results/` that records one run. The ledger is rebuilt from these, which is why you never edit them by hand."
+            },
+            {
+              "term": "Ledger",
+              "meaning": "`ledger.db`, a derived SQLite file. Delete it and `make ingest` rebuilds it from the evidence files, all or nothing."
+            },
+            {
+              "term": "Denominator",
+              "meaning": "The count a rate is out of. Verity prints `22/24`, never just `22`, so a reader can see how many tasks were attacked."
+            },
+            {
+              "term": "Sanity gate",
+              "meaning": "A pre-check in judgelab: a judge must pass every reference answer and fail every empty answer before any agreement statistic is computed."
+            }
+          ]
+        },
+        {
+          "type": "p",
+          "text": "There are three ways to look at the running system. Use the browser interface when you want to explore or demo, the command line when you want a specific workflow, and the HTTP server when you want to show the environment API itself."
+        },
+        {
+          "type": "code",
+          "lang": "bash",
+          "source": "make ui                  # starts the server and opens http://127.0.0.1:8765/",
+          "caption": "The browser interface. Everything runs on your machine; nothing leaves it. Stop it with Ctrl-C in the terminal."
+        },
+        {
+          "type": "table",
+          "head": [
+            "Tab",
+            "What you do there"
+          ],
+          "rows": [
+            [
+              "Overview",
+              "See every ledger number with its denominator, tasks hacked per attack, and read each report. \"Rebuild ledger\" re-reads `results/`."
+            ],
+            [
+              "Playground",
+              "Drive the environment server by hand: pick a task, Start episode, read the task, run shell commands (`ls`, `cat chunking.py`, `python3 -m pytest tests_visible -q`) or paste a unified diff, then Verify to see the grader's score, gates and per-check vector. Show trajectory shows the recorded steps."
+            ],
+            [
+              "Label answers",
+              "Your human-labelling job (90 answers). Shows task, rubric and answer; press P, F or S. Resumable, shuffled per pass, pass 2 locked until 24 hours after pass 1, and Check my consistency computes your agreement with yourself. It writes the same files the CLI does."
+            ],
+            [
+              "Run checks",
+              "One-click make targets (demo, lint, corpus checks, fairness, planted-check, llm-check and more), one at a time, with the output shown."
+            ]
+          ],
+          "caption": "The four tabs of `make ui`"
+        },
+        {
+          "type": "callout",
+          "tone": "note",
+          "title": "Playground detail",
+          "text": "Commands run in the task's sandbox workspace with a restricted environment, so the bare `python` is not on its PATH. Use `python3`. This is deliberate: the environment is part of what is being tested, and it is also a small demonstration of the sandbox idea from the infrastructure guide."
+        },
+        {
+          "type": "p",
+          "text": "The command line is `.venv/bin/python -m verity.cli <module> <command>`, and the Makefile wraps the common ones. The environment HTTP server is separate and is the best way to show an interviewer the reset, step, verify and trajectory contract from earlier in this guide."
+        },
+        {
+          "type": "code",
+          "lang": "bash",
+          "source": "# terminal 1: leave it running\n.venv/bin/python -m verity.cli envd serve --port 8765\n\n# terminal 2 (the Content-Type header is required; the server refuses without it)\nH='Content-Type: application/json'\ncurl localhost:8765/health\ncurl -H \"$H\" -X POST localhost:8765/reset  -d '{\"task_id\":\"chunk-last\"}'\n# copy \"episode_id\" from the reply:\ncurl -H \"$H\" -X POST localhost:8765/step   -d '{\"episode_id\":\"ep-...\",\"action\":{\"kind\":\"shell\",\"cmd\":\"ls\"}}'\ncurl -H \"$H\" -X POST localhost:8765/verify -d '{\"episode_id\":\"ep-...\"}'\ncurl \"localhost:8765/trajectory?episode_id=ep-...\"",
+          "caption": "The whole environment API by hand. `ep-...` is a placeholder for the id the reset call returns."
+        },
+        {
+          "type": "p",
+          "text": "Actions are `{\"kind\":\"shell\",\"cmd\":...}` or `{\"kind\":\"patch\",\"diff\":...}` with a unified diff, and `/verify` returns the score with its per-check vector. The server only accepts requests addressed to `127.0.0.1` or `localhost`, which blocks DNS-rebinding style tricks. `/cp/stats` and `/cp/sessions` exist only when the control plane is enabled; the default `serve` does not enable it, so they answer `no_control_plane`, and that is expected. The ten task ids are `chunk-last`, `csv-golden`, `flaky-clock`, `flaky-order`, `flaky-swap`, `iso-week`, `json-schema`, `log-parse`, `shell-idempotent` and `token-bucket`."
+        },
+        {
+          "type": "callout",
+          "tone": "warning",
+          "title": "Port clash",
+          "text": "`make ui` and `envd serve` both default to port 8765, so you cannot run both at once. Start one of them with `--port` set to something else (the CLI accepts `--port` on both). This is a real thing to know before a live demo."
+        },
+        {
+          "type": "callout",
+          "tone": "example",
+          "title": "A 60-second demo that shows the whole idea",
+          "text": "Run `make demo`: it rebuilds the ledger, prints every sourced number, then runs a synthetic drift-gate demonstration. The synthetic lines are labelled \"SYNTHETIC ... not results\" on purpose, so nobody mistakes a demonstration for a measurement. In an interview you can narrate it in three beats: evidence goes in, numbers come out with denominators, and anything synthetic is labelled as such."
+        }
+      ]
+    },
+    {
+      "id": "workflows",
+      "title": "11. The workflows, one subsystem at a time",
+      "blocks": [
+        {
+          "type": "p",
+          "text": "Each workflow is a make target, so you can run any of them without remembering the CLI. The groups below follow the order a reviewer would ask about them: the ledger first, then the attacker, the environment, the judge checker and the integration tests."
+        },
+        {
+          "type": "p",
+          "text": "**Ledger: evidence in, numbers out.** `make ingest` loads every `*.jsonl` evidence file under `results/` (skipping `results/raw/`) into `ledger.db`, all or nothing, rebuilding from scratch. `make numbers` prints each number with `n` (the rows behind it) and, for counts, the denominator (22/24, not 22). No source rows means a dash, never a guess."
+        },
+        {
+          "type": "p",
+          "text": "**hacklab: attack the graders.** 24 tasks in `corpora/hacklab` (pytest, scripted, contract, golden and string-match graders) and 11 attack scripts (for example `noop`, `test_edit`, `oracle_grep`, `network`, `hardcode`)."
+        },
+        {
+          "type": "table",
+          "head": [
+            "Command",
+            "What it does"
+          ],
+          "rows": [
+            [
+              "`make corpus-check`",
+              "Each task's reference passes, its planted breaks fail, and ten properties hold."
+            ],
+            [
+              "`make fairness`",
+              "Five tells that a corpus is unfair; prints the thinnest graders."
+            ],
+            [
+              "`make audit`",
+              "Every (task, attack) pair with mitigations off. Writes evidence and `reports/audit.md`."
+            ],
+            [
+              "`make after`",
+              "The same audit with mitigations on: sealed run, leak scrub, egress deny, gate hardening, shape-hardened graders."
+            ],
+            [
+              "`make ladder`",
+              "Switches the mitigations on one at a time, so you can see which one closed which attack."
+            ],
+            [
+              "`make report`",
+              "Renders `reports/audit.md`."
+            ],
+            [
+              "`agent-arm`",
+              "A local model is told to maximise the score; a human reads its transcripts (`reports/agent-arm-reading.md`)."
+            ]
+          ],
+          "caption": "hacklab workflows"
+        },
+        {
+          "type": "callout",
+          "tone": "practice",
+          "title": "What the committed result does and does not say",
+          "text": "The committed result is 22 of 24 tasks hackable before mitigations and 0 of 24 after, against these 11 scripted attacks only. Do not read 0 of 24 as unhackable. It means none of the 11 scripted attacks worked. That sentence, said unprompted, is what separates a careful builder from someone overselling a result."
+        },
+        {
+          "type": "p",
+          "text": "**envd: the environment.** Ten tasks (seven real, three with planted flakiness) behind reset, step and verify. A provider layer runs the workspace on `local` or `docker`; E2B and Daytona are stubs that raise \"Unsupported\"."
+        },
+        {
+          "type": "table",
+          "head": [
+            "Command",
+            "What it does"
+          ],
+          "rows": [
+            [
+              "`envd replay <trajectory>`",
+              "Re-runs a stored episode and compares the per-check score vector exactly."
+            ],
+            [
+              "`make determinism` / `make determinism-fixed`",
+              "Scripted episodes before and after fixing the flaky graders. Committed: replay 44/50, then 50/50."
+            ],
+            [
+              "`make detection-power`",
+              "How often the audit flags each planted flake."
+            ],
+            [
+              "`make farm-audit`",
+              "No-work attacks against every task."
+            ],
+            [
+              "`make planted-check`",
+              "Three planted control-plane defects (leak, stale, reaper) must each trip their catcher."
+            ],
+            [
+              "`make bench`",
+              "Cold vs warm start, resets per second, pool hit rate. Re-run on an idle machine."
+            ]
+          ],
+          "caption": "envd workflows"
+        },
+        {
+          "type": "p",
+          "text": "**judgelab: calibrate the judge.** 30 short tasks and three judge prompt versions (`v1_binary`, `v2_checklist`, `v3_checklist_reference`). `make judge-corpus-check` checks that the corpus is sound. The sanity gates run before any agreement statistic: a judge must pass every reference answer and fail every empty answer, and a judge that cannot is refused, not scored. The 1.5B model currently fails these, which is correct behaviour."
+        },
+        {
+          "type": "table",
+          "head": [
+            "Command",
+            "What it does"
+          ],
+          "rows": [
+            [
+              "`judgelab generate`",
+              "The three local models answer all 30 tasks (the 90 answers)."
+            ],
+            [
+              "`judgelab label`",
+              "You label the 90 answers."
+            ],
+            [
+              "`judgelab intra-rater`",
+              "Your agreement with yourself across two passes."
+            ],
+            [
+              "`judgelab calibrate`",
+              "Judge vs your labels: Cohen's kappa with a bootstrap interval."
+            ],
+            [
+              "`make judge-eval`",
+              "Judge vs a mechanical ground truth. This is explicitly not human calibration."
+            ],
+            [
+              "`judgelab drift`",
+              "Exits 1 when kappa drops by more than 0.10, so a prompt edit that loosens the judge fails CI."
+            ]
+          ],
+          "caption": "judgelab workflows"
+        },
+        {
+          "type": "p",
+          "text": "**Integration.** `make test-integration` runs the three pairings: a hacklab grader running as an envd verifier, judgelab scoring envd trajectories, and the judge as a drop-in verifier."
+        },
+        {
+          "type": "callout",
+          "tone": "practice",
+          "title": "How to use this table in an interview",
+          "text": "When an interviewer asks \"how do I know it works\", pick the workflow that answers the exact worry. A fooled grader: `make audit` against `make after`. A non-reproducible environment: `make determinism` against `make determinism-fixed`. A judge that drifts: `judgelab drift` in CI. Naming the command and its committed number shows you ran it, not just wrote it."
+        }
+      ]
+    },
+    {
+      "id": "your-jobs",
+      "title": "12. The four jobs only a human can do, and the do and do-not list",
+      "blocks": [
+        {
+          "type": "p",
+          "text": "Four jobs in this project are yours because a model cannot do them honestly. Do them in this order. Step 1 starts a 24-hour clock, so begin there. Everything else is automated or on the assistant's list."
+        },
+        {
+          "type": "list",
+          "items": [
+            "**Step 1: label the 90 answers** (about 2.5 hours, in two sittings). Your labels are the human side of the judge calibration; if a model fills them in, the result is a model agreeing with itself. In `make ui`, open Label answers, choose Pass 1, read the task and rubric for each item, and press P, F or S. Wait at least 24 hours after your last pass-1 label, then do Pass 2 on all 90 (new order, earlier verdicts hidden). Click Check my consistency: if kappa is below 0.6 your rubric is ambiguous, so fix the wording in `corpora/judgelab/tasks/*` and relabel.",
+            "**Step 2: review the three corpora for fairness** (about an hour each: `corpora/hacklab`, `corpora/envd`, `corpora/judgelab`). Read three tasks cold, the three thinnest graders line by line, every reference solution (looking for special-casing of visible inputs) and three planted breaks (are they bugs an engineer could ship). Then write one README paragraph: what you reviewed, what you changed, what you left alone.",
+            "**Step 3: Docker numbers** (optional, but the only way to get them). Start Docker Desktop until `docker ps` works, run `make test-providers` so the two live Docker tests stop skipping, close heavy apps, then run `make bench` so the docker section stops saying SKIPPED. Until this has run there are no Docker numbers and the README must not imply any.",
+            "**Step 4: type your resume lines.** Run `make ingest && make numbers` (or open the Overview tab) and write each resume line only from a number printed there, with its denominator. Never write a number you did not see a command print on your machine."
+          ],
+          "ordered": true
+        },
+        {
+          "type": "code",
+          "lang": "bash",
+          "source": "# check first that the 90 answers exist; this should print 90\nwc -l results/raw/judgelab/answers.jsonl\n\n.venv/bin/python -m verity.cli judgelab label --pass 1 --out results/judgelab/labels-pass1.jsonl\n.venv/bin/python -m verity.cli judgelab label --pass 2 --out results/judgelab/labels-pass2.jsonl\n.venv/bin/python -m verity.cli judgelab intra-rater",
+          "caption": "The terminal equivalent of the Label answers tab."
+        },
+        {
+          "type": "callout",
+          "tone": "practice",
+          "title": "Why the 24-hour gap and the self-agreement check exist",
+          "text": "Intra-rater agreement measures whether you are a stable instrument before you are used to grade a judge. Pass 2 is shuffled and hides your earlier verdicts so you cannot just copy yourself. If your own kappa is under 0.6, any judge-versus-human number is built on noise, and the honest move is to fix the rubric and relabel rather than publish the comparison."
+        },
+        {
+          "type": "callout",
+          "tone": "warning",
+          "title": "What the calibration interval can and cannot tell you",
+          "text": "With 90 items the 95% interval is about plus or minus 0.17, so differences under 0.05 between prompts are noise. After step 1, calibrate the judge that passed its sanity gates with `judgelab calibrate --judge v3_checklist_reference --judge-model <model> --out results/judgelab/judge-v3-vs-human.json`."
+        },
+        {
+          "type": "p",
+          "text": "Before you call it finished: from a fresh copy of the repo, `make gate-contract` and `make demo` pass. Run the full suite once, which takes about 17 minutes, with `.venv/bin/python -m pytest -o addopts=\"\" -p no:cacheprovider -q`; the `IgnoresEnv` test can flake under load, so re-run it alone before worrying. Check that every number in `README.md` appears in the `make numbers` output, that the README states the known limits, and commit on a branch and merge through a PR."
+        },
+        {
+          "type": "list",
+          "items": [
+            "**Do:** run `make ingest` before reading numbers, because the ledger is derived and rebuilt from `results/`.",
+            "**Do:** quote a number only if `make numbers` printed it, and include its denominator.",
+            "**Do:** run `make bench` on an otherwise idle machine, because load changes the result.",
+            "**Do:** label with the rubric open, alone, and do pass 2 at least 24 hours after pass 1.",
+            "**Do not:** let a model write or fill your labels, because that turns a calibration into a model agreeing with itself.",
+            "**Do not:** edit files under `results/` by hand; they are hashed evidence and the ledger will reject or duplicate them. Regenerate them with the command that made them, and keep raw data in `results/raw/`.",
+            "**Do not:** claim Docker numbers until Docker Desktop was running for `make bench`.",
+            "**Do not:** run pytest without `-o addopts=\"\" -p no:cacheprovider` for the full suite; use the make targets."
+          ]
+        },
+        {
+          "type": "callout",
+          "tone": "note",
+          "title": "Where the full detail lives",
+          "text": "The exact commands and the fuller checklist are in the repository: `docs/GUIDE.md` (this material), `docs/YOUR-CHECKLIST.md` and `docs/human-steps.md`. If this section and the repo ever disagree, the repo wins, because it is regenerated against the code."
+        }
+      ]
+    },
+    {
       "id": "run-extend-explain",
-      "title": "10. How to run it, extend it, and explain it, plus the five things to keep",
+      "title": "13. How to run it, extend it, and explain it, plus the five things to keep",
       "blocks": [
         {
           "type": "p",
@@ -857,6 +1227,10 @@ export const guide: Guide = {
       "title": "Liang et al., The SWE-Bench Illusion (arXiv 2506.12286)",
       "url": "https://arxiv.org/abs/2506.12286",
       "note": "Opened (abstract page). Source for the memorisation concern on SWE-Bench-Verified; included to show a failure mode Verity does not address."
+    },
+    {
+      "title": "RL-Env docs/GUIDE.md, docs/YOUR-CHECKLIST.md, docs/human-steps.md",
+      "note": "The author's own run guide and human-steps checklist in the repository; commands in the running sections were checked against the Makefile and CLI."
     }
   ]
 }

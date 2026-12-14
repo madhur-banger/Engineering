@@ -22,3 +22,10 @@
 - [ ] User must read every `[confirm: ...]` in the Mercor keyPoints/guide and swap in real details; invented examples (patch A/B/C, cost sketches) are labelled illustrative.
 - [ ] Unverified: Dockerfiles unbuilt (daemon was down), Rosetta/QEMU AVX wording, MKL-on-Conda.
 - [ ] Future: more Jobs/Projects topics (e.g. other roles), V2 syllabus, push + PR.
+
+## Update 2026-12-14 (later)
+- [x] ChefPulse (UnternehmerTUM x Marmon) added to Vertical 4 Jobs: 28 practice chains + 12-section guide. All accuracy/load numbers are synthetic/simulated and must be spoken with that label.
+- [x] Verity guide gained sections 10-12 (running Verity, workflows, human steps) from the repo's docs/GUIDE.md; one new practice chain 'ver-run-demo'.
+- [ ] User must fill every `[confirm: ...]` (role, dates, team size, what the client saw) for Mercor and ChefPulse.
+- [ ] Unverified: Gemini 2.5 Flash thinking/2048-token cap, google-generativeai deprecation, top-k/top-p order, default NMS IoU by Ultralytics version, thread-pool size formula.
+- [ ] Not pushed: commits after a3422b6 are local on feat/guides-and-interviews.
