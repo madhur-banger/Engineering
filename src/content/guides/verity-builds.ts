@@ -2,7 +2,7 @@ import type { Guide } from '../guide-schema'
 
 export const guide: Guide = {
   "slug": "verity-builds",
-  "readingMinutes": 67,
+  "readingMinutes": 72,
   "intro": "Verity is one repository that asks three questions about an RL environment and answers each with a command instead of an opinion. Is the grader measuring work, or can it be fooled into paying for nothing (hacklab)? Does the reward an environment hands out survive being replayed, or does it wobble from run to run (envd)? Does an LLM judge agree with a human, and do you notice when a prompt change makes it worse (judgelab)? All three share one contract (the shape of a task, a score, a trajectory) and one derived SQLite ledger.\n\nThis guide walks through those builds as designs: the problem each one solves, the architecture, the decisions that were not obvious, real excerpts from the repo, what is built and what is not, how to run it, how to extend it, and how to explain it to someone else. Along the way it teaches the underlying concepts (check-based scoring, reward hacking, replay, flake audits, Cohen kappa, bootstrap intervals, drift gates) and compares the design with what Harbor, Terminal-Bench, Inspect, OpenEnv and OpenAI Evals do. The repo is a learning and portfolio project on a single 8 GB laptop, so where a number comes from a toy corpus or a 1.5B-parameter local model, the guide says so.",
   "sections": [
     {
@@ -1068,8 +1068,87 @@ export const guide: Guide = {
       ]
     },
     {
+      "id": "your-steps",
+      "title": "13. Your steps, in order: the checklist to finish Verity",
+      "blocks": [
+        {
+          "type": "p",
+          "text": "This is your to-do list for Verity, taken from the repo's own `docs/YOUR-CHECKLIST.md` and `docs/human-steps.md`. It is a snapshot from the `phase-8-hardening-review` branch; the repo's own records say about 85% of the items are done, and I did not re-run any test when writing this. Treat every 'expected' result below as what the project recorded, not a fresh result. If this section and the repo disagree, the repo wins."
+        },
+        {
+          "type": "p",
+          "text": "Start with Step 1 now: it starts a 24-hour clock, and that is the only thing that cannot be sped up. Do Step 2 while you wait."
+        },
+        {
+          "type": "list",
+          "ordered": true,
+          "items": [
+            "**Step 0: a five-minute look (before anything else).** Run `make ui` and click through Overview, Playground, Label answers and Checks. Then `make demo` for the terminal tour. Check that `wc -l results/raw/judgelab/answers.jsonl` prints 90, because the labelling needs those 90 answers (todo item 7.3 is still unticked, so confirm it).",
+            "**Step 1: label pass 1** (about 1.25 hours, resumable). `.venv/bin/python -m verity.cli judgelab label --pass 1 --out results/judgelab/labels-pass1.jsonl`, or the Label answers tab. Keys: `p` pass, `f` fail, `s` skip, `q` quit and resume. Do it alone, with the rubric open, and never let a model fill labels in.",
+            "**Step 2: the fairness review, while the 24 hours pass** (about 1 hour per corpus, three corpora: `corpora/hacklab`, `corpora/envd`, `corpora/judgelab`). Per corpus: read three tasks cold (10 min), the three thinnest graders line by line (10 min, `make fairness` prints which), every reference solution for special-casing of visible inputs (15 min), and check three planted breaks are bugs an engineer could really ship (10 min). Then write one README paragraph: what you reviewed, what you changed, what you left.",
+            "**Step 3: label pass 2, at least 24 hours after pass 1.** Same command with `--pass 2` and `labels-pass2.jsonl`. The tool refuses earlier (`--force-early` exists but defeats the point). Pass 2 is shuffled and blind. Then run `judgelab intra-rater`. If kappa is below 0.6 your rubric is ambiguous: fix the wording and relabel, and do not publish a comparison built on noise.",
+            "**Step 4: calibrate the judge against your labels.** `judgelab calibrate --judge v3_checklist_reference --judge-model <a model that passed its sanity gates> --out results/judgelab/judge-v3-vs-human.json`. With 90 items the 95% interval is about plus or minus 0.17, so a 0.05 difference is noise, and the README must say so. If anyone else can label 30 of the 90, report their agreement as a separate column.",
+            "**Step 5 (optional): Docker numbers.** Start Docker Desktop until `docker ps` works, then `make test-providers` (the two live tests stop skipping), close heavy apps, then `make bench`. Until this runs there are no Docker numbers and the README must not imply any.",
+            "**Step 6: type the resume lines.** Run `make ingest && make numbers`, and write each line only from a number that command printed, with its denominator. Never write a number you did not see printed on your machine."
+          ]
+        },
+        {
+          "type": "code",
+          "lang": "bash",
+          "caption": "Steps 0 to 4 in order. Every command is from docs/YOUR-CHECKLIST.md and docs/human-steps.md; not run by me.",
+          "source": "cd /Users/madhur/orca/projects/RL-Env\nmake ui\nmake demo\nwc -l results/raw/judgelab/answers.jsonl   # expect 90\n\n# Step 1, sitting 1\n.venv/bin/python -m verity.cli judgelab label --pass 1 --out results/judgelab/labels-pass1.jsonl\n\n# Step 3, at least 24 hours later\n.venv/bin/python -m verity.cli judgelab label --pass 2 --out results/judgelab/labels-pass2.jsonl\n.venv/bin/python -m verity.cli judgelab intra-rater\n\n# Step 4, only after intra-rater is 0.6 or more\n.venv/bin/python -m verity.cli judgelab calibrate --judge v3_checklist_reference \\\n    --judge-model <model that passed> --out results/judgelab/judge-v3-vs-human.json"
+        },
+        {
+          "type": "p",
+          "text": "**The test commands, to run before you trust anything.** None of these needs Ollama or Docker unless marked."
+        },
+        {
+          "type": "code",
+          "lang": "bash",
+          "caption": "Deterministic checks, then evidence and numbers.",
+          "source": "make lint\nmake boundaries           # import-boundary rules between the modules\nmake test-contract test-ledger test-hacklab test-envd test-judgelab test-integration\nmake corpus-check envd-corpus-check judge-corpus-check\nmake fairness             # 5 tells; prints the thinnest graders for your review\nmake planted-check        # the 3 planted control-plane defects must be caught\nmake ingest && make numbers\n\n# Re-measure the headline results (a few minutes each), then compare with reports/\nmake audit determinism determinism-fixed farm-audit detection-power\n\n# Needs Ollama running (ollama serve): slow on an 8 GB laptop, leave the machine alone\nmake llm-check judge-eval agent-arm"
+        },
+        {
+          "type": "callout",
+          "tone": "note",
+          "title": "What a green run looks like",
+          "text": "The 1.5B qwen judge is expected to fail its sanity gates (it must pass every reference and fail every empty answer before any kappa prints), so its row shows gate counts and 'refused' instead of a kappa. That is correct behaviour, not a bug. The full suite takes about 17 minutes (`.venv/bin/python -m pytest -o addopts=\"\" -p no:cacheprovider -q`); if `IgnoresEnv` fails, re-run it alone, because it was a load-induced flake. Any other failure is real. The last recorded full run was 732 passed, 5 failed, 2 skipped, and the 5 were fixed afterwards without a full re-run, so record your own counts."
+        },
+        {
+          "type": "p",
+          "text": "**The final checks, in order, after Steps 1 to 6.** (1) Clean-checkout test: use a fresh clone or `git worktree add`, make the venv, then run `make gate-contract` and `make demo`; this proves nothing depends on files only on your machine. (2) Run the full suite once and record pass, fail and skip counts. (3) Check every number in `README.md` against `make numbers`; a README number that command does not print is a bug. (4) Confirm the drift gate still trips: `tests/judgelab/test_judges_calibrate_drift.py::test_a_one_line_leniency_change_in_the_prompt_is_caught_by_the_gate`. (5) Read the README for honesty. (6) Commit on a branch and merge through a PR; the repo has no remote yet, so decide between adding one or merging locally."
+        },
+        {
+          "type": "list",
+          "items": [
+            "Scripted attacks only: the '0 of 24' is scoped to those 11 attacks.",
+            "Junit forging and the user-space egress guard are documented limitations.",
+            "The Docker verifier runs on the host.",
+            "No Docker numbers unless Step 5 was done.",
+            "The local pool gave no benefit.",
+            "A single labeller, unless someone else labelled 30.",
+            "The hardcode and partial_stub attacks have weak coverage.",
+            "The corpora were model-written and are only as fair as your Step 2 review says.",
+            "This is reward infrastructure, not RL training."
+          ]
+        },
+        {
+          "type": "callout",
+          "tone": "warning",
+          "title": "The README must state these limits",
+          "text": "Each bullet above is in ADR 0005 and the committed reports. Naming them first is what makes the project credible in an interview: it shows you know exactly what the evidence does and does not prove."
+        },
+        {
+          "type": "callout",
+          "tone": "note",
+          "title": "Open on the assistant's side, not yours",
+          "text": "The repo's checklist lists eight items it owned: re-run the judge eval for the three local models (the earlier run was killed by a restart), regenerate `reports/judge-vs-ground-truth.md` (stale), re-run `make bench` on an idle machine, write the final README from `make numbers` only, run the full gate set and update `tasks/todo.md`, decide how to merge the stacked branches, commit the browser interface, and finish the independent code review. They block 'done' but are not yours to do."
+        }
+      ]
+    },
+    {
       "id": "run-extend-explain",
-      "title": "13. How to run it, extend it, and explain it, plus the five things to keep",
+      "title": "14. How to run it, extend it, and explain it, plus the five things to keep",
       "blocks": [
         {
           "type": "p",
