@@ -1,4 +1,4 @@
-import { FLAGSHIP, JOBS, PROJECTS, ROADMAP } from './roadmap'
+import { FLAGSHIP, INTERVIEW, JOBS, PROJECTS, ROADMAP } from './roadmap'
 import type { TopicStub } from './schema'
 
 export type VerticalId = 'engineering' | 'agentic' | 'rl' | 'interviews'
@@ -16,7 +16,7 @@ export interface Vertical {
 
 const isRl = (t: TopicStub) => t.tier.startsWith('Tier 8')
 const isAgentic = (t: TopicStub) => /^Tier [A-D] /.test(t.tier) || t.tier === FLAGSHIP
-const isInterviews = (t: TopicStub) => t.tier === JOBS || t.tier === PROJECTS
+const isInterviews = (t: TopicStub) => t.tier === INTERVIEW || t.tier === JOBS || t.tier === PROJECTS
 
 export const VERTICALS: Vertical[] = [
   {

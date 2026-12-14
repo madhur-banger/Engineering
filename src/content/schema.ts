@@ -19,6 +19,10 @@ export const openStep = z.object({
   modelAnswer: z.string().min(80),
   keyPoints: z.array(z.string().min(3)).min(2).max(7),
   code: codeSnippet.optional(),
+  /** Background worth knowing beyond the spoken answer: the mechanism, a correction, a number's meaning. */
+  extra: z.string().min(40).optional(),
+  /** The interviewer disagrees with the answer; each entry is the challenge and how to hold the position or concede. */
+  pushbacks: z.array(z.object({ challenge: z.string().min(10), answer: z.string().min(40) })).min(1).max(3).optional(),
 })
 
 export const mcqStep = z.object({

@@ -10,6 +10,12 @@ export interface TopicGroup {
 
 export const GROUPS: TopicGroup[] = [
   {
+    id: 'interview',
+    title: 'Interview',
+    emoji: '🎯',
+    blurb: 'The final guide: your resume turned into questions, follow-ups and follow-ups on the follow-ups. Two jobs, two projects, and the resume itself, from the trivial to the trap.',
+  },
+  {
     id: 'astrix',
     title: 'AstriX',
     emoji: '⭐',

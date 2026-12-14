@@ -37,3 +37,6 @@
 - [ ] Possible bug in the user's AstriX code: member.service.ts catches Postgres 23505 via error.code, but drizzle-orm 0.45.2 wraps it in DrizzleQueryError (code lives in .cause). Unverified at runtime; not fixed (repo read-only for us).
 - [ ] User must fill every `[confirm: ...]` in Mercor, ChefPulse, Deep Research Agent, AstriX content.
 - [ ] Not pushed: commits after 314208b are local on feat/guides-and-interviews.
+
+- [x] 2026-12-15: Vertical 4 'Interview' group (tier Interview): 5 topics (ChefPulse, Mercor, AstriX, Deep Research, resume) of 25-31 chains each, matrix question -> follow-up -> follow-up on follow-up, with code snippets, 'extra' and interviewer pushbacks (schema fields `extra`, `pushbacks`; gate `interview.test.ts`).
+- [ ] User: fix resume (AstriX says MongoDB but repo is Postgres+Drizzle since commit 3e75712; Community Builders is a programme not a cert; label ChefPulse numbers synthetic; Mercor title is a contract); fill every `[confirm: ...]`.

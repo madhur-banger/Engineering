@@ -15,6 +15,7 @@ export const TIER_D = 'Tier D · Later, or only if your path needs it'
 export const FLAGSHIP = 'Flagship project'
 export const JOBS = 'Jobs'
 export const PROJECTS = 'Projects'
+export const INTERVIEW = 'Interview'
 
 export const ROADMAP: TopicStub[] = [
   { number: 1, slug: 'linux-os', title: 'Linux & OS internals', tier: T1, emoji: '🐧', blurb: 'Processes, signals, memory, cgroups, namespaces.' },
@@ -60,6 +61,11 @@ export const ROADMAP: TopicStub[] = [
   { number: 41, slug: 'data-model-pipelines', title: 'Data model, ledgers & pipelines', tier: T8, emoji: '🗃️', blurb: 'Trajectories, shared tables, synthetic tasks, human-data ops, SFT data.' },
   { number: 42, slug: 'red-teaming', title: 'Red teaming & safety evals', tier: T8, emoji: '🛑', blurb: 'Scoping, method, tooling, reporting, and dangerous-capability evals.' },
   { number: 43, slug: 'ecosystem-careers', title: 'Ecosystem, tools & careers', tier: T8, emoji: '🧭', blurb: 'Vendors, open-source frameworks, builders, and how people get in.' },
+  { number: 80, slug: 'interview-chefpulse', group: 'interview', title: 'Interview: ChefPulse (UnternehmerTUM)', tier: INTERVIEW, emoji: '🍳', blurb: 'Every question, follow-up and follow-up on the follow-up about the combi-oven AI job, from the trivial to the trap.' },
+  { number: 81, slug: 'interview-mercor', group: 'interview', title: 'Interview: Mercor', tier: INTERVIEW, emoji: '🧰', blurb: 'Every question, follow-up and follow-up on the follow-up about restoring legacy libraries and grading frontier models.' },
+  { number: 82, slug: 'interview-astrix', group: 'interview', title: 'Interview: AstriX', tier: INTERVIEW, emoji: '⭐', blurb: 'Every question, follow-up and follow-up on the follow-up about your task-management platform, auth and AWS deployment.' },
+  { number: 83, slug: 'interview-deep-research', group: 'interview', title: 'Interview: Deep Research Agent', tier: INTERVIEW, emoji: '🔎', blurb: 'Every question, follow-up and follow-up on the follow-up about the durable LangGraph research agent.' },
+  { number: 84, slug: 'interview-resume', group: 'interview', title: 'Interview: the resume line by line, skills and behavioural', tier: INTERVIEW, emoji: '📄', blurb: 'Skills-list probes (DynamoDB, SQS, Lambda, the certifications), education, why you, why now, and the gaps an interviewer will find.' },
   { number: 45, slug: 'mercor-experience', title: 'Mercor: restoring legacy repos and grading frontier models', tier: JOBS, emoji: '🧰', blurb: 'Your AI training and evaluation contract: environment forensics, Docker baselines, rubric scoring, and every follow-up an interviewer will ask.' },
   { number: 46, slug: 'chefpulse-unternehmertum', title: 'ChefPulse: AI for a combi oven (UnternehmerTUM x Marmon)', tier: JOBS, emoji: '🍳', blurb: 'Cooking-program prediction for a commercial combi oven: Gemini, YOLO, history, a verifying agent, a regressor fallback, and a benchmark you can defend.' },
   { number: 44, slug: 'verity-builds', title: 'Defending your builds (Verity)', tier: PROJECTS, emoji: '🔬', blurb: 'Walk through a grader-attack lab, an env server and a judge harness.' },

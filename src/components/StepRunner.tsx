@@ -58,6 +58,20 @@ function Answer({ step }: { step: Step }) {
           {step.code && <CodeBlock code={step.code} />}
           <h4>Points to hit</h4>
           <ul className="keypoints">{step.keyPoints.map((k) => <li key={k}>{k}</li>)}</ul>
+          {step.extra && (
+            <>
+              <h4>Extra to know</h4>
+              <Rich text={step.extra} className="prose" />
+            </>
+          )}
+          {step.pushbacks?.map((p, i) => (
+            <div key={i} className="pushback">
+              <h4>Interviewer pushes back</h4>
+              <Rich text={p.challenge} className="prose pushback-q" />
+              <h4>How to answer</h4>
+              <Rich text={p.answer} className="prose" />
+            </div>
+          ))}
         </div>
       )
     case 'mcq':

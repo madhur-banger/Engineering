@@ -267,3 +267,7 @@ mark.filled { background: #7fb88a; color: #12251a; font-weight: 600; border-radi
   .g-section { margin-top: 34px; }
 }
 .g-p code, .g-list code, .g-callout code, .g-terms code, .g-table code, .g-sources code { overflow-wrap: anywhere; word-break: break-word; white-space: normal; }
+
+.pushback { margin-top: 14px; padding: 12px 14px; border-left: 3px solid var(--warn, #c77b2a); border-radius: 8px; background: rgba(199, 123, 42, 0.08); overflow-wrap: anywhere; }
+.pushback h4 { margin: 0 0 4px; }
+.pushback .pushback-q { font-style: italic; margin-bottom: 10px; }
