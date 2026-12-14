@@ -8,6 +8,8 @@ const T5 = 'Tier 5 · Frontend depth'
 const T6 = 'Tier 6 · Interview craft'
 const T7 = 'Tier 7 · Language & framework fundamentals'
 const T8 = 'Tier 8 · RL environments, evals & red teaming'
+export const JOBS = 'Jobs'
+export const PROJECTS = 'Projects'
 
 export const ROADMAP: TopicStub[] = [
   { number: 1, slug: 'linux-os', title: 'Linux & OS internals', tier: T1, emoji: '🐧', blurb: 'Processes, signals, memory, cgroups, namespaces.' },
@@ -53,5 +55,6 @@ export const ROADMAP: TopicStub[] = [
   { number: 41, slug: 'data-model-pipelines', title: 'Data model, ledgers & pipelines', tier: T8, emoji: '🗃️', blurb: 'Trajectories, shared tables, synthetic tasks, human-data ops, SFT data.' },
   { number: 42, slug: 'red-teaming', title: 'Red teaming & safety evals', tier: T8, emoji: '🛑', blurb: 'Scoping, method, tooling, reporting, and dangerous-capability evals.' },
   { number: 43, slug: 'ecosystem-careers', title: 'Ecosystem, tools & careers', tier: T8, emoji: '🧭', blurb: 'Vendors, open-source frameworks, builders, and how people get in.' },
-  { number: 44, slug: 'verity-builds', title: 'Defending your builds (Verity)', tier: T8, emoji: '🔬', blurb: 'Walk through a grader-attack lab, an env server and a judge harness.' },
+  { number: 45, slug: 'mercor-experience', title: 'Mercor: restoring legacy repos and grading frontier models', tier: JOBS, emoji: '🧰', blurb: 'Your AI training and evaluation contract: environment forensics, Docker baselines, rubric scoring, and every follow-up an interviewer will ask.' },
+  { number: 44, slug: 'verity-builds', title: 'Defending your builds (Verity)', tier: PROJECTS, emoji: '🔬', blurb: 'Walk through a grader-attack lab, an env server and a judge harness.' },
 ]

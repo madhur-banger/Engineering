@@ -16,3 +16,9 @@
 - [ ] Guides not yet verified: Docker/Harbor snippets unrun; Inspect log format, Firecracker snapshots, garak, Daytona specifics unchecked.
 - [ ] Optional: guides for Vertical 1 topics (same format); Vertical 2 still waiting for the user's syllabus.
 - [ ] Push branch and open PR (not requested yet).
+
+## Update 2026-12-14
+- [x] Vertical 4 "My interviews" with Jobs and Projects headings; Verity moved from V3 to Projects (tier 'Projects'); Mercor topic + guide (`mercor-experience`).
+- [ ] User must read every `[confirm: ...]` in the Mercor keyPoints/guide and swap in real details; invented examples (patch A/B/C, cost sketches) are labelled illustrative.
+- [ ] Unverified: Dockerfiles unbuilt (daemon was down), Rosetta/QEMU AVX wording, MKL-on-Conda.
+- [ ] Future: more Jobs/Projects topics (e.g. other roles), V2 syllabus, push + PR.

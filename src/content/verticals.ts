@@ -1,11 +1,11 @@
-import { ROADMAP } from './roadmap'
+import { JOBS, PROJECTS, ROADMAP } from './roadmap'
 import type { TopicStub } from './schema'
 
-export type VerticalId = 'engineering' | 'agentic' | 'rl'
+export type VerticalId = 'engineering' | 'agentic' | 'rl' | 'interviews'
 
 export interface Vertical {
   id: VerticalId
-  number: 1 | 2 | 3
+  number: 1 | 2 | 3 | 4
   title: string
   emoji: string
   blurb: string
@@ -15,6 +15,7 @@ export interface Vertical {
 }
 
 const isRl = (t: TopicStub) => t.tier.startsWith('Tier 8')
+const isInterviews = (t: TopicStub) => t.tier === JOBS || t.tier === PROJECTS
 
 export const VERTICALS: Vertical[] = [
   {
@@ -24,7 +25,7 @@ export const VERTICALS: Vertical[] = [
     emoji: '🛠️',
     blurb: 'Backend, infrastructure, cloud, DevOps, security and frontend, plus the Python, TypeScript, FastAPI and Express fundamentals behind them.',
     available: true,
-    owns: (t) => !isRl(t),
+    owns: (t) => !isRl(t) && !isInterviews(t),
   },
   {
     id: 'agentic',
@@ -43,6 +44,15 @@ export const VERTICALS: Vertical[] = [
     blurb: 'Environments, graders, rubrics, benchmarks, sandbox infrastructure and red teaming, the work behind a number you can trust.',
     available: true,
     owns: isRl,
+  },
+  {
+    id: 'interviews',
+    number: 4,
+    title: 'My interviews',
+    emoji: '🎤',
+    blurb: 'Your own work, ready to defend: the jobs you did and the projects you built, with every follow-up an interviewer will ask and a plausible answer for each.',
+    available: true,
+    owns: isInterviews,
   },
 ]
 

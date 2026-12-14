@@ -10,7 +10,7 @@ export const topic: Topic = {
   slug: 'verity-builds',
   number: 44,
   title: 'Defending your builds (Verity)',
-  tier: 'Tier 8 · RL environments, evals & red teaming',
+  tier: 'Projects',
   emoji: '🔬',
   blurb: 'Walk through a grader-attack lab, an env server and a judge harness.',
   chains: [
