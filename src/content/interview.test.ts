@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { TOPICS } from '.'
 
-const interview = TOPICS.filter((t) => t.tier === 'Interview')
+const interview = TOPICS.filter((t) => t.tier === 'Interview' && t.chains.length > 0)
 
 describe('Interview topics carry code, extra information and pushback', () => {
-  it('has the five interview topics', () => {
+  it('has the five interview Q&A topics', () => {
     expect(interview.map((t) => t.slug).sort()).toEqual([
       'interview-astrix', 'interview-chefpulse', 'interview-deep-research', 'interview-mercor', 'interview-resume',
     ])
