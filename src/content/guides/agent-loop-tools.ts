@@ -392,7 +392,7 @@ from agent import Agent, Limits
 from fake_model import ScriptedModel, say, use
 from tools import DB, OUTBOX, ROOT, default_tools
 
-(ROOT / "notes").mkdir(exist_ok=True)
+(ROOT / "notes").mkdir(parents=True, exist_ok=True)
 (ROOT / "notes" / "definitions.md").write_text("Revenue is recognised on invoice date.\\nQ3 = Jul-Sep.\\n" + "\\n".join(f"filler line {i}" for i in range(60)))
 DB.unlink(missing_ok=True)
 con = sqlite3.connect(DB)
