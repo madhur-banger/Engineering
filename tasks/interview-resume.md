@@ -10,9 +10,10 @@ Madhur — +91 816 808 7261 — Gmail — LinkedIn — GitHub
 - Fixed a connection-pool deadlock and unit-conversion and duration-parsing bugs, writing regression tests first; added Prometheus, OpenTelemetry, and Grafana observability and GitHub Actions CI, reaching 59 tests at 73% coverage.
 
 **Mercor**, Software Engineer, Remote, Apr 2025 – Aug 2025
-- Restored 5–10 legacy scientific Python libraries to a testable state, raising test pass rates from roughly 30–40% to over 95% by reconstructing dependency sets from commit history, CI configs, and contributor discussions.
-- Packaged each environment in Docker so results reproduce on a clean machine; root-caused failures (removed NumPy aliases, deprecated imports, old Cython builds, pytest incompatibilities) and documented residual issues as known issues.
-- Evaluated 3–4 frontier LLMs on coding tasks in these environments using multi-dimensional rubrics (correctness, efficiency, regression safety, scope discipline), with written justifications for every score.
+- Built and verified several hundred reproducible task environments across 15 open-source Python repositories (20-30 commits per repo, each pinned at a historical commit); existing test suites reached 90-95% coverage once environments were verified, with residual failures documented as known issues.
+- Packaged each environment in Docker so results reproduce on a clean machine; root-caused failures (removed NumPy aliases, deprecated imports, old Cython builds, pytest incompatibilities).
+- Contributed comparative code-quality evaluations of Grok 4 (and versions) against Claude and OpenAI models using a rubric (functional correctness, readability, output quality and completeness) with written justifications, for xAI's capability reporting.
+  (Confirmed facts: tasks/mercor-notes-true.md. The older "5-10 libraries / 30-40% to 95%+ pass rate / 3-4 models" and "75% on SWE-Bench" wording is retired.)
 
 ## Projects
 **AstriX – Task Management Platform** | Node.js, Express, TypeScript, MongoDB, React, Docker, Terraform, AWS
@@ -42,6 +43,6 @@ Certifications: AWS Solutions Architect – Associate, AWS Community Builder (re
 1. AstriX bullet lists MongoDB but the repo (`/Users/madhur/Desktop/astrix`) uses Postgres via Drizzle; the interview guide mentions a data-layer migration. Check git history / docs for the truth and coach the user to say it correctly.
 2. ChefPulse accuracy/latency/throughput numbers come from a SYNTHETIC benchmark with a SIMULATED LLM; the resume does not say so. Every spoken answer must label them.
 3. Deep Research numbers are labelled simulated on the resume; keep that.
-4. Mercor title on the resume is "Software Engineer"; the real work was an AI training and evaluation contract (see tasks/mercor-source.md). Coach on explaining the title honestly.
+4. Mercor title on the resume is "Software Engineer"; the real work was an AI training and evaluation contract for xAI (see tasks/mercor-notes-true.md, which supersedes tasks/mercor-source.md). Coach on explaining the title honestly.
 5. Skills list includes DynamoDB, SQS, SNS, EventBridge, Lambda, microservices, AWS SAA, Community Builder. The projects may not use all of them. An interviewer WILL probe each. Never invent usage; write the honest answer ("studied, not shipped" or whatever the evidence in the repos supports) and mark `[confirm: ...]`.
 6. 40 REST endpoints and 3 roles (AstriX), 59 tests at 73% (ChefPulse), 117 tests at 92% (Deep Research): verify against the sources/repo; correct the user if off.

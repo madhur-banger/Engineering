@@ -6,26 +6,27 @@ export const topic: Topic = {
   title: 'Interview: Mercor',
   tier: 'Interview',
   emoji: '🧰',
-  blurb: 'Every question, follow-up and follow-up on the follow-up about restoring legacy libraries and grading frontier models.',
+  blurb: 'Every question, follow-up and follow-up on the follow-up about building reproducible test environments for 15 open-source Python repos and comparing Grok 4 with Claude and OpenAI models.',
   chains: [
     {
       id: 'imc-explain-project',
       title: 'Explain it end to end: from a broken repo to a graded model patch',
       level: 'core',
-      setup: 'The classic "walk me through the project". The Mercor work is a two-phase pipeline: restore a legacy repo into a reproducible Docker baseline, then use that baseline to grade model patches. You must teach it to someone who has never seen it, without naming the lab, repos or models.',
+      setup: 'The classic "walk me through the project". The Mercor work was a contract for xAI in two phases: build reproducible test environments for 15 open-source Python repos at historical commits, then compare model-generated code from Grok 4 and its versions against Claude and OpenAI models. You must teach it to someone who has never seen it.',
       steps: [
         {
           id: 'imc-explain-project-1',
           kind: 'open',
           interviewer: 'Explain the project to me end to end: what it did, the stages, and how one repository flowed through it.',
           modelAnswer:
-            "It was a contract on a frontier AI lab project, in two phases. First I restored old scientific Python libraries to a testable state: fix a repo at one commit, run its tests as they are, date the code from the commit and CI files, pin the Python and library versions of that era, and fix the first error, rerun, repeat. Then I froze the versions, built a Docker image and rebuilt it with no cache to prove it reproduces, and wrote up what still failed as known issues. Second phase: each model got the same task, each patch ran in a fresh container, and I scored it on a rubric with written justifications.",
+            "It was a contract on an xAI project, in two phases. First I built reproducible test environments for 15 open-source Python repos, each pinned at historical commits, 20 to 30 per repo, so several hundred environments. For each one: run the tests as they are, date the code from the commit and CI files, pin the Python and library versions of that era, fix the first error, rerun, repeat. Then freeze, build a Docker image, rebuild with no cache to prove it reproduces, and write up what still fails. Second phase: I compared Grok 4 and its versions against Claude and OpenAI models on a written rubric.",
           keyPoints: [
             'Two phases: restore a baseline, then grade patches against it',
             'Stages: fixed commit, run as-is, date it, pin the era, iterate, freeze, Docker, clean rebuild, known issues',
-            'Phase 2: same start for every model, fresh container per patch, target test plus full suite, rubric plus justification',
-            'No lab, repo or model names; numbers 5-10 libraries, 30-40% to 95%+, 3-4 models only as defined ranges',
+            'Phase 2: same task for every model, scored on a rubric with a written justification',
+            'Lab (xAI), model (Grok 4) and the comparison models may be named; numbers: 15 repos, 20-30 commits per repo, "several hundred environments" (no exact total), 90-95% coverage of the existing suite',
             '[confirm: whether the phases were sequential and how tasks were assigned to you]',
+            '[confirm: whether you ran patches in containers yourself or compared the code by reading it]',
           ],
           code: {
             lang: 'text',
@@ -36,7 +37,7 @@ export const topic: Topic = {
           pushbacks: [
             {
               challenge: 'That was a lot of stages. What was the single most important one?',
-              answer: "The clean rebuild with comparison of passing and failing test ids. Everything else produces an environment; that step proves it's reproducible. Without it I'd have a pass rate I couldn't stand behind.",
+              answer: "The clean rebuild with comparison of passing and failing test ids. Everything else produces an environment; that step proves it's reproducible. Without it I'd have results I couldn't stand behind.",
             },
             {
               challenge: 'It sounds tidy. Real projects are messier than that.',
@@ -55,8 +56,8 @@ export const topic: Topic = {
             'Real error order from your notes: np.int alias, then Cython build, then pytest, then residuals',
             'Each fix reveals the next layer; record each pin and why',
             'Residuals: network (evidence: connection error), numeric (size of difference versus tolerance)',
-            'Say "a type of repo" not a name; you cannot name the repositories',
-            '[confirm: whether this exact sequence matches a real repo you restored; swap the order to match your memory]',
+            'Keep it generic unless you can tie it to a named public repo; the sequence is illustrative',
+            '[confirm: which of the 15 repos this sequence matches; swap the order to match your memory]',
           ],
           code: {
             lang: 'text',
@@ -146,21 +147,21 @@ export const topic: Topic = {
       id: 'imc-title',
       title: 'The title: "Software Engineer" versus an AI training contractor',
       level: 'warmup',
-      setup: 'Your resume says "Software Engineer, Mercor". Your own source notes call the role "AI Training & Evaluation Contractor" on a frontier lab project. A sharp interviewer will notice the gap, or the reference check will. Settle the wording before you walk in.',
+      setup: 'Your resume says "Software Engineer, Mercor". Your own source notes call the role "AI Training & Evaluation Contractor" on an xAI project. A sharp interviewer will notice the gap, or the reference check will. Settle the wording before you walk in.',
       steps: [
         {
           id: 'imc-title-1',
           kind: 'open',
           interviewer: 'I see "Software Engineer" at Mercor. What was the actual role and who was your employer?',
           modelAnswer:
-            "The work was software engineering on legacy Python libraries, but the formal arrangement was a contract through Mercor, a platform that places people on AI lab projects. So my title on the platform was closer to AI training and evaluation contractor. I put Software Engineer on the resume because that describes the work, restoring environments, debugging build and test failures, and writing up results. I'm happy to be precise: it was a contract, not a staff role.",
+            "The work was software engineering on open-source Python repositories, but the formal arrangement was a contract through Mercor, a platform that places people on AI lab projects. So my title on the platform was closer to AI training and evaluation contractor. I put Software Engineer on the resume because that describes the work, restoring environments, debugging build and test failures, and writing up results. I'm happy to be precise: it was a contract, not a staff role.",
           keyPoints: [
             'Lead with the true arrangement: contractor engaged through Mercor, not a staff engineer',
             'Software Engineer describes the work, not the contract type; say that out loud before they ask',
             'Safest fix: change the resume line to "AI Training & Evaluation Contractor (Software Engineering), Mercor" or add "(contract)"',
             '[confirm: your exact title on the Mercor platform, and whether Mercor or the lab was the party that paid you]',
           ],
-          extra: "Platforms like Mercor classify engagements as contracts, so a background check or a platform record will show the contract label. The exposure is not the work, it is the mismatch between a staff-sounding title and a contract record. A heading that carries both the platform label and the engineering focus survives every check. Your own source file titles the entry 'AI Training & Evaluation Contractor, Mercor (frontier AI lab project)'.",
+          extra: "Platforms like Mercor classify engagements as contracts, so a background check or a platform record will show the contract label. The exposure is not the work, it is the mismatch between a staff-sounding title and a contract record. A heading that carries both the platform label and the engineering focus survives every check. Your own source file titles the entry 'AI Training & Evaluation Contractor, Mercor (frontier AI lab project)', which was xAI.",
           pushbacks: [{"challenge": "That still sounds like you dressed up a gig as a job.", "answer": "Right, it was a contract, and I'm not claiming employment, and the resume will say contract. The part I'd defend is the content: I was debugging build and test failures and writing up evidence, which is engineering work."}],
         },
         {
@@ -169,7 +170,7 @@ export const topic: Topic = {
           bridge: 'So: Is "Software Engineer" not a bit generous for contract work?',
           interviewer: 'Is "Software Engineer" not a bit generous for what was essentially annotation or data work?',
           modelAnswer:
-            "It wasn't annotation in the sense of labelling. I was reading tracebacks, dating codebases, choosing interpreter and library versions, building Docker images and root-causing failures. That is engineering. The second half, scoring model patches against a rubric, is evaluation work, and I describe it that way. If you'd prefer I'd say the title was a contract label and the work was mixed: part engineering, part evaluation. I'd rather you hear that from me.",
+            "It wasn't annotation in the sense of labelling. I was reading tracebacks, dating codebases, choosing interpreter and library versions, building Docker images and root-causing failures. That is engineering. The second half, comparing model-generated code against a rubric, is evaluation work, and I describe it that way. If you'd prefer I'd say the title was a contract label and the work was mixed: part engineering, part evaluation. I'd rather you hear that from me.",
           keyPoints: [
             'Split the job honestly: environment engineering plus evaluation judgement',
             'Do not argue about the word; offer the precise label and move on',
@@ -177,7 +178,7 @@ export const topic: Topic = {
             '[confirm: how much of your time was restoration versus scoring]',
           ],
           extra: "A good split to say out loud: restoration was engineering (tracebacks, toolchains, Docker), evaluation was judgement work (rubric scoring with evidence). Interviewers respond well when you describe the proportion honestly, so decide your real split beforehand.",
-          pushbacks: [{"challenge": "If half of it was grading, why is the first bullet about libraries?", "answer": "Half of it was, and the order follows the work order, but I agree the resume undersells the evaluation. For a role closer to ML evaluation I'd lead with the scoring."}],
+          pushbacks: [{"challenge": "If half of it was grading, why is the first bullet about environments?", "answer": "Half of it was, and the order follows the work order, but I agree the resume undersells the evaluation. For a role closer to ML evaluation I'd lead with the scoring."}],
         },
         {
           id: 'imc-title-3',
@@ -224,11 +225,11 @@ export const topic: Topic = {
           kind: 'open',
           interviewer: 'In two sentences, what did you do at Mercor?',
           modelAnswer:
-            "I worked on a project for a frontier AI lab in two phases. First I took older open-source scientific Python libraries that no longer passed their own tests on modern tooling and restored each to a testable state, reproducible in Docker. Then I used those environments to evaluate three or four frontier language models on coding tasks, scoring their patches against a written rubric with a justification for every score.",
+            "I worked on an xAI project through Mercor, in two phases. First I built reproducible test environments for 15 open-source Python repos, each pinned at historical commits, 20 to 30 per repo, so several hundred environments, with each one reproducible in Docker. Then I contributed to comparing model-generated code from Grok 4 and its versions against Claude and OpenAI models, scoring it against a written rubric with a justification for every score.",
           keyPoints: [
             'Two phases: environment restoration, then model evaluation',
-            'Say "a frontier AI lab project" and stop; do not name the lab',
-            'Numbers from the resume are 5 to 10 libraries and 3 to 4 models; keep them as ranges',
+            'Say it plainly: xAI, Grok 4 as the main model, Claude and OpenAI models as the comparison',
+            'Numbers: 15 repos, 20-30 commits per repo, "several hundred environments"; never an exact total',
             '[confirm: whether the phases were sequential or overlapped]',
           ],
           extra: "Two-phase framing is the safest because it matches both your resume bullets and your source notes: Phase 1 environment restoration (workflow in the notes, steps 1 to 11) and Phase 2 model evaluation (steps 1 to 9).",
@@ -244,6 +245,7 @@ export const topic: Topic = {
             'Restoration loop: run, read first error, pin, rerun',
             'Evaluation loop: baseline, fresh container per patch, tests, score with evidence',
             '[confirm: hours per week, whether the work was self-paced, and any tooling the platform imposed]',
+            '[confirm: the exact phase 2 mechanics; your notes say the rubric covered functional correctness, readability and output quality]',
             'Do not give hours or a headcount you cannot support',
           ],
           pushbacks: [{"challenge": "That sounds very process-heavy. Where was the engineering judgement?", "answer": "In the dating and the diagnosis. Choosing which Python and library versions fit a codebase, and deciding whether a failure was environmental, inherent or flaky, were judgement calls I had to defend with evidence, not steps I could follow mechanically."}],
@@ -349,14 +351,14 @@ export const topic: Topic = {
     },
     {
       id: 'imc-why-legacy',
-      title: 'Why would a lab want old libraries restored?',
+      title: 'Why would a lab want old repositories restored to a working state?',
       level: 'core',
       setup: 'The interviewer is testing whether you understand the purpose of the work, not just the steps.',
       steps: [
         {
           id: 'imc-why-legacy-1',
           kind: 'open',
-          interviewer: 'Why would an AI lab pay anyone to make old Python libraries pass their tests again?',
+          interviewer: 'Why would an AI lab pay anyone to make old Python repositories run their tests again?',
           modelAnswer:
             "Because a coding task needs a working environment to be checked against. If you want to see whether a model can fix a bug or add a feature in a real repository, you need the repo's tests to run and mean something. Old repos mostly don't run on modern tooling, so someone has to rebuild the original conditions. Once the baseline is stable, you can run a model's patch and trust the pass or fail signal.",
           keyPoints: [
@@ -371,22 +373,22 @@ export const topic: Topic = {
         {
           id: 'imc-why-legacy-2',
           kind: 'open',
-          bridge: 'Concretely: Why scientific Python in particular?',
-          interviewer: 'Why scientific libraries from the NumPy and scikit-learn era?',
+          bridge: 'Concretely: Why real repositories at historical commits in particular?',
+          interviewer: 'Why real open-source repositories pinned at historical commits, instead of fresh synthetic tasks?',
           modelAnswer:
-            "They're real, widely used, have large test suites, and their history is public, so commit logs, CI configs and issue discussions let you reconstruct which versions they ran on. They're also hard in a useful way: compiled extensions, numeric behaviour and aggressive API removals mean a model has to deal with real complexity, not toy code.",
+            "Real repos have real tests, real structure and public history, so commit logs, CI configs and issue discussions let you reconstruct which versions they ran on. Historical commits are also hard in a useful way: dependencies drift, compiled extensions stop building and APIs get removed, so a model has to deal with real complexity, not toy code. I don't know the project's selection logic beyond that.",
           keyPoints: [
             'Public history makes the environment reconstructable',
             'Compiled extensions and numerics create genuine difficulty',
             'Do not claim to know the lab\'s selection criteria [confirm: whether you chose repos or they were assigned]',
           ],
-          pushbacks: [{"challenge": "Why not just use modern repos that already run?", "answer": "Modern repos are valuable too, and I'd expect them in a mixed set. Older ones add variety and a harder environment problem, and their history is public, which makes reconstruction possible. I don't know the project's selection logic."}],
+          pushbacks: [{"challenge": "Why not just use modern repos that already run?", "answer": "Modern repos are valuable too, and I'd expect them in a mixed set. Historical commits add variety and a harder environment problem, and the history is public, which makes reconstruction possible. I don't know the project's selection logic."}],
         },
         {
           id: 'imc-why-legacy-3',
           kind: 'open',
           bridge: 'Curveball: Does an old repo teach a model anything useful?',
-          interviewer: 'Is a ten-year-old repo representative of the code people want models to write today?',
+          interviewer: 'Is a repository pinned at an old commit representative of the code people want models to write today?',
           modelAnswer:
             "Not by itself, and I wouldn't claim it is. Old repos are one source of realistic tasks: real structure, real tests, real conventions. The value is the verifiable signal. Whether it generalizes to modern code is a question for the lab's own analysis, not something I measured.",
           keyPoints: [
@@ -415,136 +417,172 @@ export const topic: Topic = {
     },
     {
       id: 'imc-pass-rate',
-      title: 'The headline number: "95% of what?"',
+      title: 'The headline number: "90-95% of what?"',
       level: 'core',
-      setup: 'The resume says test pass rates went from roughly 30-40% to over 95%. The interviewer goes straight for the denominator.',
+      setup: 'The resume says 90-95% test coverage of the target repository\'s existing suite once the environment was verified. The interviewer goes straight for the denominator, and for the difference between coverage and pass rate.',
       steps: [
         {
           id: 'imc-pass-rate-1',
           kind: 'open',
-          interviewer: 'You raised pass rates from 30-40% to over 95%. Walk me through one library.',
+          interviewer: 'Your resume says 90-95% coverage. Coverage of what, exactly?',
           modelAnswer:
-            "I'd fix the commit and run the suite as it was, to get the starting rate. Most failures were environment failures, so I dated the code from the commit date, the last release and the CI and setup files, picked the Python of that period, and installed period-appropriate versions in a clean environment. Fix the first error, rerun, repeat. When it stabilised I froze the versions, built a Docker image and verified from a clean build. Whatever still failed got a category and a written reason.",
+            "Of the repository's own existing test suite. Once an environment was verified, I ran the tests the project already had and looked at how much of the repository's code they exercised. I didn't write new tests to raise it. The figure is only meaningful because the environment was right: a broken environment hides code behind import errors. And it is coverage, not a pass rate, so I keep those two apart.",
           keyPoints: [
-            'Fixed commit, run as-is, save the log, categorize errors',
-            'Date the codebase from commit date, last release, setup and CI files',
-            'Iterate on the first error; freeze; Dockerize; verify clean',
-            '[confirm: pick one library you can narrate in detail and the real errors you hit]',
+            'Coverage: share of repo code executed by the existing suite. Pass rate: share of tests passing. Different measures',
+            'Existing suite only; you wrote no tests to reach it',
+            'Measured after the environment was verified',
+            '[confirm: the coverage tool and settings (line or branch, paths omitted)]',
+            '[confirm: whether 90-95% was an average, a range across the 15 repos, or per-repo figures]',
           ],
-          code: {"lang": "bash", "source": "pytest --collect-only -q 2>&1 | tail -n 3\npytest -q -rfE 2>&1 | tail -n 5", "caption": "Illustrative: see how many tests collect and how many files error at collection before any pin changes."},
-          extra: "Collection errors are the reason starting rates are approximate. When an import fails at collection, pytest reports an error for the file and none of its tests are counted in the pass or fail totals. Count what was collected and what errored separately.",
+          code: { lang: 'bash', source: 'pytest --cov=<package> --cov-report=term-missing -q', caption: 'Illustrative: the usual way to read coverage of a package from an existing suite. The real command and options are not in your notes.' },
+          extra: 'Coverage counts lines executed, not whether the assertions passed: a failing test still executes its lines. Say which measure you mean before they ask. Your shipped resume still carries the older pass-rate wording, so fix the resume to match this.',
+          pushbacks: [
+            {
+              challenge: 'Coverage says nothing about whether the tests pass. Why is it useful for your work?',
+              answer: "On its own it doesn't, and I'd say so. It shows the verified environment lets the existing suite reach most of the code instead of dying at import. Whether each test passes came from the same runs, with the failures documented. The two together are the useful picture.",
+            },
+          ],
         },
         {
           id: 'imc-pass-rate-2',
           kind: 'open',
-          bridge: 'So: 95% of what? How did you count it?',
-          interviewer: 'Ninety-five percent of what? Exactly how was it counted?',
+          bridge: 'So: 90-95% of which code? How did you count it?',
+          interviewer: 'What is in the denominator, and what is left out of it?',
           modelAnswer:
-            "Passed tests over collected tests, per library, on a fixed commit. The denominator was the project's own suite and I didn't shrink it by deselecting failures. One subtlety: before the fix, import errors happen at collection, so whole files drop out of the count and the starting figure isn't strictly comparable. That's why I say roughly thirty to forty percent. The final figure always goes with the known-issues list that explains the gap to a hundred.",
+            "The denominator is the repository's own source in the package, not the test files, since covering your own tests proves nothing. If the project's coverage settings omitted anything, I'd tell you which files and why. Code that only runs against a live service or network counts as uncovered, and I'd rather show you that than hide it behind a smaller denominator.",
           keyPoints: [
-            'Passed over collected, fixed commit, no deselecting to inflate',
-            'Collection errors shrink the starting denominator, so the baseline is approximate',
-            'The pass rate travels with the known-issues list',
-            '[confirm: whether skipped and xfailed tests counted as passed, excluded, or reported separately]',
-            '[confirm: whether 95%+ held for every library or was a range; say which]',
+            'Denominator: repo source under the package; test files excluded',
+            'Anything omitted must be named and justified',
+            'A file that fails to import adds nothing to coverage, so an unverified environment lowers the figure',
+            '[confirm: the actual omit settings in the repos you measured, and whether tests needing a live service were left in]',
           ],
-          code: {"lang": "python", "source": "collected = 1000   # hypothetical suite size\npassed = 940\nknown_network = 20\nprint(passed / collected)                  # 0.94 strict\nprint(passed / (collected - known_network)) # 0.959 excluding network tests", "caption": "Illustrative arithmetic with made-up counts: one run, two defensible percentages."},
-          extra: "Three honest ways to report the same run exist: strict (passed over collected), excluding documented known issues, or excluding only network tests. They give different numbers. Decide which your 95% was and say it first.",
-          pushbacks: [{"challenge": "So 95% is a number you can move by choosing the denominator.", "answer": "Yes, it can be moved, and that's why I give the definition first: passed over collected, with known issues counted as failing. If the project excluded anything, my notes would have to say so, and I'd correct the number to match them."}],
+          code: { lang: 'toml', source: '[tool.coverage.run]\nsource = ["<package>"]\nomit = ["*/tests/*"]', caption: 'Illustrative coverage settings, not taken from a repository.' },
+          extra: 'Three honest ways to report one run exist: strict (everything in the package), with the project\'s own omit rules, and excluding only code that cannot run in the sandbox. They give different numbers. Decide which one your 90-95% was and say it first.',
+          pushbacks: [
+            {
+              challenge: 'So you can move the number by choosing the omits.',
+              answer: "Yes, which is why I'd show the settings first. I wouldn't add omit rules of my own to raise the figure, and if the project had any, they'd be named alongside the number.",
+            },
+          ],
         },
         {
           id: 'imc-pass-rate-3',
           kind: 'open',
-          bridge: 'Try it this way: Which libraries were below ninety-five, and why?',
-          interviewer: 'Did every library reach 95%? Which ones did not and why?',
+          bridge: 'Try it this way: Did every repository land at 90-95%?',
+          interviewer: 'Did all 15 repositories reach 90-95%, and what held the lower ones down?',
           modelAnswer:
-            "I won't claim a uniform figure unless it was uniform. The ones that stayed lower typically had network-dependent tests, tests relying on removed APIs with no clean pin, or numeric tolerance differences, and each of those was documented. If one fell short, I can tell you which category explained it.",
+            "I won't claim a uniform figure unless it was uniform. Where a repo sat lower, the usual reasons are code that only runs against a live service, platform-specific branches, and modules the original suite never touches. That last one isn't an environment problem at all: if the existing tests don't exercise a file, no environment makes it covered. I can tell you which reason explains a particular repo.",
           keyPoints: [
-            'Do not assert every library hit 95% unless it did',
-            'Name categories of shortfall: network, removed API, numeric tolerance',
-            '[confirm: the real spread across libraries; do not name specific repos if the list is non-public]',
+            'Do not assert 90-95% held for every repo unless it did',
+            'Shortfall categories: live-service tests, platform-specific code, code the original suite never exercises',
+            '[confirm: the real spread across the 15 repos, and which category explained the lowest ones]',
           ],
-          pushbacks: [{"challenge": "So you can't actually say all of them hit 95%.", "answer": "Correct, I can't claim uniformity unless it's true. The resume is a headline; the honest detail is the spread across libraries, and the categories that explain whatever fell short."}],
+          pushbacks: [
+            {
+              challenge: 'So you cannot say all fifteen hit it.',
+              answer: "Correct, I can't claim uniformity unless it's true. The resume gives the headline; the honest detail is the spread across repos and the reason for each shortfall.",
+            },
+          ],
         },
         {
           id: 'imc-pass-rate-4',
           kind: 'mcq',
-          bridge: 'Test that you know what makes a rate misleading.',
-          interviewer: 'Which practice would make a reported 95% misleading?',
+          bridge: 'Test that you know what makes a coverage figure misleading.',
+          interviewer: 'Which practice would make a reported 90-95% misleading?',
           options: [
-            { text: 'Reporting skipped and xfailed tests separately next to the pass rate', why: 'This is honest: it shows what was not run or expected to fail.' },
-            { text: 'Measuring per library rather than as one aggregate', why: 'Per-library figures are more informative; aggregates can hide a bad repo.' },
-            { text: 'Publishing the known-issues list alongside the rate', why: 'This is what makes the rate checkable.' },
-            { text: 'Deselecting the failing tests and reporting passes over the remaining ones', why: 'Correct. It changes the denominator after the fact, so the number no longer describes the project suite.' },
+            { text: 'Stating the tool and settings next to the figure', why: 'This is honest: it lets the reader check what was counted.' },
+            { text: 'Reporting per repository rather than as one aggregate', why: 'Per-repo figures are more informative; an aggregate can hide a weak repo.' },
+            { text: 'Saying it is coverage of the existing suite, not of tests written for the task', why: 'This is the accurate framing.' },
+            { text: 'Adding omit rules for hard-to-cover files after seeing the report, then quoting coverage of what remains', why: 'Correct. It changes the denominator after the fact, so the number no longer describes the repository.' },
           ],
           answerIndex: 3,
         },
         {
           id: 'imc-pass-rate-5',
           kind: 'open',
-          bridge: 'Here is the curveball: how do you know the other 5% were not your fault?',
-          interviewer: 'How do you know the remaining five percent were not an environment you got wrong?',
+          bridge: 'Here is the curveball: how do you know the environment was right and not just importable?',
+          interviewer: 'High coverage is possible with a wrong environment. How do you know yours was right?',
           modelAnswer:
-            "I can't claim certainty for every test, but each remaining failure had a category and evidence: a name-resolution error for network tests, the size of the difference against the tolerance for numeric ones, a traceback pointing at a removed API. The check I trust most is whether it still fails under the versions the project's own CI used. If it does, it's inherent to the repo at that commit. Where I couldn't prove a cause I labelled it unexplained.",
+            "Coverage alone doesn't prove it, since a broken environment can still execute a lot of lines. The check I trust is the clean rebuild producing the same set of passing and failing test ids, and every remaining failure having a category and evidence, like a name-resolution error for a network test or a traceback pointing at a removed API. Coverage says the suite reached the code. The rebuild comparison says the results repeat.",
           keyPoints: [
-            'Category plus evidence per failure',
-            'Strongest test: fails under the project\'s own era versions too',
-            'Unexplained is an allowed label',
-            '[confirm: whether you had historic CI logs or only config files]',
+            'Coverage plus a clean rebuild with matching passing and failing test ids',
+            'Each remaining failure: category and evidence; unexplained is an allowed label',
+            '[confirm: whether you had historic CI logs or only config files to compare against]',
           ],
-          extra: "'Fails under the project's own era versions too' is the strongest classification test, because it holds the code constant and varies only your environment. If you did not have historic CI logs, say you used the configs and a reconstruction.",
-          pushbacks: [{"challenge": "You admit you couldn't prove every cause. So the 95% might include your mistakes.", "answer": "The pass rate counts passes, so my mistakes would show up as failures, not passes. The risk is the opposite: some residual failures might be mine. That's why each one is labelled with its evidence, and why unexplained is a label I used honestly."}],
+          extra: '"Fails under the project\'s own era versions too" is the strongest classification test, because it holds the code constant and varies only your environment. If you did not have historic CI logs, say you used the configs and a reconstruction.',
+          pushbacks: [
+            {
+              challenge: 'So the coverage number is the least important part.',
+              answer: "It's a summary, not the proof. The proof is repeatable results and written reasons for what still fails. If you asked how I know the work was right, I'd lead with those.",
+            },
+          ],
         },
       ],
-      takeaway: 'Define the denominator before you are asked: passed over collected on a fixed commit, with the known-issues list explaining the rest.',
+      takeaway: 'Say coverage of the existing suite, define the denominator before you are asked, and let the clean rebuild and the documented failures carry the proof.',
     },
     {
       id: 'imc-numbers-range',
-      title: 'Why ranges: "5-10 libraries" and "3-4 models"',
+      title: 'What the numbers mean: 15 repos, 20-30 commits each, several hundred environments',
       level: 'core',
-      setup: 'Ranges on a resume read as vague. The interviewer will ask for the exact figure.',
+      setup: 'Each number on the resume invites a follow-up. The interviewer will ask what a repo and a commit count as, whether "several hundred" is exact, and which models were compared.',
       steps: [
         {
           id: 'imc-numbers-range-1',
           kind: 'open',
-          interviewer: 'Five to ten libraries is a wide range. How many exactly?',
+          interviewer: 'You say 15 repositories. What did one repository involve?',
           modelAnswer:
-            "The range is what I can stand behind. I can't defend a single exact count from memory, so I'd give you the range and then go deep on how any of those libraries was restored, which errors it hit and how it ended up.",
+            "Each of the 15 was a real open-source Python project. For each one I worked from 20 to 30 historical commits, and every commit became its own task environment: the code pinned at that commit, a dependency set from that era, and a test run that gives the same result every time in a clean container. So the repository is the unit of variety and the commit is the unit of work.",
           keyPoints: [
-            '[confirm: the exact number of libraries; if you know it, replace the range with it]',
-            'If you know the exact number, say it; the range then becomes a weakness, not a strength',
-            'Never inflate the top of the range',
+            '15 repos; 20-30 commits per repo; each commit is one task environment',
+            'Say "several hundred environments"; never an exact total',
+            '[confirm: whether you or the project picked the 20-30 commits per repo]',
+            'Public repos from your notes you can name: devpi, XiaomiGateway3, elastic/curator, jina-ai/dev-gpt; [confirm: which of the 15 each story happened in]',
           ],
-          pushbacks: [{"challenge": "A range sounds like you don't remember.", "answer": "Partly, yes. I can't give you an exact count I'd defend, so the range is what I stand behind. If I find my notes, the resume gets the exact number."}],
+          extra: '15 repos times 20-30 commits is roughly 300-450, which is why "several hundred" is safe. Do not state a figure inside that range as if you had counted it.',
+          pushbacks: [
+            {
+              challenge: 'Is each commit really a separate environment? Consecutive commits share most dependencies.',
+              answer: "They often overlap, and that's fair. Even so, each commit still needs its own verified run, because one dependency or test change between commits can flip a result.",
+            },
+          ],
         },
         {
           id: 'imc-numbers-range-2',
           kind: 'open',
-          bridge: 'Say more: Which libraries were they?',
-          interviewer: 'Name three of them.',
+          bridge: 'Say more: 20 to 30 commits per repo?',
+          interviewer: 'Why 20 to 30 commits per repository, and how many environments is that in total?',
           modelAnswer:
-            "I'm not able to list the repositories because the project was under contract and the task list isn't public. I can describe the types: NumPy-era scientific libraries, some with compiled Cython extensions, some pure Python, and walk through the specific failures I saw on them.",
+            "Several hundred. Fifteen repos at 20 to 30 commits each is a few hundred, and I won't give you a tighter total because I don't have an exact count I can defend. I don't know the reasoning behind 20 to 30, but what it gives you is depth: one project's tests, build quirks and dependency drift seen at many points in its history, instead of a thin sample across many projects.",
           keyPoints: [
-            'Decline politely and redirect to categories',
-            '[confirm: whether the repos were your own public picks or assigned by the project; if you chose public ones, check your NDA before naming them]',
-            'Do not name a library you did not restore',
+            'Say "several hundred"; the 300-450 range is arithmetic, not a count',
+            'Do not invent the project\'s reason for 20-30; say what it buys',
+            '[confirm: whether you tracked your own count of environments]',
           ],
-          extra: "If the repos were public, well-known libraries that you picked yourself, naming them might be fine, but your contract governs. When unsure, describe the type (NumPy-era, with Cython, pure Python).",
-          pushbacks: [{"challenge": "Everyone else names their repos. This feels evasive.", "answer": "It looks that way and I can't fix that without breaking the contract. The trade is that you judge the work by the reasoning, and I'll go as deep as you like on any failure category."}],
+          pushbacks: [
+            {
+              challenge: 'Several hundred is vague. Is it 300 or 450?',
+              answer: "I'd rather say several hundred than pick a number I can't back up. If I find my records, the resume gets the exact figure.",
+            },
+          ],
         },
         {
           id: 'imc-numbers-range-3',
           kind: 'open',
-          bridge: 'Okay, and underneath that: Three or four models, same question.',
-          interviewer: 'Which three or four models did you evaluate, and how many tasks per model?',
+          bridge: 'Okay, and underneath that: Which models?',
+          interviewer: 'Which models were compared, and what was the comparison?',
           modelAnswer:
-            "I can't name the models or share per-model results; that was part of the confidential project. Three to four is the range I can stand behind. What I can describe is the method: identical task and starting repo for each model, a fresh container per patch, then the rubric with a written justification.",
+            "The client was xAI, so Grok 4 was the main model. I compared different versions of Grok 4 against Claude and OpenAI models. The comparison was a structured rubric on model-generated code: functional correctness, readability, and output quality and completeness, with a written justification. I won't quote per-model scores, because they came from a limited set of tasks I scored, not from a study.",
           keyPoints: [
-            'Do not name models or give task counts you cannot recall',
-            '[confirm: the number of tasks you scored; if unknown, say "a limited number"]',
-            'Redirect to method, which is not confidential',
+            'Grok 4 main model; versions of Grok 4 versus Claude and OpenAI (ChatGPT) models',
+            'Rubric: functional correctness, readability, output quality and completeness',
+            '[confirm: the exact model and version names you can state, and how many tasks you scored]',
           ],
-          pushbacks: [{"challenge": "If you can't name the models, how can I check it?", "answer": "You can check the method instead, which is what transfers. Pick any model task and I'll walk through how I'd score it with the rubric, the evidence and the regression run."}],
+          pushbacks: [
+            {
+              challenge: 'Why compare Grok against Claude and OpenAI at all?',
+              answer: "As I understood it, you only see where a model is ahead or behind by putting it next to others. I wasn't told more of the lab's reasoning than that, and I wouldn't guess.",
+            },
+          ],
         },
         {
           id: 'imc-numbers-range-5',
@@ -552,16 +590,16 @@ export const topic: Topic = {
           bridge: 'To close: Why should I trust any of your numbers?',
           interviewer: 'So how do I know these numbers are not just embellishment?',
           modelAnswer:
-            "You can test them by asking about the mechanism. I can define the denominator, explain the categories of residual failure, show how a clean rebuild was verified, and describe the rubric. If a number on my resume can't be explained that way, it shouldn't be there. Where I'm not sure of a detail I'll say so.",
+            "You can test them by asking about the mechanism. I can say what a repo and a commit count as, what the coverage figure measures and what its denominator is, how a clean rebuild was verified, and what the rubric covered. If a number on my resume can't be explained that way, it shouldn't be there. Where I'm unsure of a detail I'll say so.",
           keyPoints: [
             'Invite the mechanism questions instead of defending the number',
             'Say "I do not remember" when true',
-            '[confirm: that each resume number is something you can explain: 5-10, 30-40%, 95%+, 3-4]',
+            '[confirm: that each resume number is something you can explain: 15, 20-30, several hundred, 90-95%]',
           ],
-          extra: "Prepare a one-line definition for each number on your resume: 5 to 10 (libraries), 30 to 40 percent (starting passed over collected), 95 percent plus (final, same definition), 3 to 4 (models). If one line is missing, cut the number.",
+          extra: 'Prepare one line of definition per number: 15 (open-source Python repos), 20-30 (commits per repo, each a task environment), several hundred (environments, not counted exactly), 90-95% (coverage of the existing suite after verification). If one line is missing, cut the number.',
         },
       ],
-      takeaway: 'Keep ranges honest, refuse to name repos or models, and redirect to mechanism, which you can defend in detail.',
+      takeaway: 'Give 15 repos and 20-30 commits as defined units, say "several hundred" rather than an exact total, and name the models plainly while keeping scores out.',
     },
     {
       id: 'imc-dependency-recon',
@@ -659,7 +697,7 @@ export const topic: Topic = {
             'Fact: np.int, np.float, np.bool, np.object, np.str were deprecated in 1.20 and removed in 1.24',
             'Pin NumPy below 1.24 and a compatible Python',
             'NumPy 1.20 to 1.23 still warn; pin lower if tests record warnings',
-            '[confirm: the actual repo type and error text you saw]',
+            '[confirm: which of the 15 repos this happened in, and the error text you actually saw]',
           ],
           code: {"lang": "text", "source": "AttributeError: module 'numpy' has no attribute 'int'.\n`np.int` was a deprecated alias for the builtin `int`. To avoid this error in existing code, use `int` by itself.", "caption": "The shape of the NumPy 1.24+ error message (paraphrased from memory of the removal text; check the exact wording in your environment)."},
           extra: "NumPy 1.20 deprecated the aliases np.bool, np.int, np.float, np.complex, np.object, np.str and np.long; 1.24 removed them. np.int was just the Python int, so the one-word fix is int, or a sized type like np.int64.",
@@ -783,6 +821,7 @@ def make_arrays(n):
             '3.12 venvs no longer preinstall setuptools',
             'Two valid fixes; era toolchain preferred for a baseline',
             'Correction to older notes: "use an older Python" works, but installing setuptools is also valid',
+            '[confirm: which of the 15 repos this happened in, if you hit it]',
           ],
           code: {"lang": "bash", "source": "python3.12 -m venv .venv && . .venv/bin/activate\npip install setuptools      # 3.12 venvs no longer ship it\npython setup.py --version", "caption": "Illustrative: why a fresh Python 3.12 environment hits the distutils error and one fix."},
           pushbacks: [{"challenge": "Installing setuptools is simpler than pinning Python 3.9. Why pin?", "answer": "If installing setuptools gets the same pass set, it's simpler and I'd use it. Preferring the era is a judgement call for baselines, not a rule, and I'd record which one I chose."}],
@@ -1107,6 +1146,7 @@ def test_no_warnings(fn):
             'Loosening changes the test; document instead',
             'Align the backend first (same BLAS, fixed threads)',
             'Cite maintainers\' own change if you ever adjust',
+            '[confirm: which of the 15 repos had numeric-tolerance failures, and that you documented rather than loosened them]',
           ],
           extra: "np.testing.assert_allclose has rtol and atol; a failure message shows the mismatch size. That size relative to the tolerance is the evidence for 'noise versus bug'.",
           pushbacks: [{"challenge": "The maintainers loosened tolerances all the time. Why not follow suit?", "answer": "If the maintainers did it in a later commit, I'd cite that and use it. Without that evidence, loosening it myself changes the question, and I'd rather record the difference."}],
@@ -1263,6 +1303,7 @@ RUN pip install --no-cache-dir -r requirements-lock.txt`,
             'Document as known issues with the connection error as evidence',
             'Grader must not penalise a model for these',
             'Offline cache is a possibility if sanctioned; record it',
+            '[confirm: which of the 15 repos had dataset-downloading tests, and what you recorded]',
           ],
           pushbacks: [{"challenge": "You could have mocked the network. Why leave them failing?", "answer": "Mocking would change the tests, and the evaluation would then measure something else. I'd document them as network-dependent with evidence and let graders treat them accordingly."}],
         },
@@ -1405,7 +1446,7 @@ RUN pip install --no-cache-dir -r requirements-lock.txt`,
           bridge: 'A different angle: Isn\'t "known issue" a polite way of hiding a failure?',
           interviewer: 'Isn\'t a known-issues list just a polite way of excusing failures?',
           modelAnswer:
-            "It's the opposite if each entry is checkable. When a model's patch later fails a test, I need to know whether it failed because of the model or because the test was already broken in the baseline. Without the list I can't tell. It's what makes the 95 percent honest instead of a bare number.",
+            "It's the opposite if each entry is checkable. When a model's patch later fails a test, I need to know whether it failed because of the model or because the test was already broken in the baseline. Without the list I can't tell. It's what makes a reported number honest instead of a bare one.",
           keyPoints: [
             'The list separates model failures from baseline failures',
             'Checkable evidence makes it rigour, not excuse',
@@ -1507,7 +1548,7 @@ def test_sample_mean_close():
             'Environment-level controls are acceptable if recorded',
             'Mention upstream fixes as context',
           ],
-          pushbacks: [{"challenge": "Seeding is harmless. Why not just do it?", "answer": "It's harmless to the logic but it changes the test, and then my pass rate no longer describes the project's suite. I'd record the cause and the one-line fix instead."}],
+          pushbacks: [{"challenge": "Seeding is harmless. Why not just do it?", "answer": "It's harmless to the logic but it changes the test, and then my result no longer describes the project's suite. I'd record the cause and the one-line fix instead."}],
         },
         {
           id: 'imc-flaky-4',
@@ -1542,9 +1583,9 @@ def test_sample_mean_close():
     },
     {
       id: 'imc-phase2-eval',
-      title: 'Phase 2: evaluating frontier models inside the environments',
+      title: 'Phase 2: comparing Grok 4 with Claude and OpenAI models on code quality',
       level: 'core',
-      setup: 'The second half of the resume: 3 to 4 frontier LLMs, multi-dimensional rubrics, written justifications.',
+      setup: 'The second half of the work: a structured rubric comparison of model-generated code, Grok 4 and its versions against Claude and OpenAI models, with written justifications, feeding xAI\'s capability reporting.',
       steps: [
         {
           id: 'imc-phase2-eval-1',
@@ -1557,6 +1598,7 @@ def test_sample_mean_close():
             'Fresh container per patch',
             'Target test plus full suite',
             'Evidence-citing justification',
+            '[confirm: whether you applied patches in containers yourself or scored model-generated code by reading it; your notes only confirm a rubric comparison]',
           ],
           code: {"lang": "bash", "source": "git -C repo checkout $BASE_COMMIT\ndocker run --rm -v \"$PWD/patch_$MODEL.diff:/patch.diff\" baseline sh -c 'git apply /patch.diff && pytest -q -rfE'", "caption": "Illustrative: apply one model's patch in a fresh container from the same baseline image."},
           extra: "Your source's Phase 2 steps: understand the task, confirm the baseline, run each model on identical tasks, apply patches in fresh containers, run tests, score, justify, compare, flag task issues.",
@@ -1609,29 +1651,29 @@ def test_sample_mean_close():
     },
     {
       id: 'imc-rubric',
-      title: 'The rubric: four dimensions on the resume, six in your notes',
+      title: 'The rubric: three confirmed dimensions, and the older longer list',
       level: 'deep',
-      setup: 'Your resume lists four dimensions (correctness, efficiency, regression safety, scope discipline). Your source notes list six (adding ownership and explanation quality). An interviewer can notice the mismatch.',
+      setup: 'Your confirmed notes give three dimensions: functional correctness, readability, and output quality and completeness. The shipped resume and your older source list more (efficiency, regression safety, scope discipline, ownership, explanation quality). An interviewer can notice a mismatch.',
       steps: [
         {
           id: 'imc-rubric-1',
           kind: 'open',
           interviewer: 'What dimensions did your rubric have, and why those?',
           modelAnswer:
-            "Correctness, whether it fixes the problem. Regression safety, whether previously passing tests still pass. Efficiency, whether the approach was reasonable or wasteful. Scope discipline, whether it changed only what was needed. And two on the human side: ownership, whether it admitted uncertainty and limits instead of claiming false success, and explanation quality, whether the explanation matches what the code does. The resume lists the first four as the headline ones.",
+            "Three headline dimensions. Functional correctness: does the code do what the task asks. Readability: could another engineer follow and maintain it. Output quality and completeness: is the answer finished and does it cover what the task needed. Every score had a written justification that cited evidence from the code or the run. I won't recite the rubric's actual wording, but I can show you how I'd apply any of the three.",
           keyPoints: [
-            'Resume says four; your notes say six: correctness, regression safety, efficiency, scope discipline, ownership, explanation quality',
-            'Say "including" on the resume, or add the other two to avoid the mismatch',
+            'Confirmed: functional correctness, readability, output quality and completeness',
+            'Older drafts also list efficiency, regression safety, scope discipline, ownership, explanation quality; [confirm: whether those were sub-criteria, separate dimensions, or not used]',
+            'Make the resume and the spoken list match',
             'Each dimension targets a distinct failure mode',
-            '[confirm: the real rubric dimension list and wording]',
           ],
-          extra: "Your resume lists correctness, efficiency, regression safety and scope discipline; your source adds ownership and explanation quality. Either list all six or write 'including' on the resume so the question is not a trap. Do not recite real rubric text if it is confidential.",
+          extra: "The shipped resume names correctness, efficiency, regression safety and scope discipline, which does not match the three confirmed dimensions. Reword the resume line so the question is not a trap. Do not recite real rubric text.",
         },
         {
           id: 'imc-rubric-2',
           kind: 'open',
           bridge: 'Next question: Show me what separates a 5 from a 3 on one dimension.',
-          interviewer: 'Take scope discipline. What does a high versus a middling score look like?',
+          interviewer: 'Take one criterion, such as how far a patch stays within the task. What does a high versus a middling score look like?',
           modelAnswer:
             "A high score: the diff touches only the code needed for the task, no formatting churn, no unrelated refactors. A middling one: the fix is right but it also renames things, reformats files or adds unrelated changes that a reviewer would have to untangle. I'd cite the specific hunks that were out of scope in the justification.",
           keyPoints: [
@@ -1676,7 +1718,7 @@ def test_sample_mean_close():
           bridge: 'To close: should the dimensions be averaged?',
           interviewer: 'Would you just average the dimension scores into one number?',
           modelAnswer:
-            "A mean alone hides things. A patch that edits the test to pass could still score well on efficiency and explanation and look decent on average. I'd gate it: if correctness fails, the overall is capped regardless of the mean, and I'd report the dimensions separately because the point of multiple dimensions is to see where models differ. My notes don't say whether weights or gating were used on the real project.",
+            "A mean alone hides things. A patch that edits the test to pass could still score well on efficiency and explanation and look decent on average. I'd gate it: if correctness fails, the overall is capped regardless of the mean, and I'd report the dimensions separately because the point of multiple dimensions is to see where models differ. I don't know whether the project weighted or gated, so that's how I'd do it, not a claim about the project.",
           keyPoints: [
             'Averages can launder a failing patch; use a correctness gate',
             'Report dimensions separately',
@@ -1686,7 +1728,7 @@ def test_sample_mean_close():
           pushbacks: [{"challenge": "Gating is arbitrary. Why 2?", "answer": "The threshold is a choice and should be agreed up front, not derived. The principle is what matters: a patch that doesn't fix the problem shouldn't be rescued by good style. I'd agree the cut-off with the team."}],
         },
       ],
-      takeaway: 'Name all six dimensions or say "including" on the resume, make criteria checkable, and gate on correctness.',
+      takeaway: 'Name the three confirmed dimensions, keep the resume consistent with them, make criteria checkable, and gate on correctness.',
     },
     {
       id: 'imc-justifications',
@@ -1850,17 +1892,17 @@ def test_sample_mean_close():
       id: 'imc-model-patterns',
       title: 'What you noticed about models, and how much it proves',
       level: 'deep',
-      setup: 'The interviewer wants insight without confidential specifics or overclaiming.',
+      setup: 'The interviewer wants insight without overclaiming. You may name the models; do not quote scores you cannot back.',
       steps: [
         {
           id: 'imc-model-patterns-1',
           kind: 'open',
-          interviewer: 'What did you learn about how frontier models behave on these tasks?',
+          interviewer: 'What did you learn about how Grok 4 and the Claude and OpenAI models behave on these tasks?',
           modelAnswer:
-            "In general terms: explanations were sometimes more confident than the code deserved, edits were sometimes broader than the task needed, and some fixes addressed a symptom rather than the cause. Those map straight onto ownership, scope discipline and correctness in the rubric. I wouldn't name a model or give percentages, partly because I was under contract and partly because a handful of models on a limited set of tasks isn't a statistical claim. They're patterns I noticed, not findings.",
+            "In general terms: explanations were sometimes more confident than the code deserved, edits were sometimes broader than the task needed, and some fixes addressed a symptom rather than the cause. Those map straight onto ownership, scope discipline and correctness in the rubric. These were impressions across Grok 4 versions and the Claude and OpenAI models I compared. I wouldn't give percentages, because a handful of models on a limited set of tasks isn't a statistical claim. They're patterns I noticed, not findings.",
           keyPoints: [
             'Generic patterns only, tied to rubric dimensions',
-            'No model names, no percentages',
+            'Models may be named; no percentages and no ranking claims',
             '[confirm: which patterns you genuinely noticed; delete any you did not]',
           ],
           extra: "These patterns map to rubric dimensions: overconfident explanations (ownership, explanation quality), over-broad edits (scope discipline), symptom fixes (correctness). Say only the ones you actually observed.",
@@ -1876,7 +1918,7 @@ def test_sample_mean_close():
           keyPoints: [
             'Deflect warmly and consistently; do not hint with a wink',
             'Never confirm or deny a ranking',
-            'Check your NDA for what is public',
+            'Naming the models is one thing; per-model results are another. [confirm: whether any per-model result is public]',
           ],
           pushbacks: [{"challenge": "It's fine, I won't tell anyone.", "answer": "I appreciate that, but the answer is the same whether or not anyone's listening. I'd be as careful with your confidences, which is probably something you'd want in the person you hire."}],
         },
@@ -1884,7 +1926,7 @@ def test_sample_mean_close():
           id: 'imc-model-patterns-3',
           kind: 'open',
           bridge: 'Try it this way: Is a handful of tasks enough to say anything?',
-          interviewer: 'Is three or four models on a handful of tasks enough to conclude anything?',
+          interviewer: 'Is a handful of models and model versions on a limited set of tasks enough to conclude anything?',
           modelAnswer:
             "Not for statistics. With few tasks, the noise is large: a single task can swing an average. Tasks are also not equal in difficulty. I'd treat my observations as qualitative and use them to generate hypotheses. To conclude something I'd want many more tasks, repeated runs per model, confidence intervals and a pre-agreed rubric.",
           keyPoints: [
@@ -1929,21 +1971,21 @@ def test_sample_mean_close():
       id: 'imc-confidentiality',
       title: 'Confidentiality: what you can and cannot say',
       level: 'warmup',
-      setup: 'You worked under contract on a frontier lab project. Every interviewer will probe the edges.',
+      setup: 'You worked under contract on an xAI project. Every interviewer will probe the edges of what you can say.',
       steps: [
         {
           id: 'imc-confidentiality-1',
           kind: 'open',
           interviewer: 'Which lab was this for, and which repositories and models?',
           modelAnswer:
-            "I can't share which lab, the specific repositories, the tasks or the model results. That's covered by the contract. What I can talk about freely is the techniques, the categories of problems and how I approached them, which is what's relevant to the job anyway.",
+            "The lab was xAI and the main model was Grok 4. I compared different versions of it against Claude and OpenAI models. The repositories were public open-source projects, and I can name some, like devpi or Elastic's curator. What I don't go into are the rubric wording, the full task list and per-model scores. The method I'm happy to go through in detail.",
           keyPoints: [
-            'Short, polite, consistent; offer techniques instead',
-            'Do not hint at names',
-            '[confirm: what your NDA actually covers; check before the interview]',
+            'Name the lab, model and public repos plainly; keep rubric text, the full task list and per-model scores to method',
+            '[confirm: check your Mercor contract before naming xAI or Grok in an interview; your notes do not give the terms]',
+            'Short, polite, consistent when a question moves past what you can say',
           ],
-          extra: "Preparation: re-read your Mercor contract's confidentiality clause. If a topic is not clearly permitted, keep to techniques. If the interviewer pushes, say once, politely, that you are bound by the contract, and move on.",
-          pushbacks: [{"challenge": "I can't evaluate you without specifics.", "answer": "I understand, and I'd offer something checkable instead: pick any public library and I'll talk through how I'd restore it, or give me a failing traceback and I'll diagnose it live."}],
+          extra: "If a topic is not clearly permitted, keep to techniques. If the interviewer pushes, say once, politely, that you are bound by the contract, and move on.",
+          pushbacks: [{"challenge": "I can't evaluate you without specifics.", "answer": "I understand, and I'd offer something checkable instead: pick any of the public repos I named, or give me a failing traceback, and I'll talk through how I'd restore it or diagnose it live."}],
         },
         {
           id: 'imc-confidentiality-2',
@@ -1952,7 +1994,7 @@ def test_sample_mean_close():
           interviewer: 'Which of these would you say freely in an interview?',
           options: [
             { text: 'Which model scored best on the rubric', why: 'Model-specific results are confidential unless public.' },
-            { text: 'The exact list of repositories if the task list was not public', why: 'Disclosing a non-public task list breaches the contract.' },
+            { text: 'The full task list and per-task details', why: 'Disclosing a non-public task list can breach the contract.' },
             { text: 'The text of the rubric prompts', why: 'Proprietary project material.' },
             { text: 'Categories of failure: removed NumPy aliases, Cython build breaks, pytest changes, BLAS drift', why: 'Correct. These are public knowledge about libraries, not project secrets.' },
           ],
@@ -1964,13 +2006,13 @@ def test_sample_mean_close():
           bridge: 'Okay, and underneath that: I need numbers to evaluate you. Give me one result.',
           interviewer: 'I cannot assess this without a concrete result. Give me one number.',
           modelAnswer:
-            "The numbers that are on my resume are the ones I'm comfortable sharing: pass rates before and after restoration, and how I counted them. I can't give model scores or rates. Honestly, with a few models on limited tasks I wouldn't present a number as a finding anyway. What I can show you is the reasoning: how I'd define the denominator, categorise failures and score a patch.",
+            "The numbers on my resume are the ones I'm comfortable sharing: 15 repositories, 20 to 30 commits each, and 90 to 95 percent coverage of the existing suite, with how I counted it. I won't give per-model scores. Honestly, with a limited set of tasks I wouldn't present them as findings anyway. What I can show you is the reasoning: how I'd define the denominator, categorise failures and score code against a rubric.",
           keyPoints: [
             'Share the resume numbers and their definitions',
-            'Refuse model-level numbers',
+            'Decline per-model scores',
             'Offer reasoning as the evidence of skill',
           ],
-          pushbacks: [{"challenge": "Then your numbers are unverifiable.", "answer": "The model-level ones are, and I can't change that under the contract. The restoration numbers are explainable, but you'd be taking my word for the counts. That's the cost of the confidentiality."}],
+          pushbacks: [{"challenge": "Then your numbers are unverifiable.", "answer": "The model-level ones are, and I can't change that under the contract. The environment numbers are explainable, but you'd be taking my word for the counts. That's the cost of the confidentiality."}],
         },
         {
           id: 'imc-confidentiality-4',
@@ -2002,7 +2044,7 @@ def test_sample_mean_close():
           pushbacks: [{"challenge": "You are still telling me a lot.", "answer": "Only the method, which is public knowledge in any Python packaging guide. If a question moves toward project specifics I'll stop and say so, rather than improvise."}],
         },
       ],
-      takeaway: 'Techniques and categories yes; lab, repos, tasks, rubric text and model results no. Stay consistent and warm.',
+      takeaway: 'Name the lab, models and public repos if your contract allows; keep rubric text, the full task list and per-model scores to method. Stay consistent and warm.',
     },
     {
       id: 'imc-scale-1000',
@@ -2050,7 +2092,7 @@ def test_sample_mean_close():
             'Sampled human audit',
             'Clean-build check and an unexplained-failure metric',
           ],
-          pushbacks: [{"challenge": "A gold set from 5 to 10 repos is too small to validate a 1,000-repo pipeline.", "answer": "Agreed, it validates the method, not the long tail. I'd grow the gold set where the pipeline is least certain and track the unexplained-failure rate on the rest."}],
+          pushbacks: [{"challenge": "A gold set from 15 repos is too small to validate a 1,000-repo pipeline.", "answer": "Agreed, it validates the method, not the long tail. I'd grow the gold set where the pipeline is least certain and track the unexplained-failure rate on the rest."}],
         },
         {
           id: 'imc-scale-1000-4',
@@ -2093,7 +2135,7 @@ def test_sample_mean_close():
           kind: 'open',
           interviewer: 'What would you do differently if you did this again?',
           modelAnswer:
-            "Automate more and measure more. I'd script the failure triage so categories come from logs, not memory. I'd keep a structured provenance record for every pin. And I'd check reproducibility on a second machine for every numeric library, not just where I had time. I'd also record timings, so I could say how long a restoration really took.",
+            "Automate more and measure more. I'd script the failure triage so categories come from logs, not memory. I'd keep a structured provenance record for every pin. And I'd check reproducibility on a second machine for every repo with heavy numerics, not just where I had time. I'd also record timings, so I could say how long a restoration really took.",
           keyPoints: [
             'Script triage; structured provenance for each pin',
             'Systematic second-machine check',
@@ -2115,7 +2157,7 @@ def test_sample_mean_close():
             'Some causes inferred, not proven',
             'Anecdotal model observations',
           ],
-          pushbacks: [{"challenge": "You are undercutting your own resume.", "answer": "No, the resume numbers stand. The limits are about what they prove: hand-driven work, a few libraries, a few models, and I'd say that about any result I reported."}],
+          pushbacks: [{"challenge": "You are undercutting your own resume.", "answer": "No, the resume numbers stand. The limits are about what they prove: hand-driven work, 15 repos, a limited set of model comparisons, and I'd say that about any result I reported."}],
         },
         {
           id: 'imc-differently-3',
@@ -2159,11 +2201,11 @@ def test_sample_mean_close():
           kind: 'open',
           interviewer: 'Give me your Mercor experience in about a minute.',
           modelAnswer:
-            "In 2025 I did a contract through Mercor on a frontier AI lab project. First, I restored several older scientific Python libraries to a testable state: dating the code, reconstructing dependency sets from commit history and CI configs, root-causing failures like removed NumPy aliases and old Cython builds, and packaging each in Docker so it reproduces on a clean machine. Pass rates went from roughly thirty to forty percent to over ninety-five, with the rest documented as known issues. Then I used those environments to evaluate three or four frontier models on coding tasks with a multi-dimensional rubric and a written justification for each score.",
+            "In 2025 I did a contract through Mercor on an xAI project. First I built reproducible test environments for 15 open-source Python repositories, each pinned at historical commits, 20 to 30 per repo, so several hundred environments. That meant dating the code, rebuilding dependency sets from history and CI configs, root-causing failures like removed NumPy aliases, and packaging each in Docker so it reproduces on a clean machine. With the environment verified, the repository's existing suite reached 90 to 95 percent coverage. Then I contributed comparative evaluations of Grok 4 and its versions against Claude and OpenAI models, using a written rubric.",
           keyPoints: [
             'Contract; two phases; numbers with definitions available',
             'Keep to 60 seconds; end on the evaluation',
-            'Say "documented as known issues" to pre-empt the 95% question',
+            'Say "coverage of the existing suite" to pre-empt "did you write those tests?"',
           ],
           extra: "Time it: about 130 words is roughly 60 seconds. Practise until the numbers come with their definitions attached. End on the evaluation so the next question is about rubrics rather than percentages, if you prefer.",
           pushbacks: [{"challenge": "That was quick. What is the one thing I should remember?", "answer": "That I can make an environment trustworthy and prove it: a clean rebuild, matching test ids, and an honest list of what still fails."}],
@@ -2230,7 +2272,7 @@ def test_sample_mean_close():
             'Usually one of your own pins is too new; date-match the dependent library',
             'Test the combination, not each pin alone',
             'No compatible pair: document the conflict as a known issue with the exact requirements',
-            '[confirm: whether you hit a real two-library conflict; do not name the repo]',
+            '[confirm: whether you hit a real two-library conflict, and in which of the 15 repos]',
           ],
           code: {
             lang: 'text',
@@ -2366,7 +2408,7 @@ def test_sample_mean_close():
           bridge: 'Why would you ever choose Conda over pip for a legacy repo?',
           interviewer: 'Why use Conda at all? Why not pip for everything?',
           modelAnswer:
-            "Old scientific stacks often shipped as Conda packages with compiled dependencies, and some repos list an environment.yml as their only record of versions. Conda can also manage the interpreter and non-Python libraries in one environment. When the project's own CI used Conda, matching it makes my environment closer to the original. If pip with wheels gets the same result, I use pip, because it is simpler to lock and rebuild.",
+            "Older Python stacks with compiled dependencies often shipped as Conda packages with compiled dependencies, and some repos list an environment.yml as their only record of versions. Conda can also manage the interpreter and non-Python libraries in one environment. When the project's own CI used Conda, matching it makes my environment closer to the original. If pip with wheels gets the same result, I use pip, because it is simpler to lock and rebuild.",
           keyPoints: [
             'Conda covers interpreter and native libraries; environment.yml can be the version record',
             'Match the project era when its CI used Conda',
@@ -2380,7 +2422,7 @@ def test_sample_mean_close():
       id: 'imc-python2-era',
       title: 'Python 2-era code in old repositories',
       level: 'core',
-      setup: 'Scientific libraries from the NumPy and scikit-learn era include code that predates Python 3. The interviewer asks how far back your approach reaches.',
+      setup: 'Old repositories can include code that predates Python 3. The interviewer asks how far back your approach reaches.',
       steps: [
         {
           id: 'imc-python2-era-1',
@@ -2392,7 +2434,7 @@ def test_sample_mean_close():
             'Syntax errors at import are an interpreter mismatch, not a dependency problem',
             'Python 2 image, or mark out of scope; do not run 2to3 on a baseline',
             'Check whether the repo already supports Python 3 at a different commit',
-            '[confirm: whether any repo you restored was Python 2 era; do not claim it otherwise]',
+            '[confirm: whether any of the 15 repos was Python 2 era; do not claim it otherwise]',
           ],
           code: {
             lang: 'python',
@@ -2467,16 +2509,16 @@ def test_sample_mean_close():
           kind: 'open',
           interviewer: 'How were the repositories chosen, you or the project?',
           modelAnswer:
-            "I can't go into how the project built its list. What I can say is what made a repo workable: public history, a real test suite, and enough CI or setup files to date it. A repo with none of those is slow to restore because you are guessing the era. I can talk about what makes a repo restorable in detail.",
+            "I worked on 15 public open-source Python repos, and my part was the environment for each. I don't want to guess about how the list was put together. What I can say is what made a repo workable: public history, a real test suite, and enough CI or setup files to date it. A repo with none of those is slow because you are guessing the era.",
           keyPoints: [
-            'Do not claim you chose them or that they were assigned; the sources do not say',
-            '[confirm: whether you chose repos or they were assigned; check the NDA before saying so]',
+            'Do not claim you chose them or that they were assigned; your notes do not say',
+            '[confirm: whether tasks were chosen by you or assigned]',
             'Workable repo: public history, tests, CI or setup files for dating',
           ],
           pushbacks: [
             {
               challenge: 'You cannot even say whether you picked them. That seems like something you would remember.',
-              answer: "I remember it. It sits under the project terms, so I won't describe how the list was built. Ask me what makes a repo restorable and I can answer that in detail.",
+              answer: "I'm sure about my part, the environment for each repo, and I'd rather say that than guess about the rest. Ask me what makes a repo restorable and I can answer that in detail.",
             },
           ],
         },
@@ -2515,25 +2557,25 @@ def test_sample_mean_close():
       id: 'imc-llm-help',
       title: 'Did you use an AI assistant yourself?',
       level: 'core',
-      setup: 'An interviewer at an AI-adjacent company will ask whether you used LLMs while doing LLM-evaluation work. Your sources do not say either way.',
+      setup: 'An interviewer at an AI-adjacent company will ask whether you used LLMs while doing LLM-evaluation work. Your confirmed notes say you used an AI coding assistant in your own debugging.',
       steps: [
         {
           id: 'imc-llm-help-1',
           kind: 'open',
           interviewer: 'You were evaluating coding models. Did you use an AI assistant yourself while restoring the environments?',
           modelAnswer:
-            "What decided anything was the test run and the clean rebuild, not who suggested the fix. Any suggestion, from a colleague, a search result or a model, was a hypothesis I checked against the suite. And the rubric scoring was my own judgement, written down with evidence from the diff and the run, so that someone else could audit it.",
+            "Yes, I used an AI coding assistant in my own debugging, mostly to read tracebacks and suggest version combinations. What decided anything was the test run and the clean rebuild, not who suggested the fix; every suggestion was a hypothesis I checked. The rubric scoring was my own judgement, written down with evidence so someone else could audit it.",
           keyPoints: [
-            'Facts to fill in: [confirm: whether you used an LLM assistant during restoration, and for what]',
-            'If yes: say so first, name what for (reading tracebacks, drafting a Dockerfile) and that the suite verified it',
-            'If no: say no, then add that you would use one as a proposer inside a verifier loop',
-            'Scoring was your judgement with written evidence (resume and source)',
+            'Say yes first and plainly; your notes confirm it',
+            'Name what for (reading tracebacks, suggesting pins) and that the suite and clean rebuild verified it',
+            'Scoring was your judgement with written evidence',
+            '[confirm: which tool you used, and whether your engagement terms allowed it]',
           ],
-          extra: 'The question tests honesty more than tooling. An engineer who says they used an assistant and kept the test run as the arbiter is credible; one who claims they used nothing, on remote and unsupervised work, invites a follow-up they cannot survive. Also check your contract: some evaluation work forbids using models on task content.',
+          extra: 'The question tests honesty more than tooling. An engineer who says they used an assistant and kept the test run as the arbiter is credible. Some evaluation work forbids pasting task content into external tools, so know what your terms said before you answer follow-ups about content.',
           pushbacks: [
             {
-              challenge: 'You have not actually said whether you used one.',
-              answer: "That was not meant to dodge. The short version is that whatever suggested a change, a person, a search result or a model, the suite and a clean rebuild decided whether it stayed. If you want the tool-by-tool answer, I will give it straight.",
+              challenge: 'What did you do when the assistant was wrong?',
+              answer: "The test run or the rebuild showed it, and I dropped the suggestion and read the traceback myself. A suggestion that doesn't survive the check never gets into the environment.",
             },
           ],
         },
@@ -2575,63 +2617,507 @@ def test_sample_mean_close():
     },
     {
       id: 'imc-verify-starting-rate',
-      title: 'How you measured the 30-40% starting figure',
+      title: 'Coverage of the existing suite: how it was measured and what it excludes',
       level: 'deep',
-      setup: 'The final number gets the attention, but the starting number is where a careful interviewer finds the weakness.',
+      setup: 'The 90-95% coverage figure is the number a careful interviewer will test. Know the tool, the denominator and the limits.',
       steps: [
         {
           id: 'imc-verify-starting-rate-1',
           kind: 'open',
-          interviewer: 'Walk me through how you measured the thirty to forty percent you started from.',
+          interviewer: 'Walk me through how you measured 90-95% coverage.',
           modelAnswer:
-            "Passed tests over collected tests, on the fixed commit, before I changed any pin. The weakness is collection: when an import error stops a test file from loading, those tests never enter the count, so the starting denominator is smaller than the real suite. That is why the resume says roughly thirty to forty percent and gives a range, not a precise figure.",
+            "I ran the repository's own test suite in the verified environment under a coverage tool and read the figure for the repository's source. The condition that mattered was that the environment was already correct: if a file fails to import or a plugin is missing, the tests never execute that code, and the number drops for a reason that has nothing to do with the repo. So a low figure was a prompt to check for an environment problem first.",
           keyPoints: [
-            'Passed over collected, fixed commit, before any change',
-            'Collection errors remove whole files from the denominator',
-            'Hence a range, not a precise starting number',
-            '[confirm: how you counted at the start; whether collection errors were counted separately]',
+            'Existing suite, verified environment, coverage tool over the repo source',
+            'Import failures and missing plugins lower coverage for environment reasons',
+            '[confirm: the coverage tool (coverage.py via pytest-cov?), line or branch, and any thresholds]',
+            '[confirm: whether you measured coverage yourself or read it from the harness output]',
           ],
           code: {
             lang: 'bash',
-            source: 'pytest --collect-only -q 2>&1 | tail -n 5          # tests collected, files with errors\npytest -q --continue-on-collection-errors -rfE | tail -n 5',
-            caption: 'Illustrative: pytest --continue-on-collection-errors keeps going past files that fail to import so the rest are counted.',
+            source: 'pytest --collect-only -q 2>&1 | tail -n 5\npytest --cov=<package> --continue-on-collection-errors -q 2>&1 | tail -n 15',
+            caption: 'Illustrative: see which files fail to collect, then read coverage with collection errors visible rather than silently dropped.',
           },
-          extra: 'A stricter way to get the true denominator would be to count test functions statically, for example by walking the AST of each test file, but you did not necessarily do that and should not claim it. After restoration, the collected count rises as files start importing, so the same suite can look larger at the end than at the start.',
+          extra: 'A coverage threshold such as --cov-fail-under is a gate, not a measurement. If the harness had one, know the difference between "the suite met the threshold" and "this is the figure".',
           pushbacks: [
             {
-              challenge: 'So the starting figure is not comparable to the final one, and your improvement claim is overstated.',
-              answer: "Partly, yes. The final number is the more reliable one, because by then the suite collects fully. The start is approximate, and the improvement is real in direction but I would not defend the size to the decimal. That is why I give a range and not a point.",
+              challenge: 'What if every line is covered but the tests fail?',
+              answer: "Then coverage is high and the baseline is still wrong. That's why I'd never present coverage alone: the same runs have to repeat and the failures have to be explained.",
             },
           ],
         },
         {
           id: 'imc-verify-starting-rate-2',
           kind: 'mcq',
-          bridge: 'Which of these inflates the improvement?',
-          interviewer: 'Which practice would exaggerate the improvement from the starting rate to the final rate?',
+          bridge: 'Which of these inflates the figure?',
+          interviewer: 'Which practice would make a coverage figure look better than the work deserves?',
           options: [
-            { text: 'Running the baseline with --continue-on-collection-errors and reporting errors as failures', why: 'This is the cautious approach: files that fail at import are visible, not silently dropped.' },
-            { text: 'Taking the starting rate over only the tests that collected, while the final rate is over a fully collected suite', why: 'This inflates the gain, because the starting figure leaves out files that could not even be imported.' },
-            { text: 'Using the same commit for both measurements', why: 'This is what makes the comparison fair.' },
-            { text: 'Reporting skipped tests separately from passes', why: 'Separate reporting is honest, not inflating.' },
+            { text: 'Naming the tool and settings used on a fixed commit', why: 'This is the cautious approach: the reader can check what was counted.' },
+            { text: 'Adding omit rules for hard-to-cover files after seeing the report', why: 'Correct. It shrinks the denominator after the fact.' },
+            { text: 'Reporting per repository rather than one aggregate', why: 'Per-repo reporting is more informative, not inflating.' },
+            { text: 'Saying the figure is coverage of the existing suite, not of tests you wrote', why: 'Accurate framing, not inflation.' },
           ],
           answerIndex: 1,
         },
         {
           id: 'imc-verify-starting-rate-3',
           kind: 'open',
-          bridge: 'Give me the number you would defend.',
-          interviewer: 'If I made you pick one number you would defend with certainty, which is it and why?',
+          bridge: 'Give me the claim you would defend.',
+          interviewer: 'If I made you pick one claim you would defend with certainty, what is it?',
           modelAnswer:
-            "The final pass rate per library, defined as passed over collected on a clean rebuild, with the known-issues list explaining the rest. I can show how it was counted and rerun it. The starting figure I would give as a range and say it is approximate, because the denominator moved as files began to import.",
+            "That the environments reproduce: a clean rebuild gives the same passing and failing test ids, and once the environment is right the existing suite reaches 90 to 95 percent of the code. I'd define coverage first, then give the number. I wouldn't claim the suites are good, only that they can run and mean something.",
           keyPoints: [
-            'Defend the final per-library rate on a clean rebuild with its known-issues list',
-            'Give the start as an approximate range',
+            'Defend reproducibility and the coverage definition, not the quality of the suites',
             'Say the definition before the number',
           ],
         },
       ],
-      takeaway: 'The starting number is approximate because import errors shrink the denominator. Defend the final figure and call the start a range.',
+      takeaway: 'Coverage of the existing suite is only as good as the environment under it. Define the tool and denominator first, then the number.',
+    },
+    {
+      id: 'imc-swebench-instance',
+      title: 'What a task instance is, and why the environment is the reward signal',
+      level: 'core',
+      setup: 'The interviewer knows the SWE-bench idea and wants to hear that you understand why reproducibility is the whole point, not a nicety.',
+      steps: [
+        {
+          id: 'imc-swebench-instance-1',
+          kind: 'open',
+          interviewer: 'What is a SWE-bench-style task instance, and how is one built?',
+          modelAnswer:
+            "It starts from a real issue and the pull request that fixed it. You pin the repository at the commit just before the fix, build an environment where its tests run, and record two sets of tests. The ones that fail before the fix and pass after it are the target. The ones that pass before and must still pass after guard against breakage. A model's patch is then applied and the tests decide whether it worked. My part was the environment: making those results mean something.",
+          keyPoints: [
+            'Real issue + fixing PR; repo pinned at the pre-fix commit',
+            'FAIL_TO_PASS: fail before, pass after. PASS_TO_PASS: must keep passing',
+            'The test result grades the patch',
+            'Your part: the environment, not choosing the tasks',
+            '[confirm: whether you also helped choose or label FAIL_TO_PASS / PASS_TO_PASS, or only built the environment]',
+          ],
+          code: {
+            lang: 'json',
+            source: '{\n  "repo": "org/repo",\n  "base_commit": "<sha before the fix>",\n  "setup_environment_cmds": ["conda create -n testbed python=<era> -y"],\n  "setup_repo_cmds": ["pip install --no-deps -e ."],\n  "test_cmds": ["pytest -vrA --continue-on-collection-errors"],\n  "test_files": ["tests/"],\n  "dependencies": "<the part you fill in>"\n}',
+            caption: 'Shape of the spec you were handed (placeholders, not a real task). The dependencies field is what the work produced.',
+          },
+          extra: 'This is the public SWE-bench method. Say it as general background, then move to what you did. The field names (setup_environment_cmds, setup_repo_cmds, test_cmds, test_files, repo, base_commit, dependencies) come from your confirmed notes on the spec; your part was filling in dependencies.',
+          pushbacks: [
+            {
+              challenge: 'So you built SWE-bench. Is that right?',
+              answer: "No. SWE-bench is a public benchmark with its own authors. I built environments in the same style: a pinned commit, a working dependency set, and a test run that gives the same answer every time. The task selection and grading design were not mine.",
+            },
+          ],
+        },
+        {
+          id: 'imc-swebench-instance-2',
+          kind: 'open',
+          bridge: 'Why does it matter that the environment is exact?',
+          interviewer: 'Why is reproducibility non-negotiable here? It is just tests.',
+          modelAnswer:
+            "Because the test result is the grade. If the environment is wrong, a correct patch can fail for a reason unrelated to the patch, or a wrong one can pass. When the grade is a training signal, that noise teaches the model the wrong thing and nobody can see it. So the job was less about getting tests to run and more about making sure a pass or a fail meant what it appeared to mean.",
+          keyPoints: [
+            'The test outcome is the reward or grade',
+            'A wrong environment gives false passes and false fails',
+            'The corruption is silent in training',
+            'Frame the work as protecting the signal',
+          ],
+          extra: 'Keep this as reasoning about how such pipelines work, not as a claim about what a specific lab did with your output. You can say "if the results are used as a training signal" without claiming they were.',
+          pushbacks: [
+            {
+              challenge: 'Did your environments actually end up in training?',
+              answer: "I don't know. I delivered verified environments and wrote up what failed; what happened downstream wasn't visible to me. I'm describing why the standard matters, not reporting where my output went.",
+            },
+          ],
+        },
+        {
+          id: 'imc-swebench-instance-3',
+          kind: 'mcq',
+          bridge: 'Quick check on the two test sets.',
+          interviewer: 'A test fails before the reference fix and passes after it. Which set does it belong to?',
+          options: [
+            { text: 'FAIL_TO_PASS', why: 'Correct. It is the test that demonstrates the issue and is fixed by the reference change.' },
+            { text: 'PASS_TO_PASS', why: 'No. Those pass both before and after and exist to catch regressions.' },
+            { text: 'Excluded as flaky', why: 'Only if it is inconsistent across clean reruns; a clean fail-then-pass is the signal you want.' },
+          ],
+          answerIndex: 0,
+        },
+        {
+          id: 'imc-swebench-instance-4',
+          kind: 'open',
+          bridge: 'What would make the two sets unreliable?',
+          interviewer: 'What in the environment could silently put a test in the wrong set?',
+          modelAnswer:
+            "Anything that makes a test fail or pass for the wrong reason. A missing plugin makes every test using it fail before and after, so a real target never looks fixed. A library version that changed behaviour can flip a result. A test that depends on the network or on ordering is different on each run. That is why I rebuilt from scratch and compared the lists of passing and failing tests between builds.",
+          keyPoints: [
+            'Missing plugin or dependency fails tests regardless of the fix',
+            'Version drift changes behaviour',
+            'Network or order dependence gives flaky membership',
+            'Check: clean rebuild and compare passing/failing ids',
+          ],
+          code: {
+            lang: 'bash',
+            source: 'docker build --no-cache -t env:check .\ndocker run --rm env:check pytest -rA -q > run1.txt\ndocker run --rm env:check pytest -rA -q > run2.txt\ndiff <(grep -E "^(PASSED|FAILED|ERROR)" run1.txt | sort) \\\n     <(grep -E "^(PASSED|FAILED|ERROR)" run2.txt | sort)',
+            caption: 'Illustrative, not copied from a real task: two runs, sorted outcome lines, diff them. An empty diff is the evidence of determinism.',
+          },
+          pushbacks: [
+            {
+              challenge: 'Two identical runs only prove it is stable on your machine.',
+              answer: "Fair. Same image on the same host shows run-to-run stability, not host independence. For that I'd run the image on a different machine, or CPU type, and compare again. Differences would point to BLAS or CPU-specific behaviour.",
+            },
+          ],
+        },
+      ],
+      takeaway: 'A task instance is a pinned commit, a working environment, and two test sets. Your contribution is the environment, and reproducibility is what makes its results trustworthy.',
+    },
+    {
+      id: 'imc-frozen-code-drift',
+      title: 'Frozen code, drifting ecosystem: pin the era, never patch the source',
+      level: 'core',
+      setup: 'The central idea of the job. If you can say it cleanly and defend the rule against touching the code, you have the interview.',
+      steps: [
+        {
+          id: 'imc-frozen-code-drift-1',
+          kind: 'open',
+          interviewer: 'Sum up the real difficulty of this work in a couple of sentences.',
+          modelAnswer:
+            "The code is frozen at one commit, but everything around it keeps moving: Python, pip, pytest, the transitive dependencies, even system libraries. So tests that passed years ago fail now for reasons that have nothing to do with the code. The job is rebuilding the world as it was at that commit, so the results mean what they were meant to mean.",
+          keyPoints: [
+            'Code frozen; tools, dependencies, Python, OS libraries drift',
+            'Failures today are mostly environment, not logic',
+            'Goal: recreate the era so results are meaningful',
+          ],
+          extra: 'If you remember one line from this topic, make it this one. It also answers "why did this take skill": the drift is on many layers at once.',
+          pushbacks: [
+            {
+              challenge: 'Why not just update the code to work with current libraries? It would be faster.',
+              answer: "Because the commit is the thing being studied. Updating the source changes the bug, the tests, or both, so the task no longer matches the history it came from. Fixing the environment keeps the code exactly as it was.",
+            },
+          ],
+        },
+        {
+          id: 'imc-frozen-code-drift-2',
+          kind: 'open',
+          bridge: 'Give me a concrete example of pinning instead of patching.',
+          interviewer: 'Walk me through one case where the obvious fix was to edit the code and you did not.',
+          modelAnswer:
+            "A project imported a module from the OpenAI client that was removed in version 1. The quick fix is to change the import, but that edits the source. Instead I pinned the client to a pre-1 release matching the commit's date, and the import worked untouched. Same for old NumPy aliases: pin the NumPy version, don't rewrite the lines.",
+          keyPoints: [
+            'Removed module in a newer major version of a client library',
+            'Pin an era-appropriate release; the source stays untouched',
+            'Same rule for removed NumPy aliases',
+            'Public repo from your notes: jina-ai/dev-gpt (AI code generator); you may name it',
+            '[confirm: the exact pin (your notes say openai==0.27.8), and which of the 15 repos this was]',
+          ],
+          code: {
+            lang: 'bash',
+            source: '# the code does: from openai.error import RateLimitError\n# that module is gone in openai>=1.0, so pin the era instead of editing the import\npip install "openai==0.27.8"',
+            caption: 'Illustrative of the pattern. The version comes from your chat notes; verify it against the repo before saying it aloud.',
+          },
+          pushbacks: [
+            {
+              challenge: 'And if the pin conflicts with another dependency?',
+              answer: "Then I widen the search for a consistent set from the same period: check the commit date, setup files and CI config, and move the other pins to versions that coexisted then. If nothing consistent exists, that goes in the known-issues list instead of an edit to the code.",
+            },
+          ],
+        },
+        {
+          id: 'imc-frozen-code-drift-3',
+          kind: 'oneword',
+          bridge: 'A short one.',
+          interviewer: 'What word describes keeping a dependency at an exact version so it cannot drift?',
+          accepted: ['pin', 'pinning', 'pinned'],
+          explanation: 'Pinning fixes an exact version (for example openai==0.27.8) so a later release cannot change behaviour.',
+        },
+      ],
+      takeaway: 'Rebuild the era around the frozen code. Pin dependencies, do not edit the source, and record anything that still cannot work.',
+    },
+    {
+      id: 'imc-real-vs-env-failure',
+      title: 'A real failure or an environment problem? How you tell',
+      level: 'core',
+      setup: 'This question checks whether you understand the job. Have a crisp rule and one concrete example.',
+      steps: [
+        {
+          id: 'imc-real-vs-env-failure-1',
+          kind: 'open',
+          interviewer: 'A test is failing. How do you decide if it is a real bug or an environment problem?',
+          modelAnswer:
+            "I read the first error. If it is an import error, a missing plugin, a missing fixture, or a removed API from a newer library, it's the environment, and I fix it with pins or installs. If the code runs and an assertion fails on a value, it may be the real behaviour at that commit. I leave that alone, because it's part of what the task is about.",
+          keyPoints: [
+            'Read the first traceback',
+            'Import error, missing plugin or fixture, removed API: environment',
+            'Assertion failing on real behaviour: part of the history, leave it',
+            'Never edit source or tests to turn it green',
+          ],
+          code: {
+            lang: 'text',
+            source: 'ModuleNotFoundError / fixture \'mocker\' not found  -> environment (install the plugin)\nAttributeError: np.int was removed                  -> environment (pin NumPy)\nAssertionError: expected module, got class          -> likely real at this commit (do not touch)',
+            caption: 'A triage cheat-sheet in your own words; the third line is the example in the next step.',
+          },
+          pushbacks: [
+            {
+              challenge: 'That sounds easy. What is the hard case?',
+              answer: "When an environment problem hides a real one. A missing plugin makes a test error out, and once I install it the test fails on an assertion. I only learn that after the fix, so I rerun and recheck every time instead of deciding from the first result.",
+            },
+          ],
+        },
+        {
+          id: 'imc-real-vs-env-failure-2',
+          kind: 'open',
+          bridge: 'Give me the example you remember.',
+          interviewer: 'Give me one concrete case with both kinds of failure in the same repo.',
+          modelAnswer:
+            "A small bot project had two failing tests. One was a missing mocking plugin, which I installed. The other asserted that a helper returned a module, and it returned a class instead. That one was real: the behaviour at that commit. Installing the plugin fixed the first, and I left the second as it was.",
+          keyPoints: [
+            'Missing pytest-mock: environment, install it',
+            'Helper returned a class instead of a module: genuine behaviour at that commit',
+            'Mislabelling them would corrupt the fail-to-pass set',
+            'Public repo from your notes: the Telegram tracking bot "rastreio"; you may name it',
+            '[confirm: the details as you lived them, and which of the 15 repos this was]',
+          ],
+          extra: 'Why it matters for the task: if a real failure is treated as environmental and "fixed", the test that should flip from fail to pass is lost.',
+          pushbacks: [
+            {
+              challenge: 'How did you know the second one was not also an environment issue?',
+              answer: "The code ran. The failure was an assertion on the returned type, not an import, a missing name, or a version error. I also checked that the same result appeared across a clean rebuild, so it wasn't a one-time glitch.",
+            },
+          ],
+        },
+        {
+          id: 'imc-real-vs-env-failure-3',
+          kind: 'mcq',
+          bridge: 'Check the rule.',
+          interviewer: 'A test fails with "fixture mocker not found". What do you do?',
+          options: [
+            { text: 'Install pytest-mock and rerun', why: 'Correct: mocker comes from that plugin, so this is an environment gap.' },
+            { text: 'Delete the test', why: 'No. Editing tests breaks the task.' },
+            { text: 'Mark it as the expected failing test', why: 'No. It fails for an environment reason, not the bug being studied.' },
+          ],
+          answerIndex: 0,
+        },
+      ],
+      takeaway: 'Environment problems get fixed with pins and installs. Genuine behaviour at the commit stays. Never edit code or tests to make things pass.',
+    },
+    {
+      id: 'imc-story-isolation',
+      title: 'Story: passes alone, fails together',
+      level: 'deep',
+      setup: 'A good debugging story, told as a method. The interviewer wants to hear your sequence of steps more than the repo name.',
+      steps: [
+        {
+          id: 'imc-story-isolation-1',
+          kind: 'open',
+          interviewer: 'Tell me about a hard bug you debugged on this work.',
+          modelAnswer:
+            "A package server repo, devpi, had four test folders that each passed alone but crashed during collection when run together. I confirmed each in isolation first, then ran them combined and used collect-only to see exactly where collection broke. Then I narrowed it with a stop-at-first-failure flag. It wasn't a code bug. Something shared, like a plugin or global state, collided only in the combined run, which is how the benchmark would run it.",
+          keyPoints: [
+            'Each folder alone: pass. Combined: collection crash',
+            'Method: confirm isolation, run combined, --collect-only -v, --maxfail=1',
+            'Cause class: shared fixtures, plugins or global state, not application logic',
+            'Why it matters: the benchmark runs the combined suite',
+            'Public repo from your notes: devpi (package server); you may name it',
+            '[confirm: the actual root cause you found; your notes describe the method, not the final fix]',
+            '[confirm: which of the 15 repos this happened in]',
+          ],
+          code: {
+            lang: 'bash',
+            source: 'pytest tests/web            # passes\npytest tests/client         # passes\npytest tests/web tests/client tests/server tests/common --collect-only -v\npytest tests/web tests/client tests/server tests/common --maxfail=1 -x',
+            caption: 'The sequence from your notes, with generic paths. It shows the method, not a real repo layout.',
+          },
+          extra: 'Do not invent the final cause if you did not find one. "I narrowed it to a collision between suites and handled it" is acceptable; a made-up conftest detail is not.',
+          pushbacks: [
+            {
+              challenge: 'You said it was not a code bug, but you do not know what the collision was.',
+              answer: "Right, and I won't claim a specific cause I can't show. What I can say is the evidence: each folder is green alone and the failure appears only on combination, which points to shared state or plugin order rather than a bug in any one suite.",
+            },
+          ],
+        },
+        {
+          id: 'imc-story-isolation-2',
+          kind: 'open',
+          bridge: 'Why does run order matter?',
+          interviewer: 'How can test order or combination cause a failure that no single file shows?',
+          modelAnswer:
+            "Tests can share state: a module-level variable, a cached fixture, an environment variable, or a plugin that registers something once. When a second suite loads, it meets that state in a form it did not expect. Or two conftest files define things with the same name. Each file in isolation never sees the other, so everything passes until they are collected together.",
+          keyPoints: [
+            'Module-level or global state shared across files',
+            'conftest.py and fixture name collisions',
+            'Plugins registering once per session',
+            'Collection runs everything in one process',
+          ],
+          pushbacks: [
+            {
+              challenge: 'How would you prove it is shared state and not just a slow test timing out?',
+              answer: "A timeout would show as a time-based failure and vary between runs. Collection errors are deterministic. I'd run the same combination twice and confirm identical output, then bisect by removing one folder at a time until the failure disappears.",
+            },
+          ],
+        },
+        {
+          id: 'imc-story-isolation-3',
+          kind: 'oneword',
+          bridge: 'Name the flag.',
+          interviewer: 'Which pytest flag lists tests without running them, so you can see where collection breaks?',
+          accepted: ['--collect-only', 'collect-only', 'collect only'],
+          explanation: '--collect-only runs collection and prints what would run, without executing tests. With -v it shows the collected ids and any collection errors.',
+        },
+      ],
+      takeaway: 'Confirm each part alone, then combine, then narrow. Show the method and the evidence. Do not invent a root cause you did not find.',
+    },
+    {
+      id: 'imc-story-import-and-infra',
+      title: 'Stories: the unimportable package and the test that needs a live service',
+      level: 'deep',
+      setup: 'Two short stories that show judgment: solving an import problem the proper way, and knowing when a test cannot be made to run in the sandbox.',
+      steps: [
+        {
+          id: 'imc-story-import-and-infra-1',
+          kind: 'open',
+          interviewer: 'Tell me about code that was not designed to be tested on its own.',
+          modelAnswer:
+            "A home automation integration imported its own package by a path that only exists when the host application loads it as a plugin. Outside that app it isn't an installable package, so the import failed. Path hacks and symlinks were fragile. I got it importable the way Python's import system expects, in the test environment, instead of papering over it, and left the source untouched.",
+          keyPoints: [
+            'Package only exists at runtime inside the host app loader',
+            'PYTHONPATH and symlinks were brittle',
+            'Make it importable properly in the environment; do not edit the code',
+            'Public repo from your notes: XiaomiGateway3 (Home Assistant custom integration); you may name it',
+            '[confirm: exactly what you did in the end (editable install, path layout, conftest); your notes say path hacks were not enough]',
+            '[confirm: which of the 15 repos this was]',
+          ],
+          code: {
+            lang: 'bash',
+            source: '# the tests do: from custom_components.some_integration import X\n# which only works if the folder above custom_components is importable\npip install -e .          # does nothing without setup.py or pyproject.toml\npython -c "import custom_components.some_integration"',
+            caption: 'Illustrative: shows why the editable install alone did not help. The fix you used is yours to fill in.',
+          },
+          pushbacks: [
+            {
+              challenge: 'Why not just add the folder to PYTHONPATH?',
+              answer: "It can work, but it relies on the working directory and environment of each run, so results differ between machines and shells. I wanted the import to work from the environment itself, so any run of the same image resolves it the same way.",
+            },
+          ],
+        },
+        {
+          id: 'imc-story-import-and-infra-2',
+          kind: 'open',
+          bridge: 'Now the opposite: a problem you did not solve.',
+          interviewer: 'Tell me about something you decided not to fix.',
+          modelAnswer:
+            "Elastic's curator, a search-index management tool, had integration tests that needed a live Elasticsearch server. The sandbox had no container socket, so nothing could start one inside it, and no network access either. I treated those as environment-dependent, excluded them from the verified set, and listed them as known issues. Spending hours on a structurally impossible fix would have cost time and gained nothing.",
+          keyPoints: [
+            'Tests need a live external service',
+            'Sandbox: no Docker-in-Docker, no network',
+            'Decision: exclude and document, not force',
+            'Judgment: know when not to keep digging',
+            'Public repo from your notes: elastic/curator; you may name it',
+            '[confirm: that these tests were excluded or skipped on your task, as your notes suggest]',
+          ],
+          pushbacks: [
+            {
+              challenge: 'Excluding tests lowers coverage. Isn\'t that cheating the numbers?',
+              answer: "It would be if I hid them. I didn't: the figure is stated over what can run, and the excluded tests are listed with the reason. A reader can see what was left out. The alternative, counting unrunnable tests as passes or failures, would misstate the baseline.",
+            },
+          ],
+        },
+        {
+          id: 'imc-story-import-and-infra-3',
+          kind: 'mcq',
+          bridge: 'A decision check.',
+          interviewer: 'A test needs a live database that the sandbox cannot provide. What is the best response?',
+          options: [
+            { text: 'Exclude it from the verified run and record the reason', why: 'Correct. It is honest about the limit and keeps the result reproducible.' },
+            { text: 'Mock the database inside the test file', why: 'No. That edits the test and changes what it checks.' },
+            { text: 'Count it as passing', why: 'No. That inflates the result with something nobody observed.' },
+          ],
+          answerIndex: 0,
+        },
+      ],
+      takeaway: 'Fix imports properly rather than patching around them, and document what the sandbox cannot run instead of faking it.',
+    },
+    {
+      id: 'imc-resume-claims-and-ai',
+      title: 'Defending the resume line: coverage, CI/CD, benchmark numbers and AI tools',
+      level: 'deep',
+      setup: 'The interviewer probes the lines most likely to be overclaimed. Precision is what scores here.',
+      steps: [
+        {
+          id: 'imc-resume-claims-and-ai-1',
+          kind: 'open',
+          interviewer: 'Your resume mentions a benchmark number for the model. How did your work lead to it?',
+          modelAnswer:
+            "It didn't, in any way I can show. No single contributor can attribute a published score to their slice of a pipeline, and I don't have visibility into that. What I can speak to is what I did: I built and verified several hundred reproducible task environments across 15 open-source Python repositories, and contributed comparative code-quality evaluations of Grok 4 against Claude and OpenAI models. Those fed xAI's capability reporting. The public benchmark number is context, not my result.",
+          keyPoints: [
+            'Do not claim causation over a published benchmark score',
+            'State your verifiable contribution: environments, checks, comparative evaluations',
+            'The number is context only; the resume line "contributed to Grok-4 achieving 75% reasoning accuracy on SWE-Bench" implies causation, so reword it',
+            '[confirm: the reworded resume line you will defend]',
+          ],
+          extra: 'This is the riskiest line on the resume. Safer wording: "built and verified several hundred reproducible task environments across 15 open-source Python repositories and contributed comparative code-quality evaluations of Grok 4 vs Claude/OpenAI models for xAI\'s capability reporting". Public reporting put Grok 4 at roughly 72-75% on SWE-bench Verified; that is context to check before quoting, not verified here, and not a number your work caused.',
+          pushbacks: [
+            {
+              challenge: 'So your resume overstates it.',
+              answer: "If a line reads as causation, it's worded more strongly than I can support, and I'd rather correct it than defend it. The part I stand behind is the work itself, and I can walk through it in detail.",
+            },
+          ],
+        },
+        {
+          id: 'imc-resume-claims-and-ai-2',
+          kind: 'open',
+          bridge: 'Next line: the coverage figure.',
+          interviewer: 'You mention 90 to 95 percent coverage. Did you write those tests?',
+          modelAnswer:
+            "No. That was the existing test suite's coverage of the repository once the environment was verified. I didn't write new tests to reach it. My contribution was making the existing suite runnable, so the number meant something. It's coverage, not a pass rate, and I'd be precise about that.",
+          keyPoints: [
+            'Existing suite, not tests you wrote',
+            'Confirmed measure: 90-95% coverage of the existing suite. The older "pass rate 30-40% to 95%+" wording is wrong; remove it from the resume',
+            'Your work: make the suite runnable and trustworthy',
+            '[confirm: the coverage tool and whether 90-95% was an average or a range across repos]',
+          ],
+          pushbacks: [
+            {
+              challenge: 'Coverage and pass rate are different things. Which is it?',
+              answer: "Pass rate is the share of tests that pass; coverage is the share of code the tests execute. I'm quoting coverage, of the existing suite, and I can define it and show how it was counted. I'm not claiming a pass rate.",
+            },
+          ],
+        },
+        {
+          id: 'imc-resume-claims-and-ai-3',
+          kind: 'open',
+          bridge: 'And the pipeline word.',
+          interviewer: 'You say CI/CD and validation workflows. Did you build the pipeline?',
+          modelAnswer:
+            "I worked inside an existing verification flow: build, lint, test, pass or fail checks for each repository and commit. I owned making each of my environments pass it. I did not design that harness. If the line suggests I built the pipeline, I'd say it differently, and I can describe how the checks worked from the user side.",
+          keyPoints: [
+            'Worked within an existing harness',
+            'Owned getting each environment through the checks',
+            'Do not imply you architected it unless you did',
+            '[confirm: whether you built any automation yourself, such as scripts for repeated builds]',
+          ],
+          pushbacks: [
+            {
+              challenge: 'So what did you actually own?',
+              answer: "The outcome per repository: a pinned, reproducible environment that passed the checks, with every remaining failure documented. The tooling around it I used; the environment inside it was my work.",
+            },
+          ],
+        },
+        {
+          id: 'imc-resume-claims-and-ai-4',
+          kind: 'open',
+          bridge: 'Last, the obvious one.',
+          interviewer: 'Did you use AI tools to help with this work?',
+          modelAnswer:
+            "Yes, an AI assistant as part of my debugging, to read tracebacks, suggest version combinations and explain failures. I decided what went into the environment and I verified it by rebuilding and comparing test results, since an assistant's suggestion isn't evidence. It also gave me firsthand experience of how coding assistants fail, which is relevant to this kind of data.",
+          keyPoints: [
+            'Say yes plainly',
+            'AI suggested; you verified by clean rebuild and comparison',
+            'Link to understanding assistant failure modes',
+            '[confirm: whether your engagement terms allowed AI assistance; say what is true]',
+          ],
+          pushbacks: [
+            {
+              challenge: 'Then how much of it was really yours?',
+              answer: "The decisions and the verification. An assistant can propose a pin, but whether the environment reproduces is something I checked by rebuilding with no cache and comparing results. That accountability for the final environment was mine.",
+            },
+          ],
+        },
+      ],
+      takeaway: 'State exactly what you built and measured. Correct wording that overclaims, and say plainly that you used AI tools and verified their output.',
     },
   ],
 }
