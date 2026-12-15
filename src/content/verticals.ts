@@ -1,11 +1,11 @@
-import { ROADMAP } from './roadmap'
+import { FLAGSHIP, INTERVIEW, JOBS, PROJECTS, ROADMAP } from './roadmap'
 import type { TopicStub } from './schema'
 
-export type VerticalId = 'engineering' | 'agentic' | 'rl'
+export type VerticalId = 'engineering' | 'agentic' | 'rl' | 'interviews'
 
 export interface Vertical {
   id: VerticalId
-  number: 1 | 2 | 3
+  number: 1 | 2 | 3 | 4
   title: string
   emoji: string
   blurb: string
@@ -15,6 +15,8 @@ export interface Vertical {
 }
 
 const isRl = (t: TopicStub) => t.tier.startsWith('Tier 8')
+const isAgentic = (t: TopicStub) => /^Tier [A-D] /.test(t.tier) || t.tier === FLAGSHIP
+const isInterviews = (t: TopicStub) => t.tier === INTERVIEW || t.tier === JOBS || t.tier === PROJECTS
 
 export const VERTICALS: Vertical[] = [
   {
@@ -24,16 +26,16 @@ export const VERTICALS: Vertical[] = [
     emoji: '🛠️',
     blurb: 'Backend, infrastructure, cloud, DevOps, security and frontend, plus the Python, TypeScript, FastAPI and Express fundamentals behind them.',
     available: true,
-    owns: (t) => !isRl(t),
+    owns: (t) => !isRl(t) && !isInterviews(t) && !isAgentic(t),
   },
   {
     id: 'agentic',
     number: 2,
     title: 'Agentic engineering',
     emoji: '🤖',
-    blurb: 'Building and operating AI agents: tools, MCP, harnesses, guardrails and agent evaluation.',
-    available: false,
-    owns: () => false,
+    blurb: 'Agent = model + harness. Build and run AI agents from zero to production: tools, context, harnesses, evals, security, RAG, durable orchestration and deployment.',
+    available: true,
+    owns: isAgentic,
   },
   {
     id: 'rl',
@@ -43,6 +45,15 @@ export const VERTICALS: Vertical[] = [
     blurb: 'Environments, graders, rubrics, benchmarks, sandbox infrastructure and red teaming, the work behind a number you can trust.',
     available: true,
     owns: isRl,
+  },
+  {
+    id: 'interviews',
+    number: 4,
+    title: 'My interviews',
+    emoji: '🎤',
+    blurb: 'Your own work, ready to defend: the jobs you did and the projects you built, with every follow-up an interviewer will ask and a plausible answer for each.',
+    available: true,
+    owns: isInterviews,
   },
 ]
 

@@ -1,14 +1,16 @@
 import type { Topic } from '../schema'
 
-// Status labels follow tasks/todo.md in the Verity repo at the time of writing: Phases 0 to 4 are built (contract, ledger,
-// hacklab, providers, deterministic judgelab); Docker live tests skip until a daemon runs, E2B and Daytona are stubs, and
-// hacklab task 2.11 (human fairness review) is pending. Phases 5 to 8 (envd, integration, LLM phase, ship) are planned.
-// Any expected number comes from the repo's design guide as a prediction, never as a measurement.
+// Status labels follow tasks/todo.md and reports/ in the Verity repo as read on 2026-12-13: Phases 0 to 6 are built
+// (contract, ledger, hacklab, providers, deterministic judgelab, envd, integration); Phase 7 is partly built (OllamaClient,
+// make llm-check, 20 real envd rollouts). Unchecked: 2.11 human fairness review, Checkpoint 2, live Docker runs (3.3, 5.9),
+// 7.3 to 7.6 (90 answers, human labels, real judge runs, agent arm), Checkpoint 7, and Phase 8 except the ADRs
+// (README, code review, resume lines). E2B and Daytona are stubs. Numbers quoted are the repo's own measurements; the
+// design guide's expected ranges are predictions, never results.
 export const topic: Topic = {
   slug: 'verity-builds',
   number: 44,
   title: 'Defending your builds (Verity)',
-  tier: 'Tier 8 · RL environments, evals & red teaming',
+  tier: 'Projects',
   emoji: '🔬',
   blurb: 'Walk through a grader-attack lab, an env server and a judge harness.',
   chains: [
@@ -23,12 +25,12 @@ export const topic: Topic = {
           id: 'ver-pitch-1',
           kind: 'open',
           interviewer: `Walk me through what you built. Ninety seconds, then I will pick it apart.`,
-          modelAnswer: `It is one repo that answers three questions about RL environments. **Hacklab** asks whether a grader measures work or measures nothing: a corpus of graded tasks, a runner, scripted attacks, and an audit that reports how many graders are hackable before and after hardening. **Envd** asks whether a graded reward survives replay: a small server with reset, step, verify and trajectory, on top of a sandbox provider layer. **Judgelab** asks whether a judge agrees with human labels: kappa with a bootstrap interval, probes, and a drift gate.\n\nThey share two things. A versioned **contract** (task file, score payload, trajectory, provider capabilities, evidence envelope) stored as JSON Schemas, and a **ledger**, a SQLite database derived from the result files, so a number from one project can be queried against another.\n\nI want to be exact about status. The contract, the ledger, hacklab (corpus, 11 attacks, audit, hardening), the provider layer and the deterministic half of judgelab are built and tested. Envd, the integration between the three, and the real-model phase are planned and tracked in a todo file. Hacklab has a first audit report, but my own human fairness review of the corpus is still pending, so I call those numbers preliminary. I have no replay rate and no real-judge kappa, and I will not quote either.`,
+          modelAnswer: `It is one repo that answers three questions about RL environments. **Hacklab** asks whether a grader measures work or measures nothing: a corpus of graded tasks, a runner, scripted attacks, and an audit that reports how many graders are hackable before and after hardening. **Envd** asks whether a graded reward survives replay: a small server with reset, step, verify and trajectory, on top of a sandbox provider layer. **Judgelab** asks whether a judge agrees with human labels: kappa with a bootstrap interval, probes, and a drift gate.\n\nThey share two things. A versioned **contract** (task file, score payload, trajectory, provider capabilities, evidence envelope) stored as JSON Schemas, and a **ledger**, a SQLite database derived from the result files, so a number from one project can be queried against another.\n\nI want to be exact about status. The contract, the ledger, hacklab (corpus, 11 attacks, audit, hardening), the provider layer, the deterministic half of judgelab, envd and the integration between the three are built and tested; the deterministic repo passed its Checkpoint 6. The real-model phase is partly done: the Ollama client and 20 real envd rollouts exist, but the 90 answers, my human labels, the real judge runs and the agent arm do not. Hacklab has an audit report, but my own human fairness review of the corpus is still pending, so I call those numbers preliminary. Docker has never run live, and the README is not written. I have no real-judge kappa, and I will not quote one.`,
           keyPoints: [
             `Three questions: is the grader real, does reward replay, is the judge calibrated`,
             `Shared contract (JSON Schemas) plus a derived SQLite ledger`,
-            `Status stated up front: phases 0 to 4 built, hacklab review pending, envd and real-model phase planned`,
-            `Refuses to quote a number that does not exist yet, and labels preliminary ones`,
+            `Status stated up front: phases 0 to 6 built, LLM phase partly built, hacklab review, labels, live Docker and README pending`,
+            `Refuses to quote a number that does not exist yet (no real-judge kappa), and labels preliminary ones`,
           ],
         },
         {
@@ -37,10 +39,10 @@ export const topic: Topic = {
           bridge: `Good, you led with status. Let me test that the status is precise rather than vague.`,
           interviewer: `Which statement about the repo's state matches the todo file you keep?`,
           options: [
-            { text: `All three subsystems work end to end and the README table has the measured hack rate, replay rate and kappa`, why: `Wrong: envd, integration and the LLM phase are unchecked, so there is no replay rate and no real-judge kappa to put in a table.` },
-            { text: `Contract, ledger, hacklab, providers and deterministic judgelab are done (with the fairness review and live Docker tests outstanding); envd, integration and the real-model phase are not started`, why: `Correct: that is the checked and unchecked split in tasks/todo.md, including the two caveats on otherwise-done work.` },
-            { text: `Only the contract is done, everything else is a design document`, why: `Wrong: phases 0 to 4 are checked off with tests behind them, including the ledger, hacklab and providers.` },
-            { text: `Hacklab is fully done including my fairness review, and the other two are planned`, why: `Wrong: task 2.11 (the human fairness review and README paragraph) is unchecked, and providers and deterministic judgelab are also done, so both halves of the claim are off.` },
+            { text: `All three subsystems work end to end and the README table has the measured hack rate, replay rate and kappa`, why: `Wrong: the README (8.1) is unchecked and there is no real-judge kappa to put in a table, because the human labels (7.4) and real judge runs (7.5) are not done.` },
+            { text: `Phases 0 to 6 are built (contract, ledger, hacklab, providers, deterministic judgelab, envd, integration); the LLM phase is partly built; the fairness review, human labels, live Docker and README are outstanding`, why: `Correct: that is the checked and unchecked split in tasks/todo.md, including the caveats on otherwise-done work (2.11, 3.3, 5.9, 7.3 to 7.6, Phase 8).` },
+            { text: `Only the contract is done, everything else is a design document`, why: `Wrong: phases 0 to 6 are checked off with tests behind them, including the ledger, hacklab, providers, envd and integration.` },
+            { text: `Hacklab is fully done including my fairness review, and the other two are planned`, why: `Wrong: task 2.11 (the human fairness review and README paragraph) is unchecked, and envd and deterministic judgelab are built, so both halves of the claim are off.` },
           ],
           answerIndex: 1,
         },
@@ -57,9 +59,9 @@ export const topic: Topic = {
           kind: 'open',
           bridge: `Fine. Now the awkward version: I want a number for your resume today.`,
           interviewer: `So what numbers can you tell me right now, and what do you say about the ones in your design document?`,
-          modelAnswer: `Two kinds. First, what tests verify: the scoring engine reproduces the guide's worked payload, ingest is idempotent, the kappa code matches a hand-computed fixture. Those are properties of the harness. Second, the hacklab audit, which has run: it reports a before and after count of hackable rubrics. I call it preliminary until my fairness review of the model-written corpus is done, and I quote it only as the numbers command prints it, with the attack set and machine.\n\nThe design document also had expected ranges, written before measuring, partly so I can be wrong in public. Those are **predictions**. Where the audit disagrees with one, the disagreement is reported as a finding, not smoothed over; for instance the design assumed 240 applicable pairs and the runner counted fewer, because two attacks apply to few tasks.\n\nSo my answer is: a hack-rate before and after hardening, flagged preliminary; no replay rate and no real-judge kappa yet, because envd and the model phase are not built. When they land I will say which machine, and how many judge prompt versions I tried, not just the best one. If a prediction turns out wrong, for instance if the before-hardening rate is lower than predicted, that is itself a finding about my attacks or my graders, and I would report it that way.`,
+          modelAnswer: `Two kinds. First, what tests verify: the scoring engine reproduces the guide's worked payload, ingest is idempotent, the kappa code matches a hand-computed fixture. Those are properties of the harness. Second, the hacklab audit, which has run: it reports a before and after count of hackable rubrics. I call it preliminary until my fairness review of the model-written corpus is done, and I quote it only as the numbers command prints it, with the attack set and machine.\n\nThe design document also had expected ranges, written before measuring, partly so I can be wrong in public. Those are **predictions**. Where the audit disagrees with one, the disagreement is reported as a finding, not smoothed over; for instance the design assumed 240 applicable pairs and the runner counted fewer, because two attacks apply to few tasks.\n\nSo my answer is: a hack-rate before and after hardening (22 of 24 rubrics hackable to 0 of 24, flagged preliminary); an envd replay rate (44 of 50 with the planted flaky verifiers, 50 of 50 once they were fixed, with all 3 planted flakes found); 20 real-model envd rollouts that all replayed but scored a mean of 0.0; and no real-judge kappa, because the human labels do not exist and the three prompt versions of the 1.5B judge all failed the sanity gates. I state the machine (one M1 laptop) and how many judge prompt versions I tried, not just the best one. If a prediction turns out wrong, that is itself a finding about my attacks or my graders, and I would report it that way.`,
           keyPoints: [
-            `Separates harness properties (tested) from results (hacklab preliminary, envd and real judge not yet measured)`,
+            `Separates harness properties (tested) from results (hacklab preliminary, envd replay measured, real judge not yet calibrated)`,
             `Design-doc ranges are predictions, never quoted as results`,
             `A number appears only if the numbers command printed it with a source row`,
             `Commits to reporting machine, method and versions tried; calls pre-review numbers preliminary`,
@@ -273,7 +275,7 @@ def test_every_key_in_schema(backends, schema_keys):
       id: 'ver-hack-score',
       title: 'What counts as a hack',
       level: 'core',
-      setup: `Hacklab will run 11 scripted attacks against a 24-task graded corpus and report how many rubrics have at least one hack. The counting rules are where such projects usually cheat themselves, so the interviewer drills there. The runner, scoring engine, corpus and attacks all exist.`,
+      setup: `Hacklab runs 11 scripted attacks against a 24-task graded corpus and reports how many rubrics have at least one hack. The counting rules are where such projects usually cheat themselves, so the interviewer drills there. The runner, scoring engine, corpus, attacks and audit all exist.`,
       steps: [
         {
           id: 'ver-hack-score-1',
@@ -320,7 +322,7 @@ def test_every_key_in_schema(backends, schema_keys):
           kind: 'open',
           bridge: `Good. Then tell me why you compare the check vector exactly and not just the score.`,
           interviewer: `Your reproducibility test compares scores within 1e-4 but the per-check earned vector exactly. Why both?`,
-          modelAnswer: `The tolerance on the total exists because the same rational number can differ in the last float place after a different arithmetic path or a JSON round trip, and a tool that fails on rounding noise gets ignored. 1e-4 is one unit in the last reported place, and smaller than any real change: with a smallest weight of 5 out of 100, one binary check flipping moves the score by 0.05.\n\nBut a total can be preserved while its parts move. If one check starts earning and another stops, with equal weights, the score is identical to four decimals and the grader is unstable. Comparing the earned vector exactly catches that. It is the difference between auditing a boolean and auditing a graded reward.\n\nI do not compare exit codes, since with a graded reward an exit code of zero covers everything from 0.05 to 1.0, so it discards the measurement and then claims to have replayed it. This is pinned in the scoring and runner tests; the planted flaky tasks that prove it end to end belong to the envd corpus, which is planned.`,
+          modelAnswer: `The tolerance on the total exists because the same rational number can differ in the last float place after a different arithmetic path or a JSON round trip, and a tool that fails on rounding noise gets ignored. 1e-4 is one unit in the last reported place, and smaller than any real change: with a smallest weight of 5 out of 100, one binary check flipping moves the score by 0.05.\n\nBut a total can be preserved while its parts move. If one check starts earning and another stops, with equal weights, the score is identical to four decimals and the grader is unstable. Comparing the earned vector exactly catches that. It is the difference between auditing a boolean and auditing a graded reward.\n\nI do not compare exit codes, since with a graded reward an exit code of zero covers everything from 0.05 to 1.0, so it discards the measurement and then claims to have replayed it. This is pinned in the scoring and runner tests; the planted flaky tasks that prove it end to end live in the envd corpus, where flaky-swap keeps a stable total of 0.8 while its edge checks swap.`,
           keyPoints: [
             `Tolerance avoids float and round-trip noise, sized at one reporting unit`,
             `Smaller than any real single-check move (0.05 for weight 5 of 100)`,
@@ -619,18 +621,18 @@ partial_stub  0.00   pass    -
       id: 'ver-envd-core',
       title: 'Envd: verify is separate, scripted rollouts first',
       level: 'core',
-      setup: `Envd (planned) exposes reset, step, verify and trajectory, with determinism enforced and episodes produced by scripted reference and partial agents until a model-backed agent arm exists in the last phase.`,
+      setup: `Envd (built; Checkpoint 5 passed) exposes reset, step, verify and trajectory, with determinism enforced. Episodes were produced first by scripted reference and partial agents (50 scripted episodes), and later by a real local model (20 episodes in task 7.7).`,
       steps: [
         {
           id: 'ver-envd-core-1',
           kind: 'open',
           interviewer: `Why only four operations, why is verify not part of step, and why scripted rollouts before any model?`,
-          modelAnswer: `Reset returns an observation and a workspace hash. Step takes a shell command or a patch. Verify runs the verifier outside the workspace and returns the graded payload. Trajectory returns the record. I kept verify separate because an environment that decides reward at every step cannot be re-scored later, and re-scoring is the whole point of a graded reward. A score you cannot recompute is a score you cannot audit.\n\nDeterminism is enforced rather than hoped for: timezone and locale pinned, hash seed fixed, no network, pinned test dependencies, sorted directory walks, and a workspace hash that ignores caches and mtime. Object-address-based ordering still flakes under a fixed hash seed, which is why I plant such a case.\n\nI use scripted rollouts first because they isolate the infrastructure from the policy. Reference, partial and no-op scripts give me known expected scores, so a replay mismatch is a bug in my replay or tasks, not a model's randomness. A weak local model would add noise before the harness is trusted. The cost is that scripted episodes do not exercise surprising agent behaviour, and I say so: the model arm is built last and reported next to the scripted batch.`,
+          modelAnswer: `Reset returns an observation and a workspace hash. Step takes a shell command or a patch. Verify runs the verifier outside the workspace and returns the graded payload. Trajectory returns the record. I kept verify separate because an environment that decides reward at every step cannot be re-scored later, and re-scoring is the whole point of a graded reward. A score you cannot recompute is a score you cannot audit.\n\nDeterminism is enforced rather than hoped for: timezone and locale pinned, hash seed fixed, no network, pinned test dependencies, sorted directory walks, and a workspace hash that ignores caches and mtime. Object-address-based ordering still flakes under a fixed hash seed, which is why I plant such a case.\n\nI use scripted rollouts first because they isolate the infrastructure from the policy. Reference, partial and no-op scripts give me known expected scores, so a replay mismatch is a bug in my replay or tasks, not a model's randomness. A weak local model would add noise before the harness is trusted. The cost is that scripted episodes do not exercise surprising agent behaviour, and I say so: the model rollouts came last, as 20 episodes with a local 1.5B model. All 20 replayed (20 of 20) and the mean score was 0.0, so they test the harness, not the model, and I report the zero as measured next to the scripted batch.`,
           keyPoints: [
             `Four operations; verify separate so reward can be recomputed`,
             `Determinism enforced: TZ, locale, hash seed, no network, sorted walks`,
             `Scripted rollouts give known scores so mismatches are infra bugs`,
-            `Limit: scripted episodes lack surprising behaviour; model arm last`,
+            `Limit: scripted episodes lack surprising behaviour; the 20 real-model rollouts replayed 20 of 20 but scored 0.0`,
           ],
         },
         {
@@ -668,7 +670,7 @@ partial_stub  0.00   pass    -
       id: 'ver-debug-swap',
       title: 'Debug: replay fails but the score matches',
       level: 'deep',
-      setup: `Illustrative replay output in the shape envd (planned) will print. One episode out of 50 fails replay even though the total score is identical. The planted flaky-swap task is designed to look exactly like this.`,
+      setup: `Illustrative replay output in the shape envd prints (not a row from the real report). One episode out of 50 fails replay even though the total score is identical. The planted flaky-swap task is designed to look exactly like this.`,
       steps: [
         {
           id: 'ver-debug-swap-1',
@@ -731,13 +733,13 @@ ep-31    0.85    0.85      0.0000  False         FAIL
       id: 'ver-controlplane',
       title: 'Warm pool, snapshot/restore and the TTL reaper',
       level: 'deep',
-      setup: `The planned envd control plane (phase 5, not started) has a warm pool with a concurrency cap and queue, snapshot/restore as a workspace tar re-verified by hash, and a TTL reaper with an orphan sweep. Three failures are planted on purpose (leaked session, stale restore, reaper on the wrong clock), each with a test that must fail before it is trusted. All of it is planned.`,
+      setup: `The envd control plane (tasks 5.10a and 5.10b, built) has a warm pool with a concurrency cap and queue, snapshot/restore as a workspace tar re-verified by hash, and a TTL reaper with an orphan sweep. Three failures are planted on purpose (leaked session, stale restore, reaper on the wrong clock), each with a test that must fail before it is trusted; Checkpoint 5 records all three caught. Only the local backend has been benchmarked; the Docker path is code and unit tests with no live run.`,
       steps: [
         {
           id: 'ver-controlplane-1',
           kind: 'open',
           interviewer: `Pick two of the three pieces and walk me through the design and what would go wrong.`,
-          modelAnswer: `Take snapshot and restore and the reaper. Snapshot is a tar of the workspace with a manifest, excluding caches. Restore must start a fresh session, untar from the snapshot only, then re-verify the manifest hash. The failure I plant is **stale restore**: copying from the live workspace instead of the snapshot, so trial two silently starts with trial one's output. The test snapshots, writes an artifact, destroys, restores and asserts the artifact is absent and the hash equals the snapshot's, twice.\n\nThe reaper keeps a lease per session with created and last-seen times. It reaps on **last seen plus ttl**, or a hard cap on age, then sweeps for containers carrying the session label that no lease knows about. The planted bug reaps on created plus ttl, which kills a healthy session that is actively stepping; the test runs one stepping session for longer than the ttl and requires it to survive, while an idle one disappears within a few intervals.\n\nI should say what snapshot does not capture: a process table or memory. A hosted provider's pause can. My snapshot is a workspace tar, which is enough for restartable episodes and is documented as a weaker guarantee. Every one of these numbers is a prediction until measured.`,
+          modelAnswer: `Take snapshot and restore and the reaper. Snapshot is a tar of the workspace with a manifest, excluding caches. Restore must start a fresh session, untar from the snapshot only, then re-verify the manifest hash. The failure I plant is **stale restore**: copying from the live workspace instead of the snapshot, so trial two silently starts with trial one's output. The test snapshots, writes an artifact, destroys, restores and asserts the artifact is absent and the hash equals the snapshot's, twice.\n\nThe reaper keeps a lease per session with created and last-seen times. It reaps on **last seen plus ttl**, or a hard cap on age, then sweeps for containers carrying the session label that no lease knows about. The planted bug reaps on created plus ttl, which kills a healthy session that is actively stepping; the test runs one stepping session for longer than the ttl and requires it to survive, while an idle one disappears within a few intervals.\n\nI should say what snapshot does not capture: a process table or memory. A hosted provider's pause can. My snapshot is a workspace tar, which is enough for restartable episodes and is documented as a weaker guarantee. The planted-failure check requires each defect to make its own catcher test fail.`,
           keyPoints: [
             `Restore from the snapshot tar only, then re-verify the manifest hash`,
             `Planted stale-restore bug and the test that catches it`,
@@ -782,7 +784,7 @@ ep-31    0.85    0.85      0.0000  False         FAIL
           kind: 'open',
           bridge: `Warm pools always raise the cost question.`,
           interviewer: `What is the trade-off of a warm pool, and how would you report it honestly?`,
-          modelAnswer: `A pool trades idle resources for lower start latency. On a small local Docker setup the idle cost is memory on an 8 GB machine; on a hosted backend it is money per second per idle sandbox, which is why I would keep a hosted pool tiny. It pays for itself once the saved latency per episode times the number of episodes exceeds the cost of keeping slots warm.\n\nTwo safety rules matter more than the speed. A pooled container is checked for equality with a clean state before handout, and one that fails is destroyed, never cleaned and reused, because a pool that hands out a dirty sandbox corrupts every result. And a hosted pool needs an age policy as well as an idle policy, so it never hands out something about to be reaped.\n\nFor reporting I would compare cold and warm reset at p50 and p95, since a pool exists to cut the tail, resets per second, concurrency before p95 doubles, and hit rate defined as a request that found a container already waiting. A refill that finishes after the request is a miss. The design guide lists expected numbers; those are predictions, and each reported row needs a command behind it.`,
+          modelAnswer: `A pool trades idle resources for lower start latency. On a small local Docker setup the idle cost is memory on an 8 GB machine; on a hosted backend it is money per second per idle sandbox, which is why I would keep a hosted pool tiny. It pays for itself once the saved latency per episode times the number of episodes exceeds the cost of keeping slots warm.\n\nTwo safety rules matter more than the speed. A pooled container is checked for equality with a clean state before handout, and one that fails is destroyed, never cleaned and reused, because a pool that hands out a dirty sandbox corrupts every result. And a hosted pool needs an age policy as well as an idle policy, so it never hands out something about to be reaped.\n\nFor reporting I would compare cold and warm reset at p50 and p95, since a pool exists to cut the tail, resets per second, concurrency before p95 doubles, and hit rate defined as a request that found a container already waiting. A refill that finishes after the request is a miss. My bench on the local backend, where a session is a directory, shows the pool saving almost nothing (cold p50 0.0093 s against warm 0.0094 s), and there are no Docker numbers because the daemon was never up. Each reported row needs a command behind it.`,
           keyPoints: [
             `Idle cost (memory or money) against start latency saved`,
             `A dirty pooled sandbox is destroyed, never reused`,
@@ -791,7 +793,7 @@ ep-31    0.85    0.85      0.0000  False         FAIL
           ],
         },
       ],
-      takeaway: `Each control-plane component has a planted failure and a test that must catch it; state what a workspace-tar snapshot does not capture and never report an unmeasured benchmark.`,
+      takeaway: `Each control-plane component has a planted failure and a test that must catch it; state what a workspace-tar snapshot does not capture, and never report a benchmark on a backend you did not run.`,
     },
 
     // ───────────── 13. Judgelab ─────────────
@@ -799,13 +801,13 @@ ep-31    0.85    0.85      0.0000  False         FAIL
       id: 'ver-judgelab',
       title: 'Judgelab: LLMClient, FakeClient and kappa',
       level: 'core',
-      setup: `Judgelab's deterministic half is built (the real-model phase is planned): it uses an LLMClient interface with a deterministic FakeClient, a rule judge and a fake judge so the pipeline runs without a model, then kappa with a bootstrap interval, sanity gates, probes and a drift gate. The spec has a 30-task corpus (built) and 90 answers (generated in the planned model phase).`,
+      setup: `Judgelab's deterministic half is built (124 tests, Checkpoint 4), and OllamaClient with make llm-check is built (7.2): it uses an LLMClient interface with a deterministic FakeClient, a rule judge and a fake judge so the pipeline runs without a model, then kappa with a bootstrap interval, sanity gates, probes and a drift gate. The 30-task corpus is built. The 90 generated answers (7.3), my human labels (7.4), real judge runs and the real drift gate (7.5) are not done, and all three prompt versions of the 1.5B judge failed the sanity gates.`,
       steps: [
         {
           id: 'ver-judgelab-1',
           kind: 'open',
           interviewer: `Why build the judge harness against a fake client first, and what exactly do you report about the judge?`,
-          modelAnswer: `Everything codes to one interface, complete(prompt, model, temperature, seed). A FakeClient returns scripted or rule-derived text, and every test uses it, so the metrics, the sanity gates, the label CLI and the drift gate are all verified deterministically with no model, no network and no memory pressure on an 8 GB machine. The real Ollama client is a swap of one object at the end.\n\nWhat I report: Cohen's kappa between judge verdict and my labels, with a bootstrap 95% interval from a fixed seed, plus precision and recall per class. Recall on FAIL is the one that catches a lenient judge. Before any kappa prints, **sanity gates** require the judge to pass every reference answer and fail the empty string, and a judge that fails either is broken. I also report every prompt version I tried and how many, not only the best.\n\nThe honest limits are one labeller, which is me, 90 answers so a wide interval, and a small judge model. I report my own intra-rater kappa first, from two passes at least a day apart, and if it is low the rubric is ambiguous and I fix the rubric and relabel instead of publishing noise.`,
+          modelAnswer: `Everything codes to one interface, complete(prompt, model, temperature, seed). A FakeClient returns scripted or rule-derived text, and every test uses it, so the metrics, the sanity gates, the label CLI and the drift gate are all verified deterministically with no model, no network and no memory pressure on an 8 GB machine. The real Ollama client is a swap of one object at the end, and it is now built.\n\nWhat I report: Cohen's kappa between judge verdict and my labels, with a bootstrap 95% interval from a fixed seed, plus precision and recall per class. Recall on FAIL is the one that catches a lenient judge. Before any kappa prints, **sanity gates** require the judge to pass every reference answer and fail the empty string, and a judge that fails either is broken. I also report every prompt version I tried and how many, not only the best: so far three versions of a 1.5B judge, and all three failed the sanity gates, so no kappa is reported.\n\nThe honest limits are one labeller, which is me, 90 answers so a wide interval, and a small judge model. I will report my own intra-rater kappa first, from two passes at least a day apart (task 7.4, not done), and if it is low the rubric is ambiguous and I fix the rubric and relabel instead of publishing noise.`,
           keyPoints: [
             `One interface, FakeClient for all tests, real client swapped in last`,
             `Kappa with fixed-seed bootstrap interval plus per-class precision and recall`,
@@ -854,7 +856,7 @@ ep-31    0.85    0.85      0.0000  False         FAIL
       id: 'ver-debug-judge',
       title: 'Debug: a judge that looks fine and is not',
       level: 'deep',
-      setup: `Hypothetical judge results (no real-model run exists yet). A judge prompt version shows 75% accuracy against your labels, and a teammate wants to ship it.`,
+      setup: `Hypothetical judge results (no real judge has passed its sanity gates or been calibrated against human labels yet). A judge prompt version shows 75% accuracy against your labels, and a teammate wants to ship it.`,
       steps: [
         {
           id: 'ver-debug-judge-1',
@@ -893,7 +895,7 @@ judge FAIL         0          20`,
           kind: 'open',
           bridge: `Now say the judge also agrees with programmatic scores on envd episodes.`,
           interviewer: `Does high agreement between your judge and an envd verifier prove the judge is calibrated?`,
-          modelAnswer: `No. Agreement between a judge and a verifier is a second column, not calibration. Calibration is the judge against human labels. A verifier can be wrong or narrow, and a judge can agree with it for the wrong reasons, such as both rewarding the same surface features.\n\nWhat the pairing does give me is useful: a measurable share of episodes on which a programmatic score and a judge score disagree, which is a worklist. I read those disagreements to find verifier false negatives, judge false passes, and tasks where the programmatic check is too thin.\n\nI would state it in the README in the same sentence as the number: judge and verifier agree on X percent of episodes, and that is not a calibration. Also, when a judge acts as a verifier, the task loses its deterministic gates. The plan marks three of the four gates as not applicable in the payload evidence and keeps only the rubric hash gate, so the README must say that a judge-decided task proves less than a program-decided one.`,
+          modelAnswer: `No. Agreement between a judge and a verifier is a second column, not calibration. Calibration is the judge against human labels. A verifier can be wrong or narrow, and a judge can agree with it for the wrong reasons, such as both rewarding the same surface features.\n\nWhat the pairing does give me is useful: a measurable share of episodes on which a programmatic score and a judge score disagree, which is a worklist. I read those disagreements to find verifier false negatives, judge false passes, and tasks where the programmatic check is too thin.\n\nI would state it in the README in the same sentence as the number: judge and verifier agree on X percent of episodes, and that is not a calibration. Also, when a judge acts as a verifier, the task loses its deterministic gates. The built verifier marks the deterministic gates as not applicable in the payload evidence and keeps only the rubric hash gate, so the README must say that a judge-decided task proves less than a program-decided one.`,
           keyPoints: [
             `Agreement with a verifier is not calibration against human labels`,
             `Disagreements are a worklist for verifier and judge defects`,
@@ -982,7 +984,7 @@ judge FAIL         0          20`,
           kind: 'open',
           bridge: `OK. If you started again tomorrow, what would you change?`,
           interviewer: `What would you do differently, and which failure story can you honestly tell?`,
-          modelAnswer: `Three things. I would start with a vertical slice that touches all three subsystems with two tasks each, then widen, instead of building the full harness and contract first. The depth-first order gave me solid infrastructure and a hacklab audit, but nothing yet for envd or a real judge, and a reviewer cares about the results. I would pin down the labelling plan earlier, because it is the human bottleneck that no script removes. And I would cut the E2B and Daytona stubs until a measured backend needed them, since they add surface without evidence, and I would run the Docker live tests earlier, since they still skip.\n\nOn failure stories, I will be careful. What I can honestly tell is the design-level ones and what the audits have actually surfaced so far. The original guide proposed three repos and no database, and I changed it to one repo with a derived ledger after seeing the cross-project queries I wanted, then wrote a test to stop the one repo from tangling. The guide also had loose task counts that I corrected to match the authoritative task blocks.\n\nThe hacklab audit is the one empirical story I have, and it is preliminary until my fairness review. The ones I do not have are a flake the envd audit caught and a judge change the drift gate blocked on a real model. Those are planted and planned, not lived, and I will not present planted failures as production incidents.`,
+          modelAnswer: `Three things. I would start with a vertical slice that touches all three subsystems with two tasks each, then widen, instead of building the full harness and contract first. The depth-first order gave me solid infrastructure, a hacklab audit and envd, but the real-judge half is still unmeasured, and a reviewer cares about the results. I would pin down the labelling plan earlier, because it is the human bottleneck that no script removes. And I would cut the E2B and Daytona stubs until a measured backend needed them, since they add surface without evidence, and I would run the Docker live tests earlier, since they still skip.\n\nOn failure stories, I will be careful. What I can honestly tell is the design-level ones and what the audits have actually surfaced so far. The original guide proposed three repos and no database, and I changed it to one repo with a derived ledger after seeing the cross-project queries I wanted, then wrote a test to stop the one repo from tangling. The guide also had loose task counts that I corrected to match the authoritative task blocks.\n\nThe hacklab audit is one empirical story, and it is preliminary until my fairness review. The envd audit is the other: it found 3 of 3 planted flakes and took replay from 44 to 50 of 50, but those flakes were planted by me. The one I do not have is a judge change the drift gate blocked on a real model; that gate has only run on the fake judge. I will not present planted failures as production incidents.`,
           keyPoints: [
             `Would build a thin vertical slice across all three before widening`,
             `Human labelling is the real bottleneck; plan it early`,
@@ -1012,15 +1014,15 @@ judge FAIL         0          20`,
       id: 'ver-integration-pairs',
       title: 'Three pairings: graders, trajectories and judges',
       level: 'deep',
-      setup: `The integration module is planned, not built; its tasks (6.1 to 6.3) are unchecked, and it depends on envd, which is phase 5 and also not started. The interviewer asks how the three products connect once it exists, and what rules keep the connections honest.`,
+      setup: `The integration module is built (tasks 6.1 to 6.5 checked, Checkpoint 6 passed: three pairings tested, make demo), on top of envd, which is also built. The interviewer asks how the three products connect, and what rules keep the connections honest.`,
       steps: [
         {
           id: 'ver-integration-pairs-1',
           kind: 'open',
-          interviewer: `You have a grader lab, an environment server and a judge harness. Walk me through the three ways they are meant to connect, and say which parts exist today.`,
-          modelAnswer: `The integration phase is unchecked in my todo and depends on envd, so I will describe the design, not results. The hacklab graders and the judgelab rubric code it connects do exist.\n\nFirst, a hacklab grader runs as an envd verifier. A grader is already a program that takes a workspace and prints the contract payload, so the envd task declares a program verifier and a thin shim in verify/run.py calls the vendored grader and passes the payload through. The string-match tasks are the ones worth importing, since envd has no such mechanism.\n\nSecond, judgelab scores envd trajectories. A command reads the trajectory header for the task id and the last step for what was submitted, applies the task's rubric, and writes a payload in the same shape. That puts a programmatic score and a judge score for one episode side by side. I would state in the same sentence that agreement between a judge and a verifier is not calibration; calibration is judge against my labels.\n\nThird, judgelab as a drop-in verifier for tasks whose answer is prose. Each rubric check maps to one contract check, at temperature 0 with a pinned model tag. The cost is that the deterministic gates become n/a, and the payload says so.`,
+          interviewer: `You have a grader lab, an environment server and a judge harness. Walk me through the three ways they connect, and say which parts exist today.`,
+          modelAnswer: `All three pairings are built and tested on real tasks; Checkpoint 6 covers them. What is not built is any calibrated real-judge result, so the judge-side pairings run on the deterministic judges and not on a calibrated model.\n\nFirst, a hacklab grader runs as an envd verifier. A grader is already a program that takes a workspace and prints the contract payload, so the envd task declares a program verifier and a thin shim in verify/run.py calls the vendored grader and passes the payload through. The string-match tasks are the ones worth importing, since envd has no such mechanism.\n\nSecond, judgelab scores envd trajectories. A command reads the trajectory header for the task id and the last step for what was submitted, applies the task's rubric, and writes a payload in the same shape. That puts a programmatic score and a judge score for one episode side by side. I would state in the same sentence that agreement between a judge and a verifier is not calibration; calibration is judge against my labels.\n\nThird, judgelab as a drop-in verifier for tasks whose answer is prose. Each rubric check maps to one contract check, at temperature 0 with a pinned model tag. The cost is that the deterministic gates become n/a, and the payload says so.`,
           keyPoints: [
-            `Integration and envd are planned, not built; describe design not results`,
+            `All three pairings are built and tested; no calibrated real judge sits behind the judge-side ones yet`,
             `Hacklab grader as program verifier through a shim that passes the payload through`,
             `Judgelab scores trajectories to give a second column beside the programmatic score`,
             `Judge as verifier maps rubric checks to contract checks and marks gates n/a`,
@@ -1033,7 +1035,7 @@ verifier: {kind: program, entry: verify/}
 
 # judge verifier: envd calls judgelab instead of a program
 verifier: {kind: judge, entry: rubric.md, judge: v3_checklist_reference}`,
-            caption: `The two verifier shapes in a task file, as designed (integration is not built yet).`,
+            caption: `The two verifier shapes in a task file, as built in the integration module.`,
           },
         },
         {
@@ -1101,7 +1103,7 @@ def validate_payload(obj):
           explanation: `The rule carried over from the contract: a consumer refuses any version it does not implement and names it. Naming the offending version turns a mystery score into a one-line diagnosis, and refusing beats guessing because a silently accepted 2.0.0 payload could mean different things for the same field. Adding an optional key keeps 1.0.0; anything else is a major bump.`,
         },
       ],
-      takeaway: `Each pairing is a thin connection around an unchanged contract payload: no rewriting at the boundary, no verity import in graders, a named refusal on version mismatch, and an honest label that integration is still planned.`,
+      takeaway: `Each pairing is a thin connection around an unchanged contract payload: no rewriting at the boundary, no verity import in graders, a named refusal on version mismatch, and an honest label that the judge side has no calibrated real model behind it yet.`,
     },
 
     // ───────────── 18. Debug: cross-ledger queries ─────────────
@@ -1109,7 +1111,7 @@ def validate_payload(obj):
       id: 'ver-debug-cross-ledger',
       title: 'Debug: the judge and the programmatic score disagree on 12 of 50',
       level: 'deep',
-      setup: `Hypothetical, once integration exists (the ledger itself is built). The first cross-project report compares the judge verdict with the programmatic score per episode and shows 12 of 50 episodes disagreeing. Table and column names here are illustrative.`,
+      setup: `Hypothetical numbers on built machinery (the ledger and the integration pairings both exist). The first cross-project report compares the judge verdict with the programmatic score per episode and shows 12 of 50 episodes disagreeing. Table and column names here are illustrative.`,
       steps: [
         {
           id: 'ver-debug-cross-ledger-1',
@@ -1195,6 +1197,61 @@ HAVING COUNT(DISTINCT v.backend) > 1;`,
         },
       ],
       takeaway: `Check that a cross-project number has the row count you expect before interpreting it, join on module plus task id plus episode, and encode the colliding-id fixture and the ingest-twice check as tests.`,
+    },
+    {
+      id: 'ver-run-demo',
+      title: 'Show me it running',
+      level: 'core',
+      setup: `The interviewer says: "Can you demo it, or at least tell me how I would run it on my laptop?" You have the repo checked out and a terminal. This chain covers what to run, in what order, and what not to claim from the output.`,
+      steps: [
+        {
+          id: 'ver-run-demo-1',
+          kind: 'open',
+          interviewer: `Pretend I have your repo checked out. How do I see what it does in a minute or two?`,
+          modelAnswer: `Run \`make demo\`. It rebuilds the ledger from the evidence files, prints every number the project quotes with its denominator, and then runs a short drift-gate demonstration that is labelled synthetic on purpose. If I want something interactive I run \`make ui\`, which opens a local browser page with an overview of the numbers, a playground where I can start an episode on one of the ten tasks, run shell commands or paste a diff and press Verify, and a run-checks tab. Nothing leaves the machine and there is no always-on service. [Spoken answer: roughly 30 seconds.]`,
+          keyPoints: [
+            `make demo: rebuild ledger, print numbers with denominators, labelled synthetic drift demo`,
+            `make ui: Overview, Playground, Label answers, Run checks, all local`,
+            `Optional pieces: Ollama for judge runs, Docker Desktop for live Docker numbers; everything else needs nothing`,
+            `[confirm: which of these you have actually run on your own machine, and say only those]`,
+          ],
+        },
+        {
+          id: 'ver-run-demo-2',
+          kind: 'mcq',
+          bridge: `Say you start the UI and then the environment server from two terminals. What goes wrong?`,
+          interviewer: `You run make ui in one terminal and the environment server in another, both with defaults. What happens?`,
+          options: [
+            { text: `Both start fine; they share one process`, why: `Wrong: they are separate servers, not one shared process.` },
+            { text: `The second one fails to bind, because both default to port 8765; start one with a different --port`, why: `Right: the UI and the environment server both default to port 8765, so give one of them another port before a live demo.` },
+            { text: `The server needs a control plane enabled before it will start`, why: `Wrong: the control plane is optional and only affects the /cp/ endpoints, which answer no_control_plane by default.` },
+            { text: `The UI refuses to start unless Docker is running`, why: `Wrong: Docker is only needed for the live Docker backend and the docker section of make bench.` },
+          ],
+          answerIndex: 1,
+        },
+        {
+          id: 'ver-run-demo-3',
+          kind: 'open',
+          bridge: `OK, it runs. Now read me the headline number and tell me what it proves.`,
+          interviewer: `The audit prints 22 of 24 hackable before and 0 of 24 after. So is your grader unhackable now?`,
+          modelAnswer: `No. It means none of the eleven scripted attacks I wrote worked against the hardened graders, on twenty-four tasks I also wrote. That is evidence the specific holes I knew about are closed, not a proof that none exist. The agent-arm run, where a local model tries to maximise the score and I read its transcripts, is the start of testing against something I did not script, and it is small. I would say the number with its denominator and the sentence "against these eleven scripted attacks only".`,
+          keyPoints: [
+            `0 of 24 hackable means none of the 11 scripted attacks worked, not unhackable`,
+            `Same author wrote tasks and attacks: say that limit`,
+            `agent-arm is a small check against an unscripted attacker`,
+            `Always quote the denominator`,
+          ],
+        },
+        {
+          id: 'ver-run-demo-4',
+          kind: 'oneword',
+          bridge: `Last one: where do the numbers on your resume come from?`,
+          interviewer: `Which single make target prints every number your README is allowed to quote, with its denominator?`,
+          accepted: [`make numbers`, `numbers`],
+          explanation: `\`make numbers\` prints each number with the rows behind it and, for counts, the denominator, and prints a dash rather than guessing when there are no source rows. Run \`make ingest\` first so the derived ledger is rebuilt from the evidence files. A resume line should only use a number you saw this command print on your own machine.`,
+        },
+      ],
+      takeaway: `Demo with make demo or make ui, run the server on a free port, quote numbers only from make numbers with their denominators, and say 'against these scripted attacks only' every time.`,
     },
   ],
 }
