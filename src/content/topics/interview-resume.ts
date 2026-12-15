@@ -132,15 +132,15 @@ const ENRICH: Record<string, Enrich> = {
     },
   },
   'irs-explain-project-2': {
-    extra: `Say the method more than the library: the first traceback dates the code (np.int removed in NumPy 1.24; collections.Mapping removed in Python 3.10; distutils removed in Python 3.12), so Python and library pins are chosen as a set. The result is a baseline: measured once in a pinned Docker image, with residual failures documented. [confirm: libraries, tasks and models counted; and that the four rubric dimensions on the resume are a subset of six.]`,
+    extra: `Say the method more than the repo: the first traceback dates the code (np.int removed in NumPy 1.24; collections.Mapping removed in Python 3.10; distutils removed in Python 3.12), so Python and library pins are chosen as a set. The result is a baseline: measured once in a pinned Docker image, with residual failures documented. [confirm: that you can say 15 repos, 20-30 commits each, several hundred environments (no exact total), and the three confirmed rubric dimensions.]`,
     pushbacks: [{
       challenge: `You edited nothing in the libraries. Then you did not really restore them.`,
       answer: `I restored the environment, not the source, and that is deliberate: a baseline has to measure the code as it was, so changing the code would change what I measure. If the task were to maintain or upgrade a library, I would edit the code deliberately, with tests and a changelog.`,
     }],
     code: {
       lang: 'text',
-      caption: `Illustrative Mercor workflow (method only; no lab, library or task details)`,
-      source: `1. run the suite on a modern setup           -> ~30-40% passing\n2. read the first traceback, date the code   -> e.g. np.int means < NumPy 1.24\n3. choose pins as a set (Python, NumPy, Cython, pytest)\n4. Dockerfile with pinned base and constraints\n5. rerun until stable                         -> 95%+ of tests that ran\n6. document residual failures as known issues\n7. run 3-4 models on tasks in the image, score with the rubric,\n   write a justification for every score`,
+      caption: `Illustrative Mercor workflow (method only; no task details)`,
+      source: `1. run the suite on a modern setup           -> import and plugin errors\n2. read the first traceback, date the code   -> e.g. np.int means < NumPy 1.24\n3. choose pins as a set (Python, NumPy, Cython, pytest)\n4. Dockerfile with pinned base and constraints\n5. rerun until stable                         -> existing suite reaches 90-95% coverage\n6. document residual failures as known issues\n7. compare Grok 4 and its versions with Claude and OpenAI models\n   on a rubric, with a written justification for every score`,
     },
   },
   'irs-explain-project-3': {
@@ -208,7 +208,7 @@ const ENRICH: Record<string, Enrich> = {
     }],
   },
   'irs-walkthrough-3': {
-    extra: `The thread connecting the two jobs is baselines and measurement. Mercor: a pass rate is only meaningful in a pinned environment with the failures recorded. Munich: a prediction number is only meaningful against a benchmark whose generator and limits you can name.`,
+    extra: `The thread connecting the two jobs is baselines and measurement. Mercor: a coverage figure is only meaningful in a pinned environment with the failures recorded. Munich: a prediction number is only meaningful against a benchmark whose generator and limits you can name.`,
     pushbacks: [{
       challenge: `That sounds like a story you made up afterwards to connect the dots.`,
       answer: `Partly, and I will admit it: I did not plan it as a pivot. The habit is real, though, because I can point at the benchmark harness I wrote first in Munich and the pinned Dockerfiles I wrote first at Mercor. The story is the explanation; the artefacts are the evidence.`,
@@ -258,7 +258,7 @@ const ENRICH: Record<string, Enrich> = {
   'irs-why-leave-2': {
     pushbacks: [{
       challenge: `Contracts end when the client is unhappy or the money runs out. Which was it?`,
-      answer: `The project scope ended in August 2025. I do not know more than that, so I will not guess at a reason, and I cannot describe the lab or the client.`,
+      answer: `The project scope ended in August 2025. I do not know more than that, so I will not guess at a reason.`,
     }],
   },
   'irs-why-leave-3': {
@@ -288,10 +288,10 @@ const ENRICH: Record<string, Enrich> = {
     }],
   },
   'irs-mercor-title-3': {
-    extra: `Keep to techniques and categories. Safe: dependency forensics, Docker baselines, a rubric with named dimensions, written justifications. Unsafe: the lab's name, task content, prompts, model-specific scores, anything under the contract's confidentiality terms. If asked something outside the line, say it is covered by the contract and offer the generic version.`,
+    extra: `Keep to techniques and categories. Safe: dependency forensics, Docker baselines, a rubric with named dimensions, written justifications. Unsafe: task content, rubric wording, model-specific scores, anything under the contract's confidentiality terms. [confirm: check your contract before naming xAI or Grok.] If asked something outside the line, say it is covered by the contract and offer the generic version.`,
     pushbacks: [{
       challenge: `I cannot assess what I cannot see. Give me one concrete example, even without names.`,
-      answer: `Generic example: an old scientific library failed on a removed NumPy alias. I dated the code from the alias, pinned NumPy and Python to the era, put that in a Dockerfile and recorded the remaining failures. I cannot give the library or the task, but I can walk through that method in detail.`,
+      answer: `Generic example: an old repository failed on a removed NumPy alias. I dated the code from the alias, pinned NumPy and Python to the era, put that in a Dockerfile and recorded the remaining failures. I can walk through that method in detail, and name one of the public repos if you want a specific one.`,
     }],
     code: {
       lang: 'bash',
@@ -302,7 +302,7 @@ const ENRICH: Record<string, Enrich> = {
   'irs-mercor-title-5': {
     pushbacks: [{
       challenge: `If you cannot remember which dimensions you used, how reliable were the scores?`,
-      answer: `The six dimensions are in my notes: correctness, efficiency, regression safety, scope discipline, ownership and explanation quality. The resume lists four for space. What made the scores reliable was the written justification for each, not my memory of the list.`,
+      answer: `The dimensions were functional correctness, readability, and output quality and completeness. What made the scores reliable was the written justification for each, not my memory of the list.`,
     }],
   },
 
@@ -853,10 +853,10 @@ const ENRICH: Record<string, Enrich> = {
     },
   },
   'irs-dbg-npint-5': {
-    extra: `A pass rate needs a denominator. "95%" means tests that collected and ran, not the whole historical suite, unless you report excluded tests. Record the collected count, the number deselected and why, and the failing ids with causes. [confirm: how you recorded this for each library.]`,
+    extra: `A coverage figure needs a denominator. "90-95%" is coverage of the repository's existing suite once the environment was verified, not tests you wrote. Record which files the coverage settings omit and why, and the failing ids with causes. [confirm: how you recorded this for each repo.]`,
     pushbacks: [{
-      challenge: `You said 95%. How many tests was that, and which were excluded?`,
-      answer: `I would give the per-library collected count and the excluded tests with reasons, such as network or display requirements, and point to the known-issues list. I would not quote a single percentage without its denominator.`,
+      challenge: `You said 90-95%. Of what, and what was excluded?`,
+      answer: `It is coverage of the repository's own existing suite. I would name the files any coverage settings omitted and why, and point to the known-issues list for tests that could not run, such as network or display requirements. I would not quote a percentage without its denominator.`,
     }],
   },
 
@@ -1140,14 +1140,14 @@ export const topic: Topic = {
         ),
         open(
           `Now the Mercor work, in under two minutes: what was the workflow, from a broken repository to a graded model?`,
-          `Two stages. First, restoring an old scientific library whose tests mostly failed on a modern setup, around 30 to 40 percent passing. I read the first traceback to date the code, for example a removed NumPy alias means it predates NumPy 1.24, then used commit history, CI configs and contributor discussions to choose Python, NumPy, Cython and pytest versions together. I pinned them in a Dockerfile and reran until over 95 percent of the tests that ran passed, and documented the rest as known issues. Second, evaluation: in those environments I scored three or four frontier models on coding tasks against a multi-dimensional rubric, with a written justification for every score. I cannot name the lab, the tasks or model results.`,
+          `Two stages. First, a contract for xAI: I built reproducible test environments for 15 open-source Python repositories, each pinned at historical commits, 20 to 30 per repo, so several hundred environments. I read the first traceback to date the code, for example a removed NumPy alias means it predates NumPy 1.24, then used commit history, CI configs and contributor discussions to choose Python and library versions together, pinned them in a Dockerfile and reran until stable. Once the environment was verified, the existing suite reached 90 to 95 percent coverage, and I documented the remaining failures as known issues. Second, evaluation: I contributed comparative evaluations of Grok 4 and its versions against Claude and OpenAI models on a written rubric, with a justification for each score.`,
           [
             `Stage 1: traceback to era, pins, Dockerfile, rerun, known issues`,
-            `Stage 2: models graded with a rubric and written justifications`,
-            `Say what the 95% is: tests that ran in the pinned environment`,
-            `Confidentiality: no lab, task content or model-specific scores`,
+            `Stage 2: Grok 4 versus Claude and OpenAI models, rubric with written justifications`,
+            `Say what the 90-95% is: coverage of the existing suite after verification, not tests you wrote`,
+            `Confidentiality: no task content, rubric wording or model-specific scores`,
             `State that it was a contract, see the title chain`,
-            `[confirm: how many libraries and tasks you can honestly count]`,
+            `[confirm: how many tasks you can honestly count; say several hundred environments, never an exact total]`,
           ],
           `Fine. Now the Mercor work.`,
         ),
@@ -1196,7 +1196,7 @@ export const topic: Topic = {
       [
         open(
           `Tell me about yourself in about a minute.`,
-          `I am a 2026 computer science graduate from Bennett University, and I like backend and infrastructure work where AI is in the loop. In 2025 I did two stints: at Mercor I restored old scientific Python libraries to a testable state and graded frontier models on coding tasks, and at UnternehmerTUM's Digital Product School in Munich I worked on a cooking-program predictor for a combi oven that we re-architected as a tool-using LLM agent. I also built two projects: AstriX, a task platform on Express, Postgres and AWS, and a Deep Research Agent in LangGraph and FastAPI that I tested with injected failures. I am looking for a backend or AI platform role where I own reliability and testing.`,
+          `I am a 2026 computer science graduate from Bennett University, and I like backend and infrastructure work where AI is in the loop. In 2025 I did two stints: at Mercor I built reproducible test environments for 15 open-source Python repositories and contributed model comparisons for xAI, and at UnternehmerTUM's Digital Product School in Munich I worked on a cooking-program predictor for a combi oven that we re-architected as a tool-using LLM agent. I also built two projects: AstriX, a task platform on Express, Postgres and AWS, and a Deep Research Agent in LangGraph and FastAPI that I tested with injected failures. I am looking for a backend or AI platform role where I own reliability and testing.`,
           [
             `Order: who, two jobs, two projects, what you want`,
             `Finish at about 60 seconds; the longer pitches are supersets`,
@@ -1233,7 +1233,7 @@ export const topic: Topic = {
           [
             [`I raised in-tolerance predictions from 78.5% to 99.1%.`, `Correct to drop. That number comes from a synthetic benchmark with a simulated LLM; said bare in an intro it sounds like production performance, and it invites a ten-minute denominator probe you did not choose.`],
             [`I built a durable LangGraph research agent.`, `Fine: it is a plain description of what exists.`],
-            [`I restored old Python libraries and graded frontier models at Mercor.`, `Fine: it states the work without naming the lab or any task content.`],
+            [`I built reproducible test environments for 15 open-source Python repos and contributed Grok 4 versus Claude and OpenAI comparisons at Mercor.`, `Fine: it states the work and the scale without task content or scores.`],
             [`I am looking for a backend or AI platform role.`, `Fine: a direction is exactly what the close of an intro should be.`],
           ],
           0,
@@ -1261,7 +1261,7 @@ export const topic: Topic = {
       [
         open(
           `Walk me through your resume from the top.`,
-          `Education first: B.Tech in computer science at Bennett University, 2022 to 2026. In 2025 I had two roles. A contract at Mercor from April to August, where I rebuilt environments for old scientific Python libraries and scored frontier models working in them, which taught me what a trustworthy baseline means. Then September to November at UnternehmerTUM's Digital Product School in Munich, building a smart-oven predictor and turning it into an agent with a verifier and failover, which taught me reliability and measurement. Then the two projects: AstriX, to practise full-stack work and AWS with Terraform, and the Deep Research Agent, to learn durable agents and measure failure behaviour.`,
+          `Education first: B.Tech in computer science at Bennett University, 2022 to 2026. In 2025 I had two roles. A contract at Mercor from April to August, where I rebuilt test environments for 15 open-source Python repositories and contributed comparisons of Grok 4 against Claude and OpenAI models, which taught me what a trustworthy baseline means. Then September to November at UnternehmerTUM's Digital Product School in Munich, building a smart-oven predictor and turning it into an agent with a verifier and failover, which taught me reliability and measurement. Then the two projects: AstriX, to practise full-stack work and AWS with Terraform, and the Deep Research Agent, to learn durable agents and measure failure behaviour.`,
           [
             `Facts to fill in: exact dates and titles for both roles`,
             `Chronology with one reason per move`,
@@ -1378,7 +1378,7 @@ export const topic: Topic = {
           [
             `Say how the contract ended in one sentence`,
             `[confirm: real reason, since a reference may be asked]`,
-            `Do not name the lab or details of the project`,
+            `Do not give details of the project beyond what the contract allows`,
           ],
           `Say more about the how.`,
         ),
@@ -1419,17 +1419,17 @@ export const topic: Topic = {
       'irs-mercor-title',
       'The Mercor title: Software Engineer or AI training contractor',
       'deep',
-      `Your resume says Software Engineer at Mercor. Your own notes call the role AI Training and Evaluation Contractor on a frontier AI lab project. A background check or a sharp interviewer will notice. This is the highest-risk gap on the resume.`,
-      `Say the real structure first: a contract through Mercor doing software work on a frontier lab's project. Make the resume match what you will say aloud. A mismatch found by the interviewer costs more than the honest title ever would.`,
+      `Your resume says Software Engineer at Mercor. Your own notes call the role AI Training and Evaluation Contractor on an xAI project. A background check or a sharp interviewer will notice. This is the highest-risk gap on the resume.`,
+      `Say the real structure first: a contract through Mercor doing software work on an xAI project. Make the resume match what you will say aloud. A mismatch found by the interviewer costs more than the honest title ever would.`,
       [
         open(
           `Your resume says Software Engineer at Mercor. What was your actual title?`,
-          `The platform's role was AI training and evaluation contractor, on a project for a frontier AI lab. The work itself was software engineering: reconstructing dependency sets for old Python libraries, writing Dockerfiles, root-causing test failures, and scoring model attempts. I put Software Engineer on the resume as a description of the work, but I should be clear that I was a contractor and not an employee. If you want it as written on the contract, I can send that.`,
+          `The platform's role was AI training and evaluation contractor, on a project for xAI. The work itself was software engineering: reconstructing dependency sets for old open-source Python repositories, writing Dockerfiles, root-causing test failures, and scoring model attempts. I put Software Engineer on the resume as a description of the work, but I should be clear that I was a contractor and not an employee. If you want it as written on the contract, I can send that.`,
           [
             `Lead with the real structure: contractor on an AI training and evaluation project`,
             `Say the work was software work, then stop`,
             `[confirm: the exact contract title; change the resume to match it]`,
-            `Never say employee; never name the lab`,
+            `Never say employee`,
           ],
         ),
         open(
@@ -1444,7 +1444,7 @@ export const topic: Topic = {
         ),
         open(
           `What did a typical week look like? Be specific.`,
-          `Two kinds of work. In the environment work, I took an old repository, found a dependency set where its tests ran, put that in a Docker image, and recorded which failures were left and why. In the evaluation work, I ran frontier models on coding tasks inside those environments and scored the attempts with a rubric, with a written justification for each score.\n\nI cannot go into task contents, model names or the client, because of confidentiality.`,
+          `Two kinds of work. In the environment work, I took an old repository, found a dependency set where its tests ran, put that in a Docker image, and recorded which failures were left and why. In the evaluation work, I contributed to comparing Grok 4 and its versions against Claude and OpenAI models on coding tasks, scored with a rubric and a written justification for each score.\n\nI will not go into task contents or per-model scores, because of confidentiality.`,
           [
             `Two work types: environment restoration and evaluation`,
             `Keep to techniques and categories`,
@@ -1457,19 +1457,19 @@ export const topic: Topic = {
           `A confidentiality check.`,
           `The interviewer asks which model scored best on your rubric. What do you say?`,
           [
-            [`Name the model and the scores; they asked politely.`, `Wrong: model-specific scores and the lab are confidential unless public. Politeness is not permission.`],
+            [`Name the model and the scores; they asked politely.`, `Wrong: model-specific scores are confidential unless public. Politeness is not permission.`],
             [`Say you cannot share model-specific results, and describe what the rubric measured and how you scored.`, `Correct: it protects the contract and still shows your method.`],
             [`Say you do not remember.`, `Do not: that is dishonest and sounds evasive.`],
           ],
           1,
         ),
         open(
-          `You list four rubric dimensions on the resume. Your notes have six. Which is right?`,
-          `Six is what I used: correctness, efficiency, regression safety, scope discipline, ownership and explanation quality. The resume lists the first four to save space. I would say "including" when I list them, and I can explain all six.`,
+          `You list four rubric dimensions on the resume. Which were they?`,
+          `The headline dimensions were functional correctness, readability, and output quality and completeness. The resume wording lists a longer set and I should align it with that. Whatever I list, I can explain each one and how I scored it.`,
           [
-            `Resume lists 4 dimensions; the source notes list 6`,
-            `Say "including", then explain all six`,
-            `[confirm: whether all six were used on your projects]`,
+            `Confirmed dimensions: functional correctness, readability, output quality and completeness`,
+            `Reword the resume list to match`,
+            `[confirm: whether efficiency, regression safety and scope discipline were sub-criteria or not used]`,
           ],
           `Okay. What is the evidence?`,
         ),
@@ -2064,7 +2064,7 @@ export const topic: Topic = {
       [
         open(
           `Why did you package each restored library in Docker?`,
-          `So the result reproduces on a clean machine. A pinned set of packages on my laptop proves nothing; a Dockerfile that builds the environment from the base image up, with pinned Python, pinned packages and a recorded test command, lets someone else get the same pass rate. It also lets me record the failures that remain, since they are measured against the same baseline.\n\nI would note that Docker pins userland, not the CPU, so numeric differences can still come from the architecture.`,
+          `So the result reproduces on a clean machine. A pinned set of packages on my laptop proves nothing; a Dockerfile that builds the environment from the base image up, with pinned Python, pinned packages and a recorded test command, lets someone else get the same test results. It also lets me record the failures that remain, since they are measured against the same baseline.\n\nI would note that Docker pins userland, not the CPU, so numeric differences can still come from the architecture.`,
           [
             `Reproducibility on a clean machine`,
             `Pinned base, Python and packages`,
@@ -2563,11 +2563,11 @@ export const topic: Topic = {
           1,
         ),
         open(
-          `How do you know the 95% you reached is not just hiding failures?`,
-          `By documenting the rest. Each remaining failure is recorded with its cause and symptom as a known issue, so the baseline is explicit about what it cannot cover. The 95% is a pass rate of the tests that ran in that pinned environment. It says the environment is sound, not that the library has no bugs.`,
+          `How do you know the 90-95% coverage you reached is not just hiding failures?`,
+          `By documenting the rest. Each remaining failure is recorded with its cause and symptom as a known issue, so the baseline is explicit about what it cannot cover. The 90-95% is coverage of the repository's existing suite in that pinned environment. It says the environment lets the suite reach the code, not that the repo has no bugs.`,
           [
             `Residual failures are listed as known issues`,
-            `95% is of the tests that ran, in a pinned environment`,
+            `90-95% is coverage of the existing suite, in a pinned environment`,
             `[confirm: how you tracked the denominator]`,
           ],
           `Can you show me?`,
