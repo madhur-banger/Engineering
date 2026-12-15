@@ -40,3 +40,5 @@
 
 - [x] 2026-12-15: Vertical 4 'Interview' group (tier Interview): 5 topics (ChefPulse, Mercor, AstriX, Deep Research, resume) of 25-31 chains each, matrix question -> follow-up -> follow-up on follow-up, with code snippets, 'extra' and interviewer pushbacks (schema fields `extra`, `pushbacks`; gate `interview.test.ts`).
 - [ ] User: fix resume (AstriX says MongoDB but repo is Postgres+Drizzle since commit 3e75712; Community Builders is a programme not a cert; label ChefPulse numbers synthetic; Mercor title is a contract); fill every `[confirm: ...]`.
+
+- [x] 2026-12-15: independent review of Interview topics (6-7.5/10) and guides (8/10); fixes applied (see tasks/review-fixes.md): factual errors, invented specifics, spoken length, AI-authorship honesty, ~35 new chains.

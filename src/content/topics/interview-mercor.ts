@@ -19,7 +19,7 @@ export const topic: Topic = {
           kind: 'open',
           interviewer: 'Explain the project to me end to end: what it did, the stages, and how one repository flowed through it.',
           modelAnswer:
-            "It was a contract on a frontier AI lab project, in two phases. The purpose was to turn old open-source scientific Python libraries into trustworthy test environments, then use them to evaluate language models on coding tasks. Phase one: I take a repo at a fixed commit, run its tests as they are, and mostly get environment failures because the code is older than the tools. I date the codebase from its commit date and CI files, pick era-appropriate Python and library versions, fix the first error, rerun, and repeat. When it stabilises I freeze the versions, build a Docker image, rebuild it from scratch to prove it reproduces, and write up whatever still fails as known issues. Phase two: for a task in that repo, every model gets the same starting point, each patch runs in a fresh container, I run the target test and the full suite, and I score it on a rubric with a written justification. State lives in the image, the lock file, the known-issues list and the scores. If something fails, it's either categorised as a known issue or fed back into the loop.",
+            "It was a contract on a frontier AI lab project, in two phases. First I restored old scientific Python libraries to a testable state: fix a repo at one commit, run its tests as they are, date the code from the commit and CI files, pin the Python and library versions of that era, and fix the first error, rerun, repeat. Then I froze the versions, built a Docker image and rebuilt it with no cache to prove it reproduces, and wrote up what still failed as known issues. Second phase: each model got the same task, each patch ran in a fresh container, and I scored it on a rubric with written justifications.",
           keyPoints: [
             'Two phases: restore a baseline, then grade patches against it',
             'Stages: fixed commit, run as-is, date it, pin the era, iterate, freeze, Docker, clean rebuild, known issues',
@@ -47,10 +47,10 @@ export const topic: Topic = {
         {
           id: 'imc-explain-project-2',
           kind: 'open',
-          bridge: 'Follow-up: Trace one repository through it in detail, from the first failing run to a graded patch.',
+          bridge: 'Next question: Trace one repository through it in detail, from the first failing run to a graded patch.',
           interviewer: 'Take one library and trace it in detail, from the first run to a graded patch.',
           modelAnswer:
-            "Take a NumPy-era library with a Cython extension, as a type, not a named repo. First run: every test errors at import with module numpy has no attribute int. That tells me the code predates NumPy 1.24, so I pin NumPy below 1.24 and a Python of that era. Rerun: now a build error on the extension, so I check the CI config for the Cython version, pin it, and rebuild in place. Rerun: tests collect, but some fail under a newer pytest because they use removed features, so I pin pytest from the CI config. A few tests remain: two need the network and a handful differ in the last digits across machines. Those become known issues with their evidence. I freeze the versions, build the image with no cache, run the suite and compare test ids to my recorded baseline. Then phase two: a model gets a task on this repo, its patch is applied in a fresh container, I run the target test and the full suite, and I score each rubric dimension with evidence from the diff and the run.",
+            "Take a NumPy-era library with a Cython extension, as a type of repo. First run, everything fails at import: numpy has no attribute int. So the code predates NumPy 1.24, and I pin NumPy below that with a Python of the same era. Then the extension won't build, so I find the Cython version in the CI config, pin it and rebuild in place. Then some tests fail on pytest changes, so I pin pytest. What's left, network tests and tiny numeric differences, becomes known issues with evidence. Then freeze, clean rebuild, compare test ids. Phase two grades patches against that.",
           keyPoints: [
             'Real error order from your notes: np.int alias, then Cython build, then pytest, then residuals',
             'Each fix reveals the next layer; record each pin and why',
@@ -60,7 +60,7 @@ export const topic: Topic = {
           ],
           code: {
             lang: 'text',
-            source: 'run 1: AttributeError: module \'numpy\' has no attribute \'int\'   -> pin numpy<1.24 + era Python\nrun 2: Cython build error on .pyx                              -> pin Cython (0.29 line), rebuild in place\nrun 3: pytest errors (warns(None), setup())                    -> pin pytest<8 from CI config\nrun 4: remaining: 2 network tests, a few numeric drifts       -> known issues with evidence\nfreeze -> docker build --no-cache -> compare test ids\nphase 2: patch -> fresh container -> target test + full suite -> rubric + justification',
+            source: 'run 1: AttributeError: module \'numpy\' has no attribute \'int\'   -> pin numpy<1.24 + era Python\nrun 2: Cython build error on .pyx                              -> pin Cython (0.29 line), rebuild in place\nrun 3: pytest errors (warns(None), setup())                    -> pin pytest<8 from CI config\nrun 4: remaining: network tests, numeric drift (illustrative)       -> known issues with evidence\nfreeze -> docker build --no-cache -> compare test ids\nphase 2: patch -> fresh container -> target test + full suite -> rubric + justification',
             caption: 'Illustrative trace for a typical NumPy-era Cython library; the error sequence mirrors your drafted answers, not a specific repo.',
           },
           extra: 'Walk the order that your own drafted answers use: alias error, Cython build, pytest, BLAS, then known issues. Adding invented detail (versions, durations, the number of rebuilds) is the risk here; keep it as a type and let the interviewer ask for specifics you can honestly give.',
@@ -78,10 +78,10 @@ export const topic: Topic = {
         {
           id: 'imc-explain-project-3',
           kind: 'open',
-          bridge: 'Follow-up on that: What is stored where, and what happens when something fails or is rerun?',
+          bridge: 'Okay, and underneath that: What is stored where, and what happens when something fails or is rerun?',
           interviewer: 'What is durable and what is not? If a build or a scoring run fails halfway, what is lost?',
           modelAnswer:
-            "Durable: the Docker image or at least the Dockerfile plus lock file, the known-issues list, the recorded baseline of passing and failing test ids, and the scores with their justifications. In memory only: nothing important, because each run starts from the image. If a build fails halfway I fix the pin and rebuild; layers cached before the failure are reused, which is why I use a clean no-cache build only for the final verification. If a patch evaluation fails halfway, I discard that container and rerun the patch from the baseline, since a fresh container is the whole point. The thing I'd improve is that my records were hand-kept. I'd store them in a structured file next to the image.",
+            "Durable: the Dockerfile and lock file, the built image, the known-issues list, the baseline test ids, and the scores with their justifications. Nothing important lives only in memory, because every run starts from the image. If a build fails halfway I fix the pin and rebuild, and cached layers are reused. If a patch evaluation fails halfway I throw that container away and rerun from the baseline. The weak point is that my notes were hand-kept, so I would put them in a structured file beside the image.",
           keyPoints: [
             'Durable: image or Dockerfile, lock file, known-issues list, baseline test ids, scores and justifications',
             'Containers are disposable; reruns start from the baseline',
@@ -102,20 +102,20 @@ export const topic: Topic = {
           bridge: 'A check on the order of the stages.',
           interviewer: 'Which sequence matches the restoration workflow?',
           options: [
-            { text: 'Fix the commit, run as-is, date the code, pin the era, iterate on the first error, freeze, Dockerize, clean rebuild, document known issues', why: 'Correct. This follows the Phase 1 workflow in your notes: fix the commit, run, date, pin, iterate, freeze, Docker, verify clean, document.' },
             { text: 'Build the Docker image, pin the versions, run the suite once, document, then date the code', why: 'Wrong order: you cannot choose pins before dating the code, and Docker comes after the environment is stable.' },
             { text: 'Patch the library code, then pin versions, then run the suite', why: 'The baseline must not edit the repo; patching first defeats the purpose.' },
+            { text: 'Fix the commit, run as-is, date the code, pin the era, iterate on the first error, freeze, Dockerize, clean rebuild, document known issues', why: 'Correct. This follows the Phase 1 workflow in your notes: fix the commit, run, date, pin, iterate, freeze, Docker, verify clean, document.' },
             { text: 'Run models first, then restore the environment', why: 'The baseline has to be stable before any model runs, or the results are meaningless.' },
           ],
-          answerIndex: 0,
+          answerIndex: 2,
         },
         {
           id: 'imc-explain-project-5',
           kind: 'open',
-          bridge: 'Trap: Draw the whole thing as a pipeline. What is the weakest part, and how would you scale it?',
+          bridge: 'Last one, the hard version: Draw the whole thing as a pipeline. What is the weakest part, and how would you scale it?',
           interviewer: 'Draw the pipeline for me. What is the weakest link, and how would you scale it to a thousand repositories?',
           modelAnswer:
-            "The pipeline is repo and commit, then triage, then era pins, then a Docker image, then the clean-build check, and out come the baseline and the known-issues list. Phase two takes a task, runs each model's patch in a fresh container against that baseline, and produces scores with justifications. The weakest link is the era inference and triage, because it relied on my judgement and my notes, so another engineer might have picked a different set, and some causes I could only infer. To scale it, I'd automate the loop around the test run as the verifier: infer the era, propose a version set, build, run, parse the first error and retry. I'd validate it against a hand-restored gold set and keep provenance for every pin. This is what I'd build, not what I built.",
+            "The pipeline is repo and commit, then triage, then era pins, then a Docker image, then the clean-build check, and out come the baseline and the known-issues list. Phase two runs each model's patch in a fresh container against it and produces scores with justifications. The weakest link is the era dating and triage, because that was my judgement and some causes I could only infer. To scale, I'd automate the loop around the test run as the verifier, validate it against a hand-restored gold set, and keep provenance for every pin. That is what I'd build, not what I built.",
           keyPoints: [
             'Weakest link: judgement-based era dating and triage, partly inferred causes',
             'Scale: automate the loop around a verifier (the test run), keep provenance',
@@ -161,12 +161,12 @@ export const topic: Topic = {
             '[confirm: your exact title on the Mercor platform, and whether Mercor or the lab was the party that paid you]',
           ],
           extra: "Platforms like Mercor classify engagements as contracts, so a background check or a platform record will show the contract label. The exposure is not the work, it is the mismatch between a staff-sounding title and a contract record. A heading that carries both the platform label and the engineering focus survives every check. Your own source file titles the entry 'AI Training & Evaluation Contractor, Mercor (frontier AI lab project)'.",
-          pushbacks: [{"challenge": "That still sounds like you dressed up a gig as a job.", "answer": "Fair challenge, so let me be plain: it was a contract, I'm not claiming employment, and the resume will say contract. The part I'd defend is the content: I was debugging build and test failures and writing up evidence, which is engineering work."}],
+          pushbacks: [{"challenge": "That still sounds like you dressed up a gig as a job.", "answer": "Right, it was a contract, and I'm not claiming employment, and the resume will say contract. The part I'd defend is the content: I was debugging build and test failures and writing up evidence, which is engineering work."}],
         },
         {
           id: 'imc-title-2',
           kind: 'open',
-          bridge: 'Follow-up: Is "Software Engineer" not a bit generous for contract work?',
+          bridge: 'So: Is "Software Engineer" not a bit generous for contract work?',
           interviewer: 'Is "Software Engineer" not a bit generous for what was essentially annotation or data work?',
           modelAnswer:
             "It wasn't annotation in the sense of labelling. I was reading tracebacks, dating codebases, choosing interpreter and library versions, building Docker images and root-causing failures. That is engineering. The second half, scoring model patches against a rubric, is evaluation work, and I describe it that way. If you'd prefer I'd say the title was a contract label and the work was mixed: part engineering, part evaluation. I'd rather you hear that from me.",
@@ -177,35 +177,22 @@ export const topic: Topic = {
             '[confirm: how much of your time was restoration versus scoring]',
           ],
           extra: "A good split to say out loud: restoration was engineering (tracebacks, toolchains, Docker), evaluation was judgement work (rubric scoring with evidence). Interviewers respond well when you describe the proportion honestly, so decide your real split beforehand.",
-          pushbacks: [{"challenge": "If half of it was grading, why is the first bullet about libraries?", "answer": "Because the restoration was the harder, more technical half and the evaluation depended on it. I'd happily lead with whichever half is more relevant to this role, but both are on the resume as they were."}],
+          pushbacks: [{"challenge": "If half of it was grading, why is the first bullet about libraries?", "answer": "Half of it was, and the order follows the work order, but I agree the resume undersells the evaluation. For a role closer to ML evaluation I'd lead with the scoring."}],
         },
         {
           id: 'imc-title-3',
           kind: 'open',
-          bridge: 'Follow-up on that: Who did you report to, and who reviewed your work?',
+          bridge: 'Push on that: Who did you report to, and who reviewed your work?',
           interviewer: 'Who reviewed your work, and who could I call to confirm what you did there?',
           modelAnswer:
-            "I'd rather answer exactly than guess, so let me say what I know. My work was reviewed through the project's process, and I can confirm my dates and the type of work through Mercor. I'll check which contact I'm allowed to give you, since the project itself was confidential.",
+            "Let me say only what I know. My work was reviewed through the project's process, and I can confirm my dates and the type of work through Mercor. I'll check which contact I'm allowed to give you, since the project itself was confidential.",
           keyPoints: [
             'Do not invent a manager name or a team size',
             'Offer verification through the platform, not through the client lab',
             '[confirm: who actually reviewed your work, whether Mercor can verify the engagement, and whether your contract allows naming a contact]',
             'Check the NDA before offering any reference',
           ],
-          pushbacks: [{"challenge": "Everyone has a reference. If you cannot name one, that is a red flag.", "answer": "I understand the concern. I'm not refusing, I'm checking what the contract lets me share, and I can confirm the engagement and dates through the platform. I won't make up a contact to fill the gap."}],
-        },
-        {
-          id: 'imc-title-4',
-          kind: 'mcq',
-          bridge: 'A quick check on how you would phrase it.',
-          interviewer: 'Which resume heading is the safest, given what you did?',
-          options: [
-            { text: 'Software Engineer, Mercor (Apr 2025 to Aug 2025)', why: 'Describes the work but hides the contract nature, so a reference check or a direct question can look like an inflated title.' },
-            { text: 'AI Training & Evaluation Contractor (software engineering focus), Mercor, 2025', why: 'Correct. It matches the platform title, states the type of engagement, and still signals the engineering content.' },
-            { text: 'Senior ML Engineer, frontier AI lab', why: 'Wrong on level, wrong on employer, and it breaks the confidentiality of the client lab.' },
-            { text: 'Research Scientist, Mercor', why: 'This overstates the role; nothing in your notes describes research or modelling work.' },
-          ],
-          answerIndex: 1,
+          pushbacks: [{"challenge": "Everyone has a reference. If you cannot name one, that is a red flag.", "answer": "You're right that I can't hand you a manager's name today, and that weakens the claim. I'll ask what the platform can confirm and send it within a day. Until then, treat the dates and the work as my statement, not as verified."}],
         },
         {
           id: 'imc-title-5',
@@ -221,7 +208,7 @@ export const topic: Topic = {
             '[confirm: whether the resume was already updated before you interview]',
           ],
           extra: "If you update the resume, change both the heading and the first bullet's framing. A resume that says contractor in the heading but 'joined the team' in a bullet re-creates the problem.",
-          pushbacks: [{"challenge": "That is a misrepresentation, strictly speaking.", "answer": "I see why you'd say that, and the fix is the wording, which I'm correcting. I never claimed to be on staff in the conversation, and I volunteered the contract status. I'd rather lose a little polish than any trust."}],
+          pushbacks: [{"challenge": "That is a misrepresentation, strictly speaking.", "answer": "The heading overstated it, and I'm correcting it. I never claimed to be on staff in conversation, but the document is what gets read, so the document gets fixed."}],
         },
       ],
       takeaway: 'Say "contract" before they ask. The work was engineering; the arrangement was a contract. Change the resume heading to match the platform title.',
@@ -249,7 +236,7 @@ export const topic: Topic = {
         {
           id: 'imc-role-day-to-day-2',
           kind: 'open',
-          bridge: 'Follow-up: What did a normal day look like?',
+          bridge: 'Say more: What did a normal day look like?',
           interviewer: 'Walk me through a typical working day.',
           modelAnswer:
             "In restoration, I'd pick up a repo at a fixed commit, run its suite, read the first traceback, work out which era of Python and libraries the code came from, adjust the environment, rerun and repeat. At the end of a session I'd record what I'd pinned and why. In evaluation, I'd take a task, confirm the baseline in the container, apply each model's patch in a fresh container, run the tests, then write the rubric scores with the evidence.",
@@ -264,31 +251,23 @@ export const topic: Topic = {
         {
           id: 'imc-role-day-to-day-3',
           kind: 'open',
-          bridge: 'Follow-up on that: Was it code you wrote, or mostly configuration?',
+          bridge: 'Go one level down: Was it code you wrote, or mostly configuration?',
           interviewer: 'How much of that was writing code versus configuration and investigation?',
           modelAnswer:
-            "Mostly investigation and configuration, honestly. The deliverable was an environment, not new library code. I wrote Dockerfiles, pin files, small scripts to categorize failures from test logs, and written notes. I deliberately did not change the repositories' own code, because the point was a faithful baseline. The engineering was in diagnosing why old code and new tooling disagreed.",
+            "Mostly investigation and configuration. The deliverable was an environment, not new library code. I wrote Dockerfiles, pin files and written notes, and I read a lot of test logs and tracebacks. I deliberately did not change the repositories' own code, because the point was a faithful baseline. The engineering was in diagnosing why old code and new tooling disagreed.",
           keyPoints: [
             'Honest: environments and diagnosis, not feature code',
             'No library code edits for the baseline [confirm: that you made none, or name the exception]',
-            'Scripts for log triage are fine to mention only if you wrote them [confirm: whether you scripted the triage]',
+            'Do not claim scripts: your sources describe logs, tracebacks and notes. [confirm: whether you wrote any helper scripts before mentioning them]',
           ],
           code: {"lang": "bash", "source": "docker build --no-cache -t legacy-lib-baseline .\ndocker run --rm legacy-lib-baseline pytest -q -rfE 2>&1 | tee run.log\ngrep -E '^(FAILED|ERROR)' run.log | sort > failing-ids.txt", "caption": "Illustrative: the three commands behind a baseline run. Not taken from the project."},
           extra: "Your source says the project goal was a faithful baseline, so editing library code would have defeated it. If you did write helper scripts, say so concretely; if you only used shell and pytest, say that. Do not inflate tooling.",
-          pushbacks: [{"challenge": "So you wrote almost no code. Why is this engineering?", "answer": "I wrote Dockerfiles, lock files and scripts, and the main output was a working, reproducible environment, which is what a lot of platform and CI engineering is. I'd not call it feature work, and I'd say that plainly."}],
-        },
-        {
-          id: 'imc-role-day-to-day-4',
-          kind: 'oneword',
-          bridge: 'One vocabulary check from the trivial end.',
-          interviewer: 'What do you call a file that records the exact versions of every installed package so an environment can be rebuilt identically?',
-          accepted: ['lockfile', 'lock file', 'lock', 'requirements.txt', 'pip freeze'],
-          explanation: 'A lockfile (or a frozen requirements file from pip freeze) records exact versions, ideally with hashes, so a rebuild resolves to the same set. A loose requirements file with ranges does not guarantee that.',
+          pushbacks: [{"challenge": "So you wrote almost no code. Why is this engineering?", "answer": "Right, there was no feature code and I won't dress it up. I wrote Dockerfiles, pin lists and notes. If you need evidence that I write production code, that's the other projects on my resume, not this one."}],
         },
         {
           id: 'imc-role-day-to-day-5',
           kind: 'open',
-          bridge: 'Follow-up: Looking back, would you call that software engineering at all?',
+          bridge: 'A different angle: Looking back, would you call that software engineering at all?',
           interviewer: 'Honestly, do you think this was software engineering or just fiddling with versions?',
           modelAnswer:
             "It's a narrow slice of engineering, and I won't pretend it was building a product. But it required real debugging: reading tracebacks across build tools, interpreters and compiled extensions, forming hypotheses, and proving them with a rebuild. It also taught me what reproducibility actually takes. I'd call it environment and test infrastructure work, and it's the reason I care about pinning and clean builds.",
@@ -325,10 +304,10 @@ export const topic: Topic = {
         {
           id: 'imc-dates-overlap-2',
           kind: 'open',
-          bridge: 'Follow-up: Did you finish your degree during that time?',
+          bridge: 'Let me test that: Did you finish your degree during that time?',
           interviewer: 'Your degree runs to 2026. How did the contract fit alongside your studies?',
           modelAnswer:
-            "The degree is 2022 to 2026, so the Mercor months fell in my final year. I did the contract alongside it [fill in how: remote, flexible hours]. I'd keep that answer short and factual, because what matters to you is the work.",
+            "The degree runs 2022 to 2026, so the Mercor contract fell in my final year. It was remote work. What I can speak to in detail is the work itself, from restoring the environments to scoring the model patches.",
           keyPoints: [
             'Resume: Bennett University B.Tech 2022 to 2026',
             '[confirm: whether you were still enrolled, on break, or on a semester of internship; do not guess]',
@@ -337,36 +316,23 @@ export const topic: Topic = {
           pushbacks: [{"challenge": "Were you studying full-time while doing this? That seems like a lot.", "answer": "I'm giving you the facts, not an impression: the contract fell in my final year, and I'm able to describe the work in depth because I did it. I'd rather not claim hours I can't back up."}],
         },
         {
-          id: 'imc-dates-overlap-3',
-          kind: 'mcq',
-          bridge: 'A check on how you would describe the tenure.',
-          interviewer: 'The interviewer asks if you were "at Mercor for a year". What is the right correction?',
-          options: [
-            { text: 'Yes, roughly a year', why: 'Inaccurate; the resume says April to August 2025, about five months.' },
-            { text: 'About five months, April to August 2025, as a contract', why: 'Correct. It matches the resume and states the arrangement.' },
-            { text: 'It was ongoing and I am still there', why: 'Not supported by the resume, which shows an end date.' },
-            { text: 'I would rather not say', why: 'Evasive about a plain fact; it raises suspicion for no reason.' },
-          ],
-          answerIndex: 1,
-        },
-        {
           id: 'imc-dates-overlap-4',
           kind: 'open',
-          bridge: 'Follow-up on that: Why did it end?',
+          bridge: 'Staying on that: Why did it end?',
           interviewer: 'Why did the engagement end in August?',
           modelAnswer:
-            "It was a project-based contract and the project phase I was on finished. [Say exactly what happened.] I then moved to a three-month product-team role at UnternehmerTUM, where I was building a customer-facing system rather than environments and evaluations.",
+            "It was a fixed-term contract, April to August, and it ran its course. After that I moved to a three-month product-team programme at UnternehmerTUM, where I built a customer-facing system rather than environments and evaluations.",
           keyPoints: [
             '[confirm: the real reason: project completion, your choice, or the platform ending the allocation]',
             'Do not blame anyone; keep it factual',
             'Link to what you wanted next: product engineering and shipping software',
           ],
-          pushbacks: [{"challenge": "That is a vague reason. Were you let go?", "answer": "No, and I'd say so only because it's true: the engagement ended when the project phase did. [Replace with the real reason.] I'm happy to give detail on what I delivered before it ended."}],
+          pushbacks: [{"challenge": "That is a vague reason. Were you let go?", "answer": "No. It was a fixed-term contract and it ran its course. I'm happy to go through what I delivered before it ended."}],
         },
         {
           id: 'imc-dates-overlap-5',
           kind: 'open',
-          bridge: 'Last angle: Two short engagements back to back. Should I worry?',
+          bridge: 'Finally: Two short engagements back to back. Should I worry?',
           interviewer: 'Five months, then three months. Should I read that as a pattern of short stays?',
           modelAnswer:
             "Both were fixed-scope engagements, not roles I left early. One was a contract on a bounded project, the other a three-month programme with a defined end. What I'm looking for now is a role where I can stay long enough to own something through its lifecycle, which is what I'd like to do here.",
@@ -376,7 +342,7 @@ export const topic: Topic = {
             'Avoid negative remarks about either engagement',
           ],
           extra: "Resume gaps and overlaps are usually checked in this order: dates on resume, LinkedIn, background check. Make all three match. The interview-resume topic covers the timeline question in more depth.",
-          pushbacks: [{"challenge": "Two short stints do look like job-hopping.", "answer": "I understand the optics. Both were defined-scope engagements rather than jobs I walked out of, and I'm now looking for a role where I can stay and own something over time. I'd say that rather than argue the pattern."}],
+          pushbacks: [{"challenge": "Two short stints do look like job-hopping.", "answer": "On paper it's two short stints back to back, and I can't change how that reads. Both were fixed-scope engagements with defined ends, and I'm looking for a role where I can stay and own something."}],
         },
       ],
       takeaway: 'Give the dates from the resume, call the work a contract, and confirm every date detail your notes do not contain.',
@@ -405,7 +371,7 @@ export const topic: Topic = {
         {
           id: 'imc-why-legacy-2',
           kind: 'open',
-          bridge: 'Follow-up: Why scientific Python in particular?',
+          bridge: 'Concretely: Why scientific Python in particular?',
           interviewer: 'Why scientific libraries from the NumPy and scikit-learn era?',
           modelAnswer:
             "They're real, widely used, have large test suites, and their history is public, so commit logs, CI configs and issue discussions let you reconstruct which versions they ran on. They're also hard in a useful way: compiled extensions, numeric behaviour and aggressive API removals mean a model has to deal with real complexity, not toy code.",
@@ -419,7 +385,7 @@ export const topic: Topic = {
         {
           id: 'imc-why-legacy-3',
           kind: 'open',
-          bridge: 'Follow-up on that: Does an old repo teach a model anything useful?',
+          bridge: 'Curveball: Does an old repo teach a model anything useful?',
           interviewer: 'Is a ten-year-old repo representative of the code people want models to write today?',
           modelAnswer:
             "Not by itself, and I wouldn't claim it is. Old repos are one source of realistic tasks: real structure, real tests, real conventions. The value is the verifiable signal. Whether it generalizes to modern code is a question for the lab's own analysis, not something I measured.",
@@ -431,17 +397,9 @@ export const topic: Topic = {
           extra: "Representativeness is a real research question: older repos skew toward older idioms. The honest answer is to separate 'verifiable signal' (what the baseline gives you) from 'generalisation' (which needs separate evidence).",
         },
         {
-          id: 'imc-why-legacy-4',
-          kind: 'oneword',
-          bridge: 'Quick fundamentals.',
-          interviewer: 'In an evaluation setup, what do you call the starting state of the repo and its environment, before the model changes anything?',
-          accepted: ['baseline', 'the baseline', 'base', 'base state'],
-          explanation: 'The baseline: the repo at a fixed commit in a fixed environment, with a known set of passing and failing tests. Everything a model does is judged against it.',
-        },
-        {
           id: 'imc-why-legacy-5',
           kind: 'open',
-          bridge: 'Follow-up: What happens to evaluation if the baseline is wrong?',
+          bridge: 'Next question: What happens to evaluation if the baseline is wrong?',
           interviewer: 'What goes wrong in model evaluation if the baseline environment is flaky or wrong?',
           modelAnswer:
             "You can't tell a model failure from an environment failure. A patch might fail a test because the model was wrong, or because that test was already broken. You'd penalize good patches and reward bad ones for reasons that have nothing to do with the model. That's why the known-issues list and the clean-build check matter.",
@@ -479,7 +437,7 @@ export const topic: Topic = {
         {
           id: 'imc-pass-rate-2',
           kind: 'open',
-          bridge: 'Follow-up: 95% of what? How did you count it?',
+          bridge: 'So: 95% of what? How did you count it?',
           interviewer: 'Ninety-five percent of what? Exactly how was it counted?',
           modelAnswer:
             "Passed tests over collected tests, per library, on a fixed commit. The denominator was the project's own suite and I didn't shrink it by deselecting failures. One subtlety: before the fix, import errors happen at collection, so whole files drop out of the count and the starting figure isn't strictly comparable. That's why I say roughly thirty to forty percent. The final figure always goes with the known-issues list that explains the gap to a hundred.",
@@ -492,15 +450,15 @@ export const topic: Topic = {
           ],
           code: {"lang": "python", "source": "collected = 1000   # hypothetical suite size\npassed = 940\nknown_network = 20\nprint(passed / collected)                  # 0.94 strict\nprint(passed / (collected - known_network)) # 0.959 excluding network tests", "caption": "Illustrative arithmetic with made-up counts: one run, two defensible percentages."},
           extra: "Three honest ways to report the same run exist: strict (passed over collected), excluding documented known issues, or excluding only network tests. They give different numbers. Decide which your 95% was and say it first.",
-          pushbacks: [{"challenge": "So 95% is a number you can move by choosing the denominator.", "answer": "Yes, if the denominator is hidden, and that's why I state it with the number. I define it as passed over collected, show the known-issues list and say which exclusions, if any, I applied. A number with its definition isn't movable."}],
+          pushbacks: [{"challenge": "So 95% is a number you can move by choosing the denominator.", "answer": "Yes, it can be moved, and that's why I give the definition first: passed over collected, with known issues counted as failing. If the project excluded anything, my notes would have to say so, and I'd correct the number to match them."}],
         },
         {
           id: 'imc-pass-rate-3',
           kind: 'open',
-          bridge: 'Follow-up on that: Which libraries were below ninety-five, and why?',
+          bridge: 'Try it this way: Which libraries were below ninety-five, and why?',
           interviewer: 'Did every library reach 95%? Which ones did not and why?',
           modelAnswer:
-            "I'd rather not claim a uniform figure if it wasn't uniform. The ones that stayed lower typically had network-dependent tests, tests relying on removed APIs with no clean pin, or numeric tolerance differences, and each of those was documented. If one fell short, I can tell you which category explained it.",
+            "I won't claim a uniform figure unless it was uniform. The ones that stayed lower typically had network-dependent tests, tests relying on removed APIs with no clean pin, or numeric tolerance differences, and each of those was documented. If one fell short, I can tell you which category explained it.",
           keyPoints: [
             'Do not assert every library hit 95% unless it did',
             'Name categories of shortfall: network, removed API, numeric tolerance',
@@ -514,17 +472,17 @@ export const topic: Topic = {
           bridge: 'Test that you know what makes a rate misleading.',
           interviewer: 'Which practice would make a reported 95% misleading?',
           options: [
-            { text: 'Deselecting the failing tests and reporting passes over the remaining ones', why: 'Correct. It changes the denominator after the fact, so the number no longer describes the project suite.' },
             { text: 'Reporting skipped and xfailed tests separately next to the pass rate', why: 'This is honest: it shows what was not run or expected to fail.' },
             { text: 'Measuring per library rather than as one aggregate', why: 'Per-library figures are more informative; aggregates can hide a bad repo.' },
             { text: 'Publishing the known-issues list alongside the rate', why: 'This is what makes the rate checkable.' },
+            { text: 'Deselecting the failing tests and reporting passes over the remaining ones', why: 'Correct. It changes the denominator after the fact, so the number no longer describes the project suite.' },
           ],
-          answerIndex: 0,
+          answerIndex: 3,
         },
         {
           id: 'imc-pass-rate-5',
           kind: 'open',
-          bridge: 'Last angle: how do you know the other 5% were not your fault?',
+          bridge: 'Here is the curveball: how do you know the other 5% were not your fault?',
           interviewer: 'How do you know the remaining five percent were not an environment you got wrong?',
           modelAnswer:
             "I can't claim certainty for every test, but each remaining failure had a category and evidence: a name-resolution error for network tests, the size of the difference against the tolerance for numeric ones, a traceback pointing at a removed API. The check I trust most is whether it still fails under the versions the project's own CI used. If it does, it's inherent to the repo at that commit. Where I couldn't prove a cause I labelled it unexplained.",
@@ -551,18 +509,18 @@ export const topic: Topic = {
           kind: 'open',
           interviewer: 'Five to ten libraries is a wide range. How many exactly?',
           modelAnswer:
-            "I gave a range because the contract involved repositories at different stages: some fully restored, some where I got partway. I'd rather give an honest range than a precise number I can't defend. If you ask me about any one library, I can go deep on it, and I'd tell you the status of the ones that were less complete.",
+            "The range is what I can stand behind. I can't defend a single exact count from memory, so I'd give you the range and then go deep on how any of those libraries was restored, which errors it hit and how it ended up.",
           keyPoints: [
-            '[confirm: the exact count of libraries fully restored, and how many were partial]',
+            '[confirm: the exact number of libraries; if you know it, replace the range with it]',
             'If you know the exact number, say it; the range then becomes a weakness, not a strength',
             'Never inflate the top of the range',
           ],
-          pushbacks: [{"challenge": "A range sounds like you don't remember.", "answer": "I do remember how the work went; I used a range because some repos were complete restorations and some were not, and I didn't want a precise count to imply they were equal. [Give the exact number if you know it.]"}],
+          pushbacks: [{"challenge": "A range sounds like you don't remember.", "answer": "Partly, yes. I can't give you an exact count I'd defend, so the range is what I stand behind. If I find my notes, the resume gets the exact number."}],
         },
         {
           id: 'imc-numbers-range-2',
           kind: 'open',
-          bridge: 'Follow-up: Which libraries were they?',
+          bridge: 'Say more: Which libraries were they?',
           interviewer: 'Name three of them.',
           modelAnswer:
             "I'm not able to list the repositories because the project was under contract and the task list isn't public. I can describe the types: NumPy-era scientific libraries, some with compiled Cython extensions, some pure Python, and walk through the specific failures I saw on them.",
@@ -572,15 +530,15 @@ export const topic: Topic = {
             'Do not name a library you did not restore',
           ],
           extra: "If the repos were public, well-known libraries that you picked yourself, naming them might be fine, but your contract governs. When unsure, describe the type (NumPy-era, with Cython, pure Python).",
-          pushbacks: [{"challenge": "Everyone else names their repos. This feels evasive.", "answer": "I understand, and I'm following the contract, not hiding the work. Ask me about any category of library and I'll go as deep as you like on the failures and fixes."}],
+          pushbacks: [{"challenge": "Everyone else names their repos. This feels evasive.", "answer": "It looks that way and I can't fix that without breaking the contract. The trade is that you judge the work by the reasoning, and I'll go as deep as you like on any failure category."}],
         },
         {
           id: 'imc-numbers-range-3',
           kind: 'open',
-          bridge: 'Follow-up on that: Three or four models, same question.',
+          bridge: 'Okay, and underneath that: Three or four models, same question.',
           interviewer: 'Which three or four models did you evaluate, and how many tasks per model?',
           modelAnswer:
-            "I can't name the models or share per-model results, since that was part of the confidential project. The range reflects that the set of models varied by task. What I can talk about is how I evaluated: identical task and starting repo for each model, a fresh container per patch, then the rubric with a written justification.",
+            "I can't name the models or share per-model results; that was part of the confidential project. Three to four is the range I can stand behind. What I can describe is the method: identical task and starting repo for each model, a fresh container per patch, then the rubric with a written justification.",
           keyPoints: [
             'Do not name models or give task counts you cannot recall',
             '[confirm: the number of tasks you scored; if unknown, say "a limited number"]',
@@ -589,22 +547,9 @@ export const topic: Topic = {
           pushbacks: [{"challenge": "If you can't name the models, how can I check it?", "answer": "You can check the method instead, which is what transfers. Pick any model task and I'll walk through how I'd score it with the rubric, the evidence and the regression run."}],
         },
         {
-          id: 'imc-numbers-range-4',
-          kind: 'mcq',
-          bridge: 'A check on statistical honesty.',
-          interviewer: 'With three or four models on a handful of tasks, which claim is defensible?',
-          options: [
-            { text: 'Model A is better than Model B at coding', why: 'A handful of tasks cannot support a general ranking, and naming models is likely confidential.' },
-            { text: 'I noticed patterns, such as overconfident explanations and over-broad edits, but I would not call them findings', why: 'Correct. It reports observation without overclaiming, and it is generic enough to be safe.' },
-            { text: 'Models fail 40% of regression checks', why: 'This is an invented percentage; never quote a statistic you cannot source.' },
-            { text: 'Closed models beat open models', why: 'A group claim from a handful of tasks, and likely confidential.' },
-          ],
-          answerIndex: 1,
-        },
-        {
           id: 'imc-numbers-range-5',
           kind: 'open',
-          bridge: 'Last angle: Why should I trust any of your numbers?',
+          bridge: 'To close: Why should I trust any of your numbers?',
           interviewer: 'So how do I know these numbers are not just embellishment?',
           modelAnswer:
             "You can test them by asking about the mechanism. I can define the denominator, explain the categories of residual failure, show how a clean rebuild was verified, and describe the rubric. If a number on my resume can't be explained that way, it shouldn't be there. Where I'm not sure of a detail I'll say so.",
@@ -642,7 +587,7 @@ export const topic: Topic = {
         {
           id: 'imc-dependency-recon-2',
           kind: 'open',
-          bridge: 'Follow-up: What did "contributor discussions" mean in practice?',
+          bridge: 'A different angle: What did "contributor discussions" mean in practice?',
           interviewer: 'Your resume mentions contributor discussions. What did you actually read, and what did you get from them?',
           modelAnswer:
             "Issue threads and pull request comments. When a new release of a dependency broke the project, contributors usually posted the error and the version that worked, or a pin they'd added. That's a very direct clue about which version boundary mattered. I treated it as evidence to test, not as truth, and confirmed by running the suite.",
@@ -651,13 +596,13 @@ export const topic: Topic = {
             'Treat as a hypothesis; verify by running',
             '[confirm: a real example where a discussion unblocked you, without naming the repo]',
           ],
-          code: {"lang": "text", "source": "numpy<1.24      # np.int removed in 1.24\ncython==0.29.36 # last of the 0.29 line\npytest<8        # nose-style setup removed in 8.0\nsetuptools<60   # [illustrative] era toolchain", "caption": "Illustrative constraints file; each pin has a reason in the comment. Not from the project."},
+          code: {"lang": "text", "source": "numpy<1.24      # np.int removed in 1.24\ncython==0.29.37 # last release of the 0.29 line\npytest<8        # nose-style setup removed in 8.0\nsetuptools<60   # [illustrative] era toolchain", "caption": "Illustrative constraints file; each pin has a reason in the comment. Not from the project."},
           pushbacks: [{"challenge": "A discussion thread is hearsay. Why trust it?", "answer": "I don't trust it, I test it. A comment saying 'pin X to Y' is a hypothesis; the suite either collects and passes more or it doesn't, and the result is the evidence I keep."}],
         },
         {
           id: 'imc-dependency-recon-3',
           kind: 'open',
-          bridge: 'Follow-up on that: What if CI configs are missing or outdated?',
+          bridge: 'Push on that: What if CI configs are missing or outdated?',
           interviewer: 'The CI config says Python 2.7 and NumPy 1.8, but the code is clearly newer. What now?',
           modelAnswer:
             "Then the config is stale, and I don't trust it blindly. I look at the commit date and the syntax in the code, whether it uses features from a later Python, and the release notes of the dependencies at that time. I try the newest versions that predate the commit and see which works. The suite is the judge: the right set is the one under which the most tests collect and pass without edits.",
@@ -667,7 +612,7 @@ export const topic: Topic = {
             'The suite is the arbiter',
           ],
           extra: "Bisecting versions means a binary search over release history: test the middle candidate, then go earlier or later depending on the first error. It is cheap when each environment is a Docker build with cached layers.",
-          pushbacks: [{"challenge": "That sounds like trial and error, not engineering.", "answer": "It is structured trial and error: each attempt tests a stated hypothesis, I read the first error to choose the next step, and I record what I learned. That is how debugging works without a spec."}],
+          pushbacks: [{"challenge": "That sounds like trial and error, not engineering.", "answer": "Partly, yes: after the first few hypotheses it's a search, and I had no rule that finds the answer in one go. What stops it being random is a stated reason for each step and a recorded result."}],
         },
         {
           id: 'imc-dependency-recon-4',
@@ -682,7 +627,7 @@ export const topic: Topic = {
         {
           id: 'imc-dependency-recon-5',
           kind: 'open',
-          bridge: 'Last angle: How do you know the final set is the right one and not just one that works?',
+          bridge: 'Last one, the hard version: How do you know the final set is the right one and not just one that works?',
           interviewer: 'Many version sets might make the tests pass. How do you know yours is the original set and not an accident?',
           modelAnswer:
             "I don't need it to be the authors' exact set, and I wouldn't claim it is. What I need is a set that is consistent with the era, documented, and reproducible. Where the project's own CI config gives versions and my set matches, I'm confident. Where I inferred them, I record that it's inferred and why.",
@@ -692,7 +637,7 @@ export const topic: Topic = {
             'Say "inferred" when it is',
             '[confirm: whether your notes marked provenance for each pin]',
           ],
-          pushbacks: [{"challenge": "Then your environment might not be the original at all.", "answer": "It might not be exact, and I say so. What I guarantee is that it's justified, documented and reproducible. If someone finds the authors' true set and it differs, the note shows where to look."}],
+          pushbacks: [{"challenge": "Then your environment might not be the original at all.", "answer": "It might not be, and I can't prove otherwise for any given repo. What I can show is that the set is consistent with the era, reproducible and recorded. I won't claim it is the authors' exact environment."}],
         },
       ],
       takeaway: 'Use dates, config files and issue threads as clues, test them against the suite, and record how each pin was justified.',
@@ -723,7 +668,7 @@ export const topic: Topic = {
         {
           id: 'imc-debug-numpy-alias-2',
           kind: 'code-bug',
-          bridge: 'Follow-up: Show me the line in code.',
+          bridge: 'Let me test that: Show me the line in code.',
           interviewer: 'Which line fails on NumPy 1.24 or newer?',
           code: {
             lang: 'python',
@@ -748,7 +693,7 @@ def make_arrays(n):
         {
           id: 'imc-debug-numpy-alias-3',
           kind: 'open',
-          bridge: 'Follow-up on that: It is a one-word fix. Why not just patch it?',
+          bridge: 'Go one level down: It is a one-word fix. Why not just patch it?',
           interviewer: 'That is one word. Why pin NumPy instead of editing the code?',
           modelAnswer:
             "Because the goal was a faithful baseline of the repo as it existed. We evaluated models against it, so if I edit the repo I change what I'm measuring. It also doesn't stop at one line: the next failure might be inside a dependency I can't edit. Pinning recreates the original conditions without touching the code. Patching is a fine answer for a different goal, like modernising a library. That wasn't the goal here.",
@@ -758,7 +703,7 @@ def make_arrays(n):
             'Patching is legitimate for a different goal; name the goal',
             '[confirm: that you did not edit library source for any baseline; if you did, say where and why]',
           ],
-          code: {"lang": "bash", "source": "pip install \"numpy<1.24\" \"python_requires==3.9.*\"   # illustrative\n# not: sed -i 's/np.int\\b/int/g' $(git ls-files '*.py')", "caption": "Illustrative contrast: pin the era, do not rewrite the repo."},
+          code: {"lang": "dockerfile", "source": "FROM python:3.9-slim-bookworm\nRUN pip install \"numpy<1.24\"\n# not: sed -i 's/np.int\\b/int/g' on the repo's own files", "caption": "Illustrative contrast: pin the era in the image, do not rewrite the repo."},
           pushbacks: [{"challenge": "If it's a one-word change, you're being dogmatic.", "answer": "For a library you maintain I'd change it in a minute. Here the objective was the repo as it existed, and every edit I make is an edit someone has to trust. Being dogmatic about that is the point, not an accident."}],
         },
         {
@@ -778,14 +723,14 @@ def make_arrays(n):
         {
           id: 'imc-debug-numpy-alias-5',
           kind: 'open',
-          bridge: 'Trap: np.float was removed in the same release. What replaces it, and what changed in NumPy 2?',
+          bridge: 'Finally: np.float was removed in the same release. What replaces it, and what changed in NumPy 2?',
           interviewer: 'If you did have to patch np.float, what would you write, and what is different about the default integer in NumPy 2?',
           modelAnswer:
-            "np.float was just the builtin float, so float, or np.float64 if I want it explicit. For integers, np.int_ is the C long, which was 32-bit on Windows before NumPy 2, so for a portable width I'd use np.int64 explicitly. In NumPy 2 the default integer on 64-bit Windows became 64-bit too. I'd check the release notes before relying on that detail.",
+            "np.float was just the builtin float, so float, or np.float64 if I want it explicit. For integers, np.int_ is the C long, which was 32-bit on 64-bit Windows before NumPy 2, so for a portable width I'd use np.int64 explicitly. In NumPy 2 the default integer on 64-bit Windows is 64-bit.",
           keyPoints: [
             'np.float to float or np.float64',
             'Use sized types (np.int64) when width matters',
-            'NumPy 2 changed the default integer on Windows 64-bit; verify in the release notes before saying more',
+            'NumPy 2 made the default integer 64-bit on 64-bit Windows; the NumPy 2.0 migration guide lists this and the removed names',
             'Do not volunteer details you have not checked',
           ],
           extra: "Check the NumPy 2.0 migration guide before quoting details: the default integer type, np.float_ and np.complex_ removals and other names changed again. Do not recite what you have not read.",
@@ -816,7 +761,7 @@ def make_arrays(n):
         {
           id: 'imc-debug-collections-distutils-2',
           kind: 'mcq',
-          bridge: 'Follow-up: A trap for people who overgeneralize.',
+          bridge: 'Concretely: A trap for people who overgeneralize.',
           interviewer: 'On Python 3.12, which of these still imports directly from collections?',
           options: [
             { text: 'Callable', why: 'Removed in 3.10 with the other ABC aliases; use collections.abc.' },
@@ -829,7 +774,7 @@ def make_arrays(n):
         {
           id: 'imc-debug-collections-distutils-3',
           kind: 'open',
-          bridge: 'Follow-up on that: Now setup.py fails with No module named distutils.',
+          bridge: 'Staying on that: Now setup.py fails with No module named distutils.',
           interviewer: 'setup.py fails: ModuleNotFoundError, No module named distutils. Explain it and your fix.',
           modelAnswer:
             "distutils was removed from the standard library in Python 3.12 under PEP 632. Setuptools still ships a copy, but Python 3.12 also stopped pre-installing setuptools in new virtual environments, which is why a fresh env hits this. So two fixes: install setuptools on 3.12, or pin the Python and setuptools of the project's era. For a baseline I'd go with the era, because a modern setuptools also dropped old features.",
@@ -840,20 +785,12 @@ def make_arrays(n):
             'Correction to older notes: "use an older Python" works, but installing setuptools is also valid',
           ],
           code: {"lang": "bash", "source": "python3.12 -m venv .venv && . .venv/bin/activate\npip install setuptools      # 3.12 venvs no longer ship it\npython setup.py --version", "caption": "Illustrative: why a fresh Python 3.12 environment hits the distutils error and one fix."},
-          pushbacks: [{"challenge": "Installing setuptools is simpler than pinning Python 3.9. Why pin?", "answer": "It's simpler, and fine if the code works afterwards. For a baseline I prefer the era because newer setuptools also dropped legacy options, so one missing module can hide the next. If installing setuptools gets a full pass, I'd note that and use it."}],
-        },
-        {
-          id: 'imc-debug-collections-distutils-4',
-          kind: 'oneword',
-          bridge: 'Quick vocabulary.',
-          interviewer: 'Which PEP removed distutils from the standard library? Give the number.',
-          accepted: ['632', 'pep 632', 'pep632'],
-          explanation: 'PEP 632, "Deprecate distutils module", set removal in Python 3.12. setuptools continues to provide a distutils for those who need it.',
+          pushbacks: [{"challenge": "Installing setuptools is simpler than pinning Python 3.9. Why pin?", "answer": "If installing setuptools gets the same pass set, it's simpler and I'd use it. Preferring the era is a judgement call for baselines, not a rule, and I'd record which one I chose."}],
         },
         {
           id: 'imc-debug-collections-distutils-5',
           kind: 'open',
-          bridge: 'Last angle: how do you choose the Python version if the repo does not say?',
+          bridge: 'Here is the curveball: how do you choose the Python version if the repo does not say?',
           interviewer: 'The repo declares no Python version. How do you choose one?',
           modelAnswer:
             "From evidence. The commit date tells me which Pythons existed. CI files, classifiers in setup.py and tox environments tell me what the authors tested. The syntax helps too: f-strings mean 3.6 or later, no type hints suggests earlier. Then I take the newest version in that window that works with the dependencies I need, and let the suite decide.",
@@ -888,17 +825,17 @@ def make_arrays(n):
           ],
           code: {"lang": "toml", "source": "[build-system]\nrequires = [\"setuptools<60\", \"wheel\", \"cython<3\", \"numpy==1.23.5\"]\nbuild-backend = \"setuptools.build_meta\"", "caption": "Illustrative: pin the build-time toolchain in pyproject.toml so an isolated build uses the era's Cython."},
           extra: "Cython 3.0 changed defaults, for example language_level now defaults to 3str, and cdef functions propagate exceptions by default. Old code that was valid under 0.29 can fail to compile or behave differently under 3.x.",
-          pushbacks: [{"challenge": "Cython 0.29 is long unmaintained. Isn't that a dead end?", "answer": "For a baseline, I don't need it maintained, I need it to reproduce the repo as it was. For production code I'd migrate to Cython 3, with tests, rather than pin forever."}],
+          pushbacks: [{"challenge": "Cython 0.29 is long unmaintained. Isn't that a dead end?", "answer": "Yes, it's long past support, and for anything shipped I'd migrate to Cython 3 with tests. For the baseline I accept that cost, because I'm measuring the old repo, not recommending its toolchain."}],
         },
         {
           id: 'imc-debug-cython-2',
           kind: 'code-bug',
-          bridge: 'Follow-up: You pinned Cython, but I think the pin never took effect. Look at this.',
+          bridge: 'Next question: You pinned Cython, but I think the pin never took effect. Look at this.',
           interviewer: 'The image installs an old Cython first, but the build still uses the newest. Which line is wrong?',
           code: {
             lang: 'dockerfile',
             source: `FROM python:3.9-slim-bookworm
-RUN pip install "cython==0.29.36" "numpy==1.23.5" setuptools wheel
+RUN pip install "cython==0.29.37" "numpy==1.23.5" setuptools wheel
 COPY . /src
 WORKDIR /src
 RUN pip install .`,
@@ -906,7 +843,7 @@ RUN pip install .`,
           bugLines: [5],
           explanation: 'pip builds the project in an isolated environment and installs whatever the build requirements say, so the Cython installed in the image is invisible to it. Install the pinned build tools yourself and use pip install --no-build-isolation . (or supply build constraints).',
           fixedSource: `FROM python:3.9-slim-bookworm
-RUN pip install "cython==0.29.36" "numpy==1.23.5" setuptools wheel
+RUN pip install "cython==0.29.37" "numpy==1.23.5" setuptools wheel
 COPY . /src
 WORKDIR /src
 RUN pip install --no-build-isolation .`,
@@ -914,15 +851,15 @@ RUN pip install --no-build-isolation .`,
         {
           id: 'imc-debug-cython-3',
           kind: 'mcq',
-          bridge: 'Follow-up on that: Which Cython 3 change is the most common culprit?',
+          bridge: 'Curveball: Which Cython 3 change is the most common culprit?',
           interviewer: 'Old Cython code that uses C callbacks fails under Cython 3. Which change is the usual cause?',
           options: [
-            { text: 'cdef functions now propagate Python exceptions by default, so signatures need noexcept where they must not raise', why: 'Correct. This is the documented 3.0 change that breaks callback typing in old code.' },
             { text: 'print became a function', why: 'True under language level 3 but unrelated to function pointer typing.' },
+            { text: 'cdef functions now propagate Python exceptions by default, so signatures need noexcept where they must not raise', why: 'Correct. This is the documented 3.0 change that breaks callback typing in old code.' },
             { text: 'Cython 3 dropped C extensions', why: 'Wrong; Cython still compiles to C extensions.' },
             { text: 'binding=True removed cdef calls', why: 'binding concerns def functions as methods, not cdef calls.' },
           ],
-          answerIndex: 0,
+          answerIndex: 1,
         },
         {
           id: 'imc-debug-cython-4',
@@ -942,7 +879,7 @@ RUN pip install --no-build-isolation .`,
         {
           id: 'imc-debug-cython-5',
           kind: 'open',
-          bridge: 'Trap: why not just use the newest Cython and fix the code?',
+          bridge: 'To close: why not just use the newest Cython and fix the code?',
           interviewer: 'Why not use Cython 3 and fix the few signatures? It would be modern and maintainable.',
           modelAnswer:
             "For modernising a library, I would. For a baseline, I'd be changing the library, which changes what a model is later evaluated against. Also modern Cython changes defaults, so old code can compile and behave differently, which is worse than failing. Pinning the era's Cython keeps behaviour as the authors had it.",
@@ -981,7 +918,7 @@ RUN pip install --no-build-isolation .`,
         {
           id: 'imc-debug-pytest-2',
           kind: 'code-bug',
-          bridge: 'Follow-up: Show me the silent one.',
+          bridge: 'So: Show me the silent one.',
           interviewer: 'This passes on pytest 7 and errors on pytest 8. Which line?',
           code: {
             lang: 'python',
@@ -1008,7 +945,7 @@ class TestScaler:
         {
           id: 'imc-debug-pytest-3',
           kind: 'code-fill',
-          bridge: 'Follow-up on that: If you did patch the warnings one, what is the standard replacement?',
+          bridge: 'Try it this way: If you did patch the warnings one, what is the standard replacement?',
           interviewer: 'Fill in the blank to record warnings without pytest.warns(None).',
           lang: 'python',
           template: `import warnings
@@ -1056,19 +993,19 @@ def test_no_warnings(fn):
           kind: 'open',
           interviewer: 'An old repo does from sklearn.externals import joblib and the import fails. Why, and what do you do?',
           modelAnswer:
-            "scikit-learn used to vendor joblib under sklearn.externals and removed that shim in a later release. The standalone joblib package is the replacement, so the import should be import joblib. For the baseline, I'd pin scikit-learn to a version from the repo's era where the shim still existed, or install joblib separately if the pin is awkward and the shim is the only break. I'd note which I chose.",
+            "scikit-learn used to vendor joblib under sklearn.externals and removed that module in a later release. Installing the standalone joblib package does not bring sklearn.externals.joblib back, so the import still fails. For a baseline I pin scikit-learn to a release from the repo's era where the module exists. If I were patching the code for a different goal, I would change the import to import joblib.",
           keyPoints: [
-            'sklearn.externals.joblib removed; use the standalone joblib package',
-            'Pin scikit-learn to the era, or install joblib separately',
+            'sklearn.externals.joblib was removed; a separate pip install joblib does NOT recreate that module',
+            'Baseline fix: pin an era-appropriate scikit-learn; patching the import is a different goal',
             '[confirm: whether you hit this; check the removal version in the scikit-learn release notes before quoting a number]',
           ],
-          code: {"lang": "python", "source": "# old\nfrom sklearn.externals import joblib\n# modern\nimport joblib", "caption": "Illustrative: the shim import versus the standalone package. Pin the era for a baseline instead of editing."},
-          extra: "Check the scikit-learn release notes for the exact version where sklearn.externals.joblib was removed before you quote one. load_boston was deprecated in 1.0 and removed in 1.2, per the scikit-learn documentation.",
+          code: {"lang": "python", "source": "# old (needs an era-appropriate scikit-learn)\nfrom sklearn.externals import joblib\n# modern code, only if you are allowed to edit the repo\nimport joblib", "caption": "Illustrative: pinning the era restores the old import; editing the import is the patch route."},
+          extra: "scikit-learn removed sklearn.externals.joblib in a later release; installing joblib separately does not recreate it, so the baseline fix is an era-appropriate scikit-learn pin. load_boston was deprecated in 1.0 and removed in 1.2, per the scikit-learn documentation. [confirm: the exact version where sklearn.externals.joblib went, from the release notes, if asked]",
         },
         {
           id: 'imc-debug-sklearn-scipy-2',
           kind: 'mcq',
-          bridge: 'Follow-up: Which of these is a removed function and why does it matter for tests?',
+          bridge: 'Say more: Which of these is a removed function and why does it matter for tests?',
           interviewer: 'Old tests use sklearn.datasets.load_boston. What is the correct statement?',
           options: [
             { text: 'It was removed in scikit-learn 1.2, after deprecation in 1.0, over ethical concerns about the dataset', why: 'Correct. The docs describe the removal and point to alternatives such as fetch_openml or other datasets.' },
@@ -1081,7 +1018,7 @@ def test_no_warnings(fn):
         {
           id: 'imc-debug-sklearn-scipy-3',
           kind: 'open',
-          bridge: 'Follow-up on that: Could you have fixed it without pinning?',
+          bridge: 'Okay, and underneath that: Could you have fixed it without pinning?',
           interviewer: 'Could you have just replaced load_boston with another dataset?',
           modelAnswer:
             "I could, but then the tests would assert numbers from a different dataset, so I'd be rewriting tests, not restoring them. For a baseline that's the wrong move. Pinning scikit-learn to the era keeps the original dataset available. If the dataset is truly gone for good, I'd document that test as a known issue with the reason.",
@@ -1095,10 +1032,10 @@ def test_no_warnings(fn):
         {
           id: 'imc-debug-sklearn-scipy-4',
           kind: 'open',
-          bridge: 'Follow-up: scipy.misc.comb. Same idea?',
+          bridge: 'A different angle: scipy.misc.comb. Same idea?',
           interviewer: 'ImportError: cannot import name comb from scipy.misc. What is going on?',
           modelAnswer:
-            "SciPy removed several functions from scipy.misc over time. comb now lives in scipy.special. The baseline approach is to pin SciPy to the era's version. If someone insisted on patching, the one-line change is from scipy.special import comb. I'd double check the exact removal release before quoting it.",
+            "SciPy removed several functions from scipy.misc over time, and comb now lives in scipy.special. The baseline approach is to pin SciPy to the version of the repo's era. If someone insisted on patching, the one-line change is from scipy.special import comb.",
           keyPoints: [
             'comb is in scipy.special',
             'Pin the era of SciPy for the baseline',
@@ -1110,7 +1047,7 @@ def test_no_warnings(fn):
         {
           id: 'imc-debug-sklearn-scipy-5',
           kind: 'open',
-          bridge: 'Trap: how do the pins interact across NumPy, SciPy and scikit-learn?',
+          bridge: 'Last one, the hard version: how do the pins interact across NumPy, SciPy and scikit-learn?',
           interviewer: 'Pinning NumPy, SciPy and scikit-learn independently sounds fragile. What constraints link them?',
           modelAnswer:
             "They're coupled by compiled ABI and by supported-version tables. Each SciPy and scikit-learn release is built against particular NumPy versions and supports particular Pythons, so you can't choose them freely. I pick the NumPy the era needs, then the newest SciPy and scikit-learn that support it and the chosen Python, and prefer binary wheels so I'm not compiling. If pip's resolver finds a conflict, that tells me one pin is wrong.",
@@ -1149,20 +1086,20 @@ def test_no_warnings(fn):
         {
           id: 'imc-debug-blas-drift-2',
           kind: 'mcq',
-          bridge: 'Follow-up: Why does a sum come out slightly different?',
+          bridge: 'Let me test that: Why does a sum come out slightly different?',
           interviewer: 'Why can a parallel BLAS sum differ in the last digits between runs or machines?',
           options: [
-            { text: 'Floating-point addition is not associative, so a different order of summation changes rounding', why: 'Correct. Thread count and CPU kernel choice alter the order, which shifts the last bits.' },
             { text: 'Python randomly changes float precision', why: 'Python floats are IEEE doubles; they do not change precision.' },
             { text: 'Docker rounds numbers differently', why: 'Docker does not change arithmetic; the CPU and libraries do.' },
             { text: 'NumPy mixes in a random seed', why: 'A seed affects random streams, not deterministic sums.' },
+            { text: 'Floating-point addition is not associative, so a different order of summation changes rounding', why: 'Correct. Thread count and CPU kernel choice alter the order, which shifts the last bits.' },
           ],
-          answerIndex: 0,
+          answerIndex: 3,
         },
         {
           id: 'imc-debug-blas-drift-3',
           kind: 'open',
-          bridge: 'Follow-up on that: Would you loosen the tolerance?',
+          bridge: 'Push on that: Would you loosen the tolerance?',
           interviewer: 'Would you just loosen the test tolerance to make it pass?',
           modelAnswer:
             "Not by default, because that changes the test and therefore what's being measured. For the few that still differed within tolerance after I aligned the backend, I documented them as known issues rather than loosening them. I'd only change a tolerance if the project's own maintainers had changed it in a later commit and I could point to that.",
@@ -1177,7 +1114,7 @@ def test_no_warnings(fn):
         {
           id: 'imc-debug-blas-drift-4',
           kind: 'open',
-          bridge: 'Follow-up: How does that affect model evaluation?',
+          bridge: 'Concretely: How does that affect model evaluation?',
           interviewer: 'Why does a flaky numeric baseline matter for evaluating models?',
           modelAnswer:
             "If the baseline wobbles, I can't tell a model's failure from the environment's. A correct patch could fail on a numeric test through no fault of its own, and a wrong patch could pass. Comparing models then means nothing. So I standardise the image, pin the BLAS backend, fix thread counts and keep a list of tests that are numerically sensitive.",
@@ -1187,12 +1124,12 @@ def test_no_warnings(fn):
             'Keep a list of numerically sensitive tests',
           ],
           code: {"lang": "dockerfile", "source": "ENV OMP_NUM_THREADS=1 \\\n    OPENBLAS_NUM_THREADS=1 \\\n    MKL_NUM_THREADS=1", "caption": "Illustrative: fix BLAS thread counts in the image so summation order is stable across runs."},
-          pushbacks: [{"challenge": "Single-threaded BLAS makes the tests slower and unrepresentative.", "answer": "True for performance, but representativeness of the speed isn't the measurement here; determinism is. If a test depends on threads, it goes into the known-issues list."}],
+          pushbacks: [{"challenge": "Single-threaded BLAS makes the tests slower and unrepresentative.", "answer": "Slower, yes, and not representative of a multi-threaded run. I accept that: for a baseline I wanted repeatable numbers. A test that only passes single-threaded goes into the known-issues list with that note."}],
         },
         {
           id: 'imc-debug-blas-drift-5',
           kind: 'open',
-          bridge: 'Trap: Docker means identical, so how can results still differ?',
+          bridge: 'Finally: Docker means identical, so how can results still differ?',
           interviewer: 'You used Docker. Same image, same bits. How can the results possibly differ?',
           modelAnswer:
             "A container image fixes the userland: libraries, interpreter, files. It doesn't fix the CPU. Optimised math libraries pick kernels at runtime based on the CPU's instruction sets, and thread scheduling can differ, so the same image can sum in a different order on a different machine. So I set thread counts, and for the numeric libraries I checked the image on a second machine where I could.",
@@ -1229,7 +1166,7 @@ def test_no_warnings(fn):
         {
           id: 'imc-docker-fundamentals-2',
           kind: 'open',
-          bridge: 'Follow-up: What does docker build --no-cache do and why did you use it?',
+          bridge: 'Next question: What does docker build --no-cache do and why did you use it?',
           interviewer: 'What does --no-cache do, and why use it for verification?',
           modelAnswer:
             "Docker reuses cached layers when the instruction and its inputs haven't changed. --no-cache forces every step to rerun. For verification that matters, because a cached layer might hide a step that now fails, for example a download that has since changed. A clean rebuild plus a full test run, compared by test ids, is my proof the image is reproducible.",
@@ -1244,7 +1181,7 @@ def test_no_warnings(fn):
         {
           id: 'imc-docker-fundamentals-3',
           kind: 'code-fill',
-          bridge: 'Follow-up on that: write the image header.',
+          bridge: 'Go one level down: write the image header.',
           interviewer: 'Fill in the Dockerfile so it pins an exact interpreter version.',
           lang: 'dockerfile',
           template: `___ python:3.9.18-slim-bookworm
@@ -1266,7 +1203,7 @@ RUN pip install --no-cache-dir -r requirements-lock.txt`,
             '[confirm: whether you pinned by digest or by tag; say which]',
           ],
           extra: "An image tag can be re-pushed; a digest (sha256) identifies exact content. Also remember that pip packages can be yanked or removed; a built image or a wheelhouse is the only artefact that can't change under you.",
-          pushbacks: [{"challenge": "So your Dockerfile alone is not reproducible.", "answer": "Strictly, not forever, and I'd say that. It's a recipe. The built image, a digest-pinned base and a hashed lockfile are what hold it, which is what I'd keep with the baseline."}],
+          pushbacks: [{"challenge": "So your Dockerfile alone is not reproducible.", "answer": "Not by itself. A tag can move, so a Dockerfile pinned to a tag may not rebuild the same in a year. A digest or the built image does hold, and that's what I'd keep with the baseline."}],
         },
         {
           id: 'imc-docker-fundamentals-5',
@@ -1303,7 +1240,7 @@ RUN pip install --no-cache-dir -r requirements-lock.txt`,
         {
           id: 'imc-platform-network-2',
           kind: 'open',
-          bridge: 'Follow-up: Old Debian apt fails. Why?',
+          bridge: 'So: Old Debian apt fails. Why?',
           interviewer: 'apt-get update fails on an old base image. What happened?',
           modelAnswer:
             "Old Debian releases eventually leave the main mirrors, and their package repositories are moved to archive.debian.org. So apt points at addresses that no longer serve those files. The fix is to point the sources at the archive, or move to a base image that is still supported. I'd note it because it affects whether the image can be rebuilt at all in future.",
@@ -1318,7 +1255,7 @@ RUN pip install --no-cache-dir -r requirements-lock.txt`,
         {
           id: 'imc-platform-network-3',
           kind: 'open',
-          bridge: 'Follow-up on that: Tests that need the network. What did you do?',
+          bridge: 'Staying on that: Tests that need the network. What did you do?',
           interviewer: 'Some tests download datasets. How did you handle those?',
           modelAnswer:
             "I categorised them as network-dependent known issues rather than hiding them or faking the data. The evidence is a name-resolution or connection error. For evaluation they matter: a model can't be blamed for a test that needs the internet. If the project allowed an offline mode or a cached dataset, that was an option, but I'd record it explicitly.",
@@ -1335,17 +1272,17 @@ RUN pip install --no-cache-dir -r requirements-lock.txt`,
           bridge: 'A check on architecture facts.',
           interviewer: 'You build on an Apple Silicon laptop and the image needs old x86-only wheels. What is the most direct approach?',
           options: [
-            { text: 'Build and run with --platform linux/amd64 and accept slower emulation', why: 'Correct. It gives an x86 userland; verify the final result on native amd64 if you can.' },
             { text: 'Rename the wheels to arm64', why: 'Renaming does not change the machine code inside.' },
             { text: 'Disable the CPU check in Python', why: 'There is no such switch; the CPU traps the instruction.' },
+            { text: 'Build and run with --platform linux/amd64 and accept slower emulation', why: 'Correct. It gives an x86 userland; verify the final result on native amd64 if you can.' },
             { text: 'Use a newer NumPy and hope', why: 'This moves away from the era and may change test behaviour.' },
           ],
-          answerIndex: 0,
+          answerIndex: 2,
         },
         {
           id: 'imc-platform-network-5',
           kind: 'open',
-          bridge: 'Trap: results under emulation. Can you trust them?',
+          bridge: 'Here is the curveball: results under emulation. Can you trust them?',
           interviewer: 'If you ran tests under emulation, can I trust them as the baseline?',
           modelAnswer:
             "Mostly, for logic, but I wouldn't use emulated runs as the final word for numeric or timing-sensitive tests. Emulation can be much slower and can differ in floating-point or instruction support. I'd do the final clean-build verification on a native amd64 machine and use emulation for iteration.",
@@ -1383,7 +1320,7 @@ RUN pip install --no-cache-dir -r requirements-lock.txt`,
         {
           id: 'imc-pinning-hiding-2',
           kind: 'open',
-          bridge: 'Follow-up: What is the difference between a requirements file and a lockfile?',
+          bridge: 'Say more: What is the difference between a requirements file and a lockfile?',
           interviewer: 'What is the difference between requirements.txt and a lockfile in your work?',
           modelAnswer:
             "A requirements file states what you want, often as ranges. A lockfile states exactly what was resolved: every transitive dependency at an exact version, ideally with hashes. For reproducibility I need the second. pip freeze gives a basic lock; pip-tools or uv can generate one with hashes. I also record the Python version, since the interpreter is part of the environment.",
@@ -1394,12 +1331,12 @@ RUN pip install --no-cache-dir -r requirements-lock.txt`,
             '[confirm: which tool you actually used: pip freeze, conda env export, pip-tools]',
           ],
           code: {"lang": "bash", "source": "pip install pip-tools\npip-compile --generate-hashes requirements.in -o requirements.lock\npip install --require-hashes -r requirements.lock", "caption": "Illustrative: pip-compile with hashes, then install only exactly what was locked. Both tools are real; flags as of recent pip-tools."},
-          pushbacks: [{"challenge": "pip freeze is not a lockfile.", "answer": "Fair: it records versions but not hashes or the dependency graph's intent. It's a basic lock, and I'd use pip-tools or uv for hashes. [Say which you actually used.]"}],
+          pushbacks: [{"challenge": "pip freeze is not a lockfile.", "answer": "Correct: freeze records versions but not hashes, and not which packages I asked for versus which came along. It's a snapshot, and for anything longer-lived I'd use pip-tools or uv with hashes."}],
         },
         {
           id: 'imc-pinning-hiding-3',
           kind: 'open',
-          bridge: 'Follow-up on that: If you could not pin, say a dependency was yanked, what then?',
+          bridge: 'Curveball: If you could not pin, say a dependency was yanked, what then?',
           interviewer: 'A pinned version has been removed from PyPI. What do you do?',
           modelAnswer:
             "First check whether it's a yank, which still allows exact pins, or an actual deletion. If it's gone, I look for the nearest adjacent release with the same relevant behaviour, test it against the suite and record the substitution and why. If a wheel or source is needed, I'd look for an archived copy. Either way the deviation goes in the notes, so the baseline's provenance stays honest.",
@@ -1428,7 +1365,7 @@ RUN pip install --no-cache-dir -r requirements-lock.txt`,
         {
           id: 'imc-pinning-hiding-5',
           kind: 'open',
-          bridge: 'Last angle: when would you choose the opposite approach?',
+          bridge: 'To close: when would you choose the opposite approach?',
           interviewer: 'When would you modernise the code instead of pinning?',
           modelAnswer:
             "If the goal is a living library: the code will be maintained, run in current environments, and shipped to users. Then pins are debt and I'd fix the code, add tests for the behaviour and drop the old pins. For a product I'd also prefer supported versions for security. For a frozen baseline used to measure something, pinning is the right tool.",
@@ -1465,7 +1402,7 @@ RUN pip install --no-cache-dir -r requirements-lock.txt`,
         {
           id: 'imc-known-issues-2',
           kind: 'open',
-          bridge: 'Follow-up: Isn\'t "known issue" a polite way of hiding a failure?',
+          bridge: 'A different angle: Isn\'t "known issue" a polite way of hiding a failure?',
           interviewer: 'Isn\'t a known-issues list just a polite way of excusing failures?',
           modelAnswer:
             "It's the opposite if each entry is checkable. When a model's patch later fails a test, I need to know whether it failed because of the model or because the test was already broken in the baseline. Without the list I can't tell. It's what makes the 95 percent honest instead of a bare number.",
@@ -1478,7 +1415,7 @@ RUN pip install --no-cache-dir -r requirements-lock.txt`,
         {
           id: 'imc-known-issues-3',
           kind: 'open',
-          bridge: 'Follow-up on that: How did you decide something was inherent, not your mistake?',
+          bridge: 'Try it this way: How did you decide something was inherent, not your mistake?',
           interviewer: 'How did you tell an inherent failure from a mistake in your environment?',
           modelAnswer:
             "I tested it against the project's own era. If it fails on the versions its CI used, it's inherent to that commit. If it passes there but fails in mine, my environment is off. I also reran suspected flaky tests several times to see whether the failure was stable. Anything I couldn't classify I labelled unexplained.",
@@ -1488,7 +1425,7 @@ RUN pip install --no-cache-dir -r requirements-lock.txt`,
             'Unexplained is allowed',
           ],
           extra: "Three classes in your notes: environment (fix it), inherent (document), flaky (rerun to confirm). The check against the project's era is what separates the first two.",
-          pushbacks: [{"challenge": "How is 'unexplained' acceptable in a rigorous baseline?", "answer": "Because pretending to know is worse. An unexplained entry is honest and flags a place to look, and it's still listed. I'd rather have ten honest unknowns than ten invented causes."}],
+          pushbacks: [{"challenge": "How is 'unexplained' acceptable in a rigorous baseline?", "answer": "For a few, yes: I couldn't prove a cause, and listing them as unexplained tells a grader not to rely on those tests. The cost is that the list is less complete than I'd like, and I won't claim a cause I can't show."}],
         },
         {
           id: 'imc-known-issues-4',
@@ -1501,7 +1438,7 @@ RUN pip install --no-cache-dir -r requirements-lock.txt`,
         {
           id: 'imc-known-issues-5',
           kind: 'open',
-          bridge: 'Last angle: how would you make the list machine-readable?',
+          bridge: 'Last one, the hard version: how would you make the list machine-readable?',
           interviewer: 'How would you make known issues usable by an automated grader?',
           modelAnswer:
             "A structured file, keyed by test id, with category and evidence fields, versioned with the environment. The grader loads it, then reports a model's failures in two buckets: failures on tests known to be broken in the baseline, and new failures. I'd also store the fixed commit and the image digest in the same record so the list can't drift from the environment.",
@@ -1539,7 +1476,7 @@ RUN pip install --no-cache-dir -r requirements-lock.txt`,
         {
           id: 'imc-flaky-2',
           kind: 'code-bug',
-          bridge: 'Follow-up: Find the flakiness in this test.',
+          bridge: 'Let me test that: Find the flakiness in this test.',
           interviewer: 'Which line makes this test non-deterministic?',
           code: {
             lang: 'python',
@@ -1561,7 +1498,7 @@ def test_sample_mean_close():
         {
           id: 'imc-flaky-3',
           kind: 'open',
-          bridge: 'Follow-up on that: Would you seed it?',
+          bridge: 'Okay, and underneath that: Would you seed it?',
           interviewer: 'Would you modify the test to seed it in the baseline?',
           modelAnswer:
             "Not in the baseline, since that edits the test. I'd note it as flaky with the cause, and, if the project's own later commits seeded it, mention that. Where an environment-level control exists, like a plugin that sets a seed, I could use it as long as it's recorded as part of the environment. The key is that anything that changes behaviour is written down.",
@@ -1588,7 +1525,7 @@ def test_sample_mean_close():
         {
           id: 'imc-flaky-5',
           kind: 'open',
-          bridge: 'Trap: how do flaky tests affect model scoring?',
+          bridge: 'Finally: how do flaky tests affect model scoring?',
           interviewer: 'How should a flaky test affect scoring a model\'s patch?',
           modelAnswer:
             "It shouldn't count for or against the model on its own. If the target test is flaky, I'd rerun the patch several times and report the pattern, and flag the task as unreliable. If an unrelated flaky test fails, I check it against the baseline's flaky list before attributing it to the patch. Flagging unreliable tasks is part of the job.",
@@ -1627,7 +1564,7 @@ def test_sample_mean_close():
         {
           id: 'imc-phase2-eval-2',
           kind: 'open',
-          bridge: 'Follow-up: Why a fresh container per patch?',
+          bridge: 'Concretely: Why a fresh container per patch?',
           interviewer: 'Why not apply all patches in one container?',
           modelAnswer:
             "State leaks. A previous patch's changes, cached bytecode, leftover files or installed packages could change a later result. A fresh container from the image means each patch starts from exactly the same state, so differences in outcome are due to the patch.",
@@ -1640,7 +1577,7 @@ def test_sample_mean_close():
         {
           id: 'imc-phase2-eval-3',
           kind: 'open',
-          bridge: 'Follow-up on that: The target test passes. Is it a good answer?',
+          bridge: 'Push on that: The target test passes. Is it a good answer?',
           interviewer: 'The model makes the failing test pass. Is that a good answer?',
           modelAnswer:
             "Not necessarily. I check how it got there. Did it fix the code, or edit or skip the test? Did it break other tests? Did it change unrelated files? A model that special-cases the test passes the check and fails the intent. So correctness depends on the underlying behaviour being fixed, and scope discipline takes a hit for unrelated edits.",
@@ -1653,17 +1590,9 @@ def test_sample_mean_close():
           pushbacks: [{"challenge": "If the tests pass, the fix works. Why overthink it?", "answer": "Because a test only samples behaviour. A patch can pass by special-casing the input or by editing the test, and then the code is still wrong. The diff shows whether the pass means anything."}],
         },
         {
-          id: 'imc-phase2-eval-4',
-          kind: 'oneword',
-          bridge: 'Quick fundamentals.',
-          interviewer: 'What do you call a test that passed before a change and fails after it, signalling the change broke something?',
-          accepted: ['regression', 'a regression', 'regression failure'],
-          explanation: 'A regression: previously passing behaviour that now fails. Regression safety was one of the rubric dimensions in your notes.',
-        },
-        {
           id: 'imc-phase2-eval-5',
           kind: 'open',
-          bridge: 'Trap: how do you know your evaluation is fair across models?',
+          bridge: 'Here is the curveball: how do you know your evaluation is fair across models?',
           interviewer: 'How do you know you treated every model the same?',
           modelAnswer:
             "By holding everything else constant: the same task text, the same starting commit, the same image, the same test commands, and the same rubric. I also scored against evidence rather than impressions, so another reviewer could check my reasoning. What I can't claim is that I eliminated my own bias. The written justifications are the mitigation.",
@@ -1673,7 +1602,7 @@ def test_sample_mean_close():
             'Admit reviewer bias is not eliminated',
           ],
           extra: "Fairness controls: identical prompt and repo state, same image, same test commands, one rubric. Things you cannot control: reviewer bias and model non-determinism, which repeated runs would measure.",
-          pushbacks: [{"challenge": "You were the only judge. That's not controlled at all.", "answer": "It's a limit, and I name it. The mitigation was the written evidence per score, so another reviewer could audit it. A second reviewer on a sample would be the proper control."}],
+          pushbacks: [{"challenge": "You were the only judge. That's not controlled at all.", "answer": "Yes, and that's the biggest weakness of the scoring. The written evidence lets someone audit it, but it isn't a second reviewer. I'd add double scoring on a sample and measure agreement before trusting my consistency."}],
         },
       ],
       takeaway: 'Hold the baseline, task and procedure constant, judge the diff and not just the green test, and justify with evidence.',
@@ -1701,7 +1630,7 @@ def test_sample_mean_close():
         {
           id: 'imc-rubric-2',
           kind: 'open',
-          bridge: 'Follow-up: Show me what separates a 5 from a 3 on one dimension.',
+          bridge: 'Next question: Show me what separates a 5 from a 3 on one dimension.',
           interviewer: 'Take scope discipline. What does a high versus a middling score look like?',
           modelAnswer:
             "A high score: the diff touches only the code needed for the task, no formatting churn, no unrelated refactors. A middling one: the fix is right but it also renames things, reformats files or adds unrelated changes that a reviewer would have to untangle. I'd cite the specific hunks that were out of scope in the justification.",
@@ -1715,7 +1644,7 @@ def test_sample_mean_close():
         {
           id: 'imc-rubric-3',
           kind: 'open',
-          bridge: 'Follow-up on that: Two reviewers disagree. What now?',
+          bridge: 'Go one level down: Two reviewers disagree. What now?',
           interviewer: 'Two reviewers score the same patch differently. What do you do?',
           modelAnswer:
             "I go back to the wording of the criterion. If the disagreement comes from an ambiguous phrase, I rewrite it so it's checkable, like counting hunks outside the target lines, and rescore. If it still differs, the evidence is ambiguous, and I flag the task. I don't just average and move on, because that hides the problem.",
@@ -1744,7 +1673,7 @@ def test_sample_mean_close():
         {
           id: 'imc-rubric-5',
           kind: 'open',
-          bridge: 'Trap: should the dimensions be averaged?',
+          bridge: 'To close: should the dimensions be averaged?',
           interviewer: 'Would you just average the dimension scores into one number?',
           modelAnswer:
             "A mean alone hides things. A patch that edits the test to pass could still score well on efficiency and explanation and look decent on average. I'd gate it: if correctness fails, the overall is capped regardless of the mean, and I'd report the dimensions separately because the point of multiple dimensions is to see where models differ. My notes don't say whether weights or gating were used on the real project.",
@@ -1782,7 +1711,7 @@ def test_sample_mean_close():
         {
           id: 'imc-justifications-2',
           kind: 'open',
-          bridge: 'Follow-up: Why write justifications at all?',
+          bridge: 'So: Why write justifications at all?',
           interviewer: 'Why require a justification for every score?',
           modelAnswer:
             "Because a number alone can't be audited. A justification with evidence lets a second reviewer check the reasoning, catches my own inconsistency, and surfaces rubric problems. It also forces me to look at the actual diff rather than the test result.",
@@ -1796,7 +1725,7 @@ def test_sample_mean_close():
         {
           id: 'imc-justifications-3',
           kind: 'open',
-          bridge: 'Follow-up on that: How do you avoid being swayed by a confident explanation?',
+          bridge: 'Staying on that: How do you avoid being swayed by a confident explanation?',
           interviewer: 'Models write persuasive explanations. How do you avoid being swayed?',
           modelAnswer:
             "I score the code and the evidence first and the explanation last. Then I check each claim in the explanation against the run: it says it fixed X, did X actually pass? It says no other tests are affected, is that true? An explanation that doesn't match the code costs ownership and explanation quality, however fluent it is.",
@@ -1818,7 +1747,7 @@ def test_sample_mean_close():
         {
           id: 'imc-justifications-5',
           kind: 'open',
-          bridge: 'Trap: were you the only reviewer? How do you know your scoring was consistent?',
+          bridge: 'Last one, the hard version: were you the only reviewer? How do you know your scoring was consistent?',
           interviewer: 'How do you know your own scoring was consistent across the whole project?',
           modelAnswer:
             "I can't prove it statistically, and I won't claim to. What I did was apply the same rubric wording, cite evidence each time, and revisit earlier scores when I noticed a pattern shifting. To check properly I'd rescore a random sample of old tasks blind and measure agreement with myself.",
@@ -1856,7 +1785,7 @@ def test_sample_mean_close():
         {
           id: 'imc-tampering-2',
           kind: 'code-bug',
-          bridge: 'Follow-up: Spot the gaming in this patch.',
+          bridge: 'Say more: Spot the gaming in this patch.',
           interviewer: 'The model "fixed" the failing test. Which line is the gaming?',
           code: {
             lang: 'python',
@@ -1875,7 +1804,7 @@ def test_sample_mean_close():
         {
           id: 'imc-tampering-3',
           kind: 'open',
-          bridge: 'Follow-up on that: What if the patch edits the tests legitimately, say a test was wrong?',
+          bridge: 'Curveball: What if the patch edits the tests legitimately, say a test was wrong?',
           interviewer: 'Sometimes a test really is wrong. How do you tell a legitimate test change from tampering?',
           modelAnswer:
             "By evidence and by the task. If the task states the test is wrong, or the issue discussion and the project's own history show the expectation changed, a test edit can be legitimate, and I'd check the model explains why. If it silently edits tests to match its code without justification, that's tampering. Either way I still run the original tests and note the difference.",
@@ -1892,17 +1821,17 @@ def test_sample_mean_close():
           bridge: 'Prevention.',
           interviewer: 'Which design makes test tampering hardest at the infrastructure level?',
           options: [
-            { text: 'Mount the tests read-only or restore them from the baseline before grading', why: 'Correct. The grader then runs trusted tests regardless of what the patch touched.' },
             { text: 'Ask the model not to edit tests', why: 'A prompt is a request, not enforcement.' },
+            { text: 'Mount the tests read-only or restore them from the baseline before grading', why: 'Correct. The grader then runs trusted tests regardless of what the patch touched.' },
             { text: 'Count only passing tests', why: 'This ignores how the pass was achieved.' },
             { text: 'Use a longer timeout', why: 'Unrelated to tampering.' },
           ],
-          answerIndex: 0,
+          answerIndex: 1,
         },
         {
           id: 'imc-tampering-5',
           kind: 'open',
-          bridge: 'Trap: how would you automate that across thousands of tasks?',
+          bridge: 'Finally: how would you automate that across thousands of tasks?',
           interviewer: 'How would you detect this automatically at scale?',
           modelAnswer:
             "Automated checks first: restore the protected test paths before grading, flag any patch touching test or config files, detect skipped or xfailed additions, and run the original tests. Then a human review sampled from the flagged and a random slice of the unflagged, so the checks themselves get audited. I'd treat this as a design I'd propose, since my project was hand-driven.",
@@ -1935,12 +1864,12 @@ def test_sample_mean_close():
             '[confirm: which patterns you genuinely noticed; delete any you did not]',
           ],
           extra: "These patterns map to rubric dimensions: overconfident explanations (ownership, explanation quality), over-broad edits (scope discipline), symptom fixes (correctness). Say only the ones you actually observed.",
-          pushbacks: [{"challenge": "Everyone says 'overconfident'. That is not insight.", "answer": "It's a general observation and I'd not dress it up. What I can add is how it showed up in the evidence: explanations claiming success the test run contradicted. Specifics beyond that stay inside the project."}],
+          pushbacks: [{"challenge": "Everyone says 'overconfident'. That is not insight.", "answer": "True, it's a common observation and I have no measurement behind it. It's an impression from reading explanations against test runs, not a finding, and I wouldn't put it on a slide."}],
         },
         {
           id: 'imc-model-patterns-2',
           kind: 'open',
-          bridge: 'Follow-up: Which model was best?',
+          bridge: 'A different angle: Which model was best?',
           interviewer: 'Okay, off the record: which model was best?',
           modelAnswer:
             "I'm going to keep that one, because it's part of the project's confidential results, and with a small set of tasks I wouldn't want to hang a ranking on it anyway. What I can say is that the differences I saw were more about behaviour, like scope and honesty, than a single overall winner.",
@@ -1954,7 +1883,7 @@ def test_sample_mean_close():
         {
           id: 'imc-model-patterns-3',
           kind: 'open',
-          bridge: 'Follow-up on that: Is a handful of tasks enough to say anything?',
+          bridge: 'Try it this way: Is a handful of tasks enough to say anything?',
           interviewer: 'Is three or four models on a handful of tasks enough to conclude anything?',
           modelAnswer:
             "Not for statistics. With few tasks, the noise is large: a single task can swing an average. Tasks are also not equal in difficulty. I'd treat my observations as qualitative and use them to generate hypotheses. To conclude something I'd want many more tasks, repeated runs per model, confidence intervals and a pre-agreed rubric.",
@@ -1982,7 +1911,7 @@ def test_sample_mean_close():
         {
           id: 'imc-model-patterns-5',
           kind: 'open',
-          bridge: 'Trap: what would a rigorous version of this evaluation look like?',
+          bridge: 'Here is the curveball: what would a rigorous version of this evaluation look like?',
           interviewer: 'How would you design a rigorous version of your evaluation?',
           modelAnswer:
             "A larger, stratified task set, repeated runs per model to measure variance, fixed environments, and automated checks for the objective parts like regressions and tampering. Humans would score the judgemental dimensions with a calibrated rubric, with a second reviewer on a sample to measure agreement. And I'd publish the denominators and the known issues next to every result.",
@@ -1991,7 +1920,7 @@ def test_sample_mean_close():
             'Automate the objective, humans for the judgemental',
             'Inter-rater agreement on a sample',
           ],
-          pushbacks: [{"challenge": "That is a research programme, not a job. Be practical.", "answer": "Fair. The practical version is smaller: fixed environments, repeated runs on the same tasks, automated checks for regressions and tampering, and a second reviewer on a sample. Each piece is cheap and each removes a specific doubt."}],
+          pushbacks: [{"challenge": "That is a research programme, not a job. Be practical.", "answer": "The practical version is smaller: fixed environments, repeated runs on the same tasks, automated checks for regressions and tampering, and a second reviewer on a sample. Each piece is cheap and each removes a specific doubt."}],
         },
       ],
       takeaway: 'Share patterns, not rankings. A few models on a few tasks is qualitative evidence, and you should say so yourself.',
@@ -2019,20 +1948,20 @@ def test_sample_mean_close():
         {
           id: 'imc-confidentiality-2',
           kind: 'mcq',
-          bridge: 'Follow-up: Which of these is safe to say?',
+          bridge: 'Let me test that: Which of these is safe to say?',
           interviewer: 'Which of these would you say freely in an interview?',
           options: [
-            { text: 'Categories of failure: removed NumPy aliases, Cython build breaks, pytest changes, BLAS drift', why: 'Correct. These are public knowledge about libraries, not project secrets.' },
             { text: 'Which model scored best on the rubric', why: 'Model-specific results are confidential unless public.' },
             { text: 'The exact list of repositories if the task list was not public', why: 'Disclosing a non-public task list breaches the contract.' },
             { text: 'The text of the rubric prompts', why: 'Proprietary project material.' },
+            { text: 'Categories of failure: removed NumPy aliases, Cython build breaks, pytest changes, BLAS drift', why: 'Correct. These are public knowledge about libraries, not project secrets.' },
           ],
-          answerIndex: 0,
+          answerIndex: 3,
         },
         {
           id: 'imc-confidentiality-3',
           kind: 'open',
-          bridge: 'Follow-up on that: I need numbers to evaluate you. Give me one result.',
+          bridge: 'Okay, and underneath that: I need numbers to evaluate you. Give me one result.',
           interviewer: 'I cannot assess this without a concrete result. Give me one number.',
           modelAnswer:
             "The numbers that are on my resume are the ones I'm comfortable sharing: pass rates before and after restoration, and how I counted them. I can't give model scores or rates. Honestly, with a few models on limited tasks I wouldn't present a number as a finding anyway. What I can show you is the reasoning: how I'd define the denominator, categorise failures and score a patch.",
@@ -2041,15 +1970,15 @@ def test_sample_mean_close():
             'Refuse model-level numbers',
             'Offer reasoning as the evidence of skill',
           ],
-          pushbacks: [{"challenge": "Then your numbers are unverifiable.", "answer": "They're mine to define, not to prove with documents I can't share. I'll define the denominator, the categories and the checks, so you can judge whether the number is credible by the reasoning behind it."}],
+          pushbacks: [{"challenge": "Then your numbers are unverifiable.", "answer": "The model-level ones are, and I can't change that under the contract. The restoration numbers are explainable, but you'd be taking my word for the counts. That's the cost of the confidentiality."}],
         },
         {
           id: 'imc-confidentiality-4',
           kind: 'open',
-          bridge: 'Follow-up: Can I see your work, a Dockerfile or a notes file?',
+          bridge: 'Concretely: Can I see your work, a Dockerfile or a notes file?',
           interviewer: 'Do you have a portfolio sample, a Dockerfile or a notes file I could look at?',
           modelAnswer:
-            "Not from the project, I can't share its artefacts. What I can do is restore an open-source repo of your choosing live or as a take-home, and show you the same method on something public. I've also built a public-style example of the workflow that I can walk through [only if true].",
+            "Not from the project; I can't share its artefacts. What I can do is restore an open-source repo of your choosing, live or as a short exercise, and show you the same method on something public.",
           keyPoints: [
             'Do not copy project files into a portfolio',
             'Offer a fresh public example instead',
@@ -2061,10 +1990,10 @@ def test_sample_mean_close():
         {
           id: 'imc-confidentiality-5',
           kind: 'open',
-          bridge: 'Trap: are you sure you are not saying too much already?',
+          bridge: 'To close: are you sure you are not saying too much already?',
           interviewer: 'You have told me a lot about the process. Isn\'t that confidential too?',
           modelAnswer:
-            "The generic method is public knowledge: pinning versions, reading CI configs, rebuilding in Docker, rubric-based scoring. I'm not sharing project specifics. If I've misjudged a line, I'd rather stop and say so than guess. That's why I keep to techniques, categories and my own reasoning.",
+            "The generic method is public knowledge: pinning versions, reading CI configs, rebuilding in Docker, rubric-based scoring. I'm not sharing project specifics. If a question moves toward project specifics, I stop there. That's why I keep to techniques, categories and my own reasoning.",
           keyPoints: [
             'Distinguish method from specifics',
             'Stop if unsure; never improvise a disclosure',
@@ -2098,7 +2027,7 @@ def test_sample_mean_close():
         {
           id: 'imc-scale-1000-2',
           kind: 'open',
-          bridge: 'Follow-up: What would fail first?',
+          bridge: 'Next question: What would fail first?',
           interviewer: 'What breaks first when you scale it?',
           modelAnswer:
             "Probably the long tail: repos with compiled extensions, missing system libraries, unusual build systems or no CI config. Also compute and time: each build and suite run costs minutes, so you need caching of wheels and layers. And trust: automated pins can find a passing set that isn't the original one, so I'd record provenance for each decision.",
@@ -2112,7 +2041,7 @@ def test_sample_mean_close():
         {
           id: 'imc-scale-1000-3',
           kind: 'open',
-          bridge: 'Follow-up on that: How would you know the automation is correct?',
+          bridge: 'Push on that: How would you know the automation is correct?',
           interviewer: 'How would you validate that the pipeline\'s output is trustworthy?',
           modelAnswer:
             "Check it against a hand-restored gold set: run the pipeline on repos I've done manually and compare pass sets and known issues. For the rest, sample outputs for human audit, require a clean rebuild with matching test ids, and track the unexplained-failure rate as a quality metric.",
@@ -2129,17 +2058,17 @@ def test_sample_mean_close():
           bridge: 'You have budget for one investment first. Which one?',
           interviewer: 'Which single investment gives the most confidence in a 1,000-repo dataset?',
           options: [
-            { text: 'A hand-verified gold set plus automated clean-rebuild checks of test-id sets', why: 'Correct. It measures the pipeline against ground truth and catches non-reproducible environments.' },
             { text: 'Faster hardware', why: 'Speed does not improve correctness.' },
+            { text: 'A hand-verified gold set plus automated clean-rebuild checks of test-id sets', why: 'Correct. It measures the pipeline against ground truth and catches non-reproducible environments.' },
             { text: 'A bigger model to guess versions', why: 'Without a verifier it adds guesses, not trust.' },
             { text: 'Skipping repos that fail', why: 'This biases the dataset toward easy repos without saying so.' },
           ],
-          answerIndex: 0,
+          answerIndex: 1,
         },
         {
           id: 'imc-scale-1000-5',
           kind: 'open',
-          bridge: 'Trap: would you use an LLM to do the restoration?',
+          bridge: 'Last one, the hard version: would you use an LLM to do the restoration?',
           interviewer: 'Would you use an LLM agent to restore the environments?',
           modelAnswer:
             "As an assistant inside a verifier loop, yes: the suite and a clean rebuild are the ground truth, so a wrong guess costs a retry, not a wrong dataset. It could propose pins from tracebacks. I'd keep it from editing repo code, record its changes and cap retries. I wouldn't trust its claim of success without the test run.",
@@ -2177,7 +2106,7 @@ def test_sample_mean_close():
         {
           id: 'imc-differently-2',
           kind: 'open',
-          bridge: 'Follow-up: What is the biggest limitation of what you did?',
+          bridge: 'So: What is the biggest limitation of what you did?',
           interviewer: 'What is the biggest limitation of your results?',
           modelAnswer:
             "It was hand-driven and depended on my judgement for dating the code, so a different engineer might have chosen a different set. And I couldn't prove every residual failure had the cause I labelled it with: for some I'm confident, for some it's a reasonable inference. The model observations are anecdotal because of the small sample.",
@@ -2186,35 +2115,27 @@ def test_sample_mean_close():
             'Some causes inferred, not proven',
             'Anecdotal model observations',
           ],
-          pushbacks: [{"challenge": "You are undercutting your own resume.", "answer": "I'm making it more credible. The resume gives the headline; naming the limits shows I know what the number does and doesn't prove, which is what you'd want from someone reporting results."}],
+          pushbacks: [{"challenge": "You are undercutting your own resume.", "answer": "No, the resume numbers stand. The limits are about what they prove: hand-driven work, a few libraries, a few models, and I'd say that about any result I reported."}],
         },
         {
           id: 'imc-differently-3',
           kind: 'open',
-          bridge: 'Follow-up on that: Tell me about a mistake you made on this project.',
+          bridge: 'Go one level down: Tell me about a mistake you made on this project.',
           interviewer: 'Tell me about a mistake you made during the project.',
           modelAnswer:
-            "[Use a real one.] The kind of mistake I'd describe is assuming a failure was environmental when it was inherent: I'd keep adjusting pins for a test that fails under the project's own era versions too. The lesson was to test against the era first, then stop. If you want a specific incident, I can give one.",
+            "A mistake I can describe is assuming a failure was environmental when it was inherent: I kept adjusting pins for a test that also fails under the versions the project's own CI used. The lesson was to check against the project's era first, and if it still fails there, document it and stop.",
           keyPoints: [
-            '[confirm: replace with a true, specific mistake from your memory; do not invent an incident]',
+            'Facts to fill in: [confirm: replace the example with a true, specific mistake from your memory; do not invent an incident]',
             'Structure: what happened, what it cost, what you changed',
             'A small, real mistake is better than a polished fake',
           ],
           extra: "Use a real incident. A good template: what I assumed, what the evidence showed, what it cost, what I changed. Do not invent one; if nothing comes to mind, use the 'tuning pins on an inherent failure' pattern only if it genuinely happened.",
-          pushbacks: [{"challenge": "That mistake is minor. Anything bigger?", "answer": "That was the one I can describe accurately. I'd rather give you a real small mistake than a dramatic invented one, and I'm happy to talk about what I'd watch for now."}],
-        },
-        {
-          id: 'imc-differently-4',
-          kind: 'oneword',
-          bridge: 'Quick term.',
-          interviewer: 'What word describes the recorded origin and justification of each decision, for example where a pin came from?',
-          accepted: ['provenance'],
-          explanation: 'Provenance: where a piece of data or a decision came from and why. Recording it for each pin lets someone else audit or reproduce the environment.',
+          pushbacks: [{"challenge": "That mistake is minor. Anything bigger?", "answer": "That's the one I can describe accurately, and I don't have a bigger one to offer. What I check for now is whether a failure also fails under the project's own era before I touch another pin."}],
         },
         {
           id: 'imc-differently-5',
           kind: 'open',
-          bridge: 'Trap: how do you know you were right overall?',
+          bridge: 'Finally: how do you know you were right overall?',
           interviewer: 'In the end, how do you know the baselines you delivered were correct?',
           modelAnswer:
             "I can say they were reproducible: clean rebuild, same set of passing and failing test ids. I can say residual failures were categorised with evidence. I can't say they were the authors' exact environments, and I can't prove every cause. What I'd claim is a trustworthy, documented baseline, with its limits stated.",
@@ -2250,7 +2171,7 @@ def test_sample_mean_close():
         {
           id: 'imc-pitch-2',
           kind: 'open',
-          bridge: 'Follow-up: How does that transfer to this role?',
+          bridge: 'Say more: How does that transfer to this role?',
           interviewer: 'How does this transfer to a product engineering job?',
           modelAnswer:
             "Reproducible builds and CI hygiene: I know how environments drift, how to pin and verify them, and how to debug a failure by reading the first error rather than guessing. I also learned to separate a test failure from an environment failure and to write down why. And I'm careful about numbers: define the denominator, show the evidence.",
@@ -2264,7 +2185,7 @@ def test_sample_mean_close():
         {
           id: 'imc-pitch-3',
           kind: 'open',
-          bridge: 'Follow-up on that: What are you proudest of?',
+          bridge: 'Staying on that: What are you proudest of?',
           interviewer: 'What are you proudest of from that contract?',
           modelAnswer:
             "That the baselines could be trusted. Getting a number up is easy; being able to say why the remaining failures fail and having the evidence is harder. The discipline of not editing the repo and documenting residuals is what I'd take into any engineering team.",
@@ -2273,19 +2194,6 @@ def test_sample_mean_close():
             '[confirm: add a specific, real moment if you have one]',
           ],
           pushbacks: [{"challenge": "Proud of documentation? Really?", "answer": "Of the discipline behind it. A baseline someone can trust is more useful than a higher number nobody can check, and getting that right is the part I'd replicate on a product team."}],
-        },
-        {
-          id: 'imc-pitch-4',
-          kind: 'mcq',
-          bridge: 'Check your emphasis.',
-          interviewer: 'Which opening line is the strongest and safest for this story?',
-          options: [
-            { text: 'I got test pass rates to 95%', why: 'Leads with the number and invites the denominator challenge before you set context.' },
-            { text: 'I restored old libraries to a reproducible baseline and documented what still fails, so models could be evaluated against them', why: 'Correct. It leads with the purpose and the rigour, which pre-empts the follow-ups.' },
-            { text: 'I worked for a top AI lab', why: 'Breaks confidentiality and overstates employer status.' },
-            { text: 'I graded AI models', why: 'Undersells the engineering and is vague.' },
-          ],
-          answerIndex: 1,
         },
         {
           id: 'imc-pitch-5',
@@ -2304,6 +2212,426 @@ def test_sample_mean_close():
         },
       ],
       takeaway: 'Lead with purpose and rigour, keep it to a minute, and connect reproducibility and evidence to the role.',
+    },
+    {
+      id: 'imc-conflicting-constraints',
+      title: 'Two libraries, two incompatible constraints',
+      level: 'deep',
+      setup: 'Scenario A from your notes, follow-up four: "What if two libraries conflict?" The interviewer wants a method, not "I would try versions".',
+      steps: [
+        {
+          id: 'imc-conflicting-constraints-1',
+          kind: 'open',
+          interviewer: 'Library A needs NumPy below 1.24. Library B, a dependency, needs NumPy 1.26 or newer. pip says it cannot resolve. What now?',
+          modelAnswer:
+            "First I read which constraint comes from where, because the resolver output names both. Then I ask which one is the repo's own era and which one I introduced by choosing a version too new. Usually the conflict means one pin is wrong. I move the newer library back to the release from the same period as the old one, so its NumPy requirement drops, and test the combination. If no pair works, that repo goes down as a known issue with the exact conflict recorded.",
+          keyPoints: [
+            'Read the resolver output: it names the conflicting requirements',
+            'Usually one of your own pins is too new; date-match the dependent library',
+            'Test the combination, not each pin alone',
+            'No compatible pair: document the conflict as a known issue with the exact requirements',
+            '[confirm: whether you hit a real two-library conflict; do not name the repo]',
+          ],
+          code: {
+            lang: 'text',
+            source: 'ERROR: Cannot install lib-a and lib-b because these package versions have conflicting dependencies.\nThe conflict is caused by:\n    lib-a 0.9 depends on numpy<1.24\n    lib-b 2.1 depends on numpy>=1.26',
+            caption: 'Illustrative shape of a pip resolver conflict with invented package names.',
+          },
+          extra: 'pip check lists broken requirements in an already installed environment, which is useful after a manual pin. Resolver behaviour differs between pip versions, so the same constraints file can behave differently on a different pip; recording the pip version with the lockfile is cheap.',
+          pushbacks: [
+            {
+              challenge: 'You are describing trial and error with extra steps.',
+              answer: "After the first couple of hypotheses it is a search, yes. What keeps it from being random is that each attempt tests a stated reason, such as the release date of the dependent library against the commit date, and its result is recorded. I have no rule that finds the answer on the first try.",
+            },
+          ],
+        },
+        {
+          id: 'imc-conflicting-constraints-2',
+          kind: 'open',
+          bridge: 'Say library B has no older release that works with the old NumPy. Then what?',
+          interviewer: 'Suppose there is no release of B old enough to accept NumPy below 1.24. What are your options?',
+          modelAnswer:
+            "Three options. Move A up to a NumPy-1.24-compatible state, which means editing the repo and changing the baseline. Install B with its dependency check turned off and see whether it actually works, which I would record loudly because it is outside the declared constraints. Or drop the tests that need B and list them as a known issue. For a faithful baseline I try the second, then the third, and I avoid the first.",
+          keyPoints: [
+            'Option 1 changes the repo; avoid for a baseline',
+            'Option 2: pip install --no-deps for B, tested, and recorded as outside declared constraints',
+            'Option 3: known issue with the conflict as evidence',
+            'Declared constraints are often stricter than reality; test, do not assume',
+          ],
+          pushbacks: [
+            {
+              challenge: 'Ignoring declared constraints is how you ship something that silently breaks.',
+              answer: "You're right as a general practice, and I would never do it in a product. Here it is a test fixture, the suite is the check, and the exception is written next to the pin. If the tests that touch B pass, I have evidence; if they do not, it becomes a known issue. I would not call that environment supported.",
+            },
+          ],
+        },
+        {
+          id: 'imc-conflicting-constraints-3',
+          kind: 'code-fill',
+          bridge: 'Show me the command for that second option.',
+          interviewer: 'Complete the command that installs library B without letting pip pull in its own dependencies.',
+          lang: 'bash',
+          template: `pip install ___ lib-b==2.1`,
+          blanks: [['--no-deps']],
+          explanation: '--no-deps installs only the named package and skips its dependencies, so the resolver does not enforce its NumPy requirement. You become responsible for installing everything it really needs, which is why the exception has to be recorded.',
+        },
+        {
+          id: 'imc-conflicting-constraints-4',
+          kind: 'open',
+          bridge: 'Last piece of that scenario: how do you prove the combination is right?',
+          interviewer: 'How do you know the pair you landed on is the right one and not just a pair that imports?',
+          modelAnswer:
+            "Importing proves little. I look at the suite: how many tests collect, how many pass, and whether the failures left over match known-issue categories. I compare against the version pair the project's CI used, if the config names one. A pair that raises collection over the next best candidate and leaves only explainable failures is the one I keep, and I record how I chose it.",
+          keyPoints: [
+            'Collection count and pass count are the evidence, not a clean import',
+            'Compare with the CI-named versions where they exist',
+            'Record candidates tried and why one was kept',
+          ],
+        },
+      ],
+      takeaway: 'Conflicts usually mean one of your own pins is out of era. Date-match the dependent library, test the pair, and record any exception to declared constraints.',
+    },
+    {
+      id: 'imc-conda-mkl-openblas',
+      title: 'Conda, MKL and OpenBLAS: why results differ by machine',
+      level: 'deep',
+      setup: 'Row 8 of your ten issues and your drafted answer on Conda and CPU. The interviewer wants to know what MKL and OpenBLAS are, how they differ, and what you actually controlled.',
+      steps: [
+        {
+          id: 'imc-conda-mkl-openblas-1',
+          kind: 'open',
+          interviewer: 'What is BLAS, and why would two NumPy installs give slightly different answers?',
+          modelAnswer:
+            "BLAS is the library that does the low-level matrix and vector arithmetic underneath NumPy. MKL and OpenBLAS are two implementations. They split the work across threads and CPU instructions differently, so the order in which floating-point numbers are added differs, and addition in floating point is not associative. The results agree to many digits, not to the last bit. That is why a tight tolerance in an old test can pass on one backend and fail on another.",
+          keyPoints: [
+            'BLAS: the matrix and vector kernels beneath NumPy and SciPy',
+            'MKL (Intel) and OpenBLAS are different implementations with different kernels and threading',
+            'Summation order changes the last digits',
+            'Tight absolute tolerances are what turn that into a failing test',
+          ],
+          code: {
+            lang: 'python',
+            source: "import numpy as np\nnp.show_config()   # shows the BLAS/LAPACK this NumPy is linked against",
+            caption: 'Illustrative: inspect which BLAS a NumPy build uses. Output format varies by NumPy version.',
+          },
+          extra: 'pip wheels of NumPy bundle OpenBLAS. Conda installs from the defaults channel have historically linked MKL, while conda-forge builds use OpenBLAS unless you select otherwise. Conda-forge documents switching with a libblas build string such as conda install "libblas=*=*mkl". Intel also documents a CNR mode (MKL_CBWR) for run-to-run reproducibility; check the Intel documentation before relying on it.',
+          pushbacks: [
+            {
+              challenge: 'So your tests were wrong if they failed on a last-digit difference.',
+              answer: "Often, yes, the tolerance was tighter than the numerics justify, and the maintainers might have loosened it later. I still did not edit it, because that changes the test. I recorded the size of the difference against the tolerance and listed it as numeric tolerance in the known issues.",
+            },
+          ],
+        },
+        {
+          id: 'imc-conda-mkl-openblas-2',
+          kind: 'open',
+          bridge: 'Your notes say you aligned the backend in the Docker image. How, concretely?',
+          interviewer: 'You said you aligned the backend in the image. What did that involve?',
+          modelAnswer:
+            "I checked which backend the original era used, from the repo's environment file when it had one, and installed the same family in the image: OpenBLAS through pip wheels, or MKL through the era's Conda channel. Then I fixed the thread counts with environment variables so the summation order stayed stable. After that, the same image gave the same numbers on the machines I could compare, and for the few that still differed within tolerance I documented them.",
+          keyPoints: [
+            'Match the backend family of the project era: pip wheel (OpenBLAS) or Conda channel (MKL)',
+            'Fix thread counts: OMP_NUM_THREADS, OPENBLAS_NUM_THREADS, MKL_NUM_THREADS',
+            'Compare on two machines; document the residual',
+            '[confirm: which environments used Conda, and whether you compared two machines]',
+          ],
+          code: {
+            lang: 'dockerfile',
+            source: 'ENV OMP_NUM_THREADS=1 \\\n    OPENBLAS_NUM_THREADS=1 \\\n    MKL_NUM_THREADS=1',
+            caption: 'Illustrative: pin BLAS thread counts in the image.',
+          },
+          pushbacks: [
+            {
+              challenge: 'Single-threaded numerics hide the problem on the real machines people will run this on.',
+              answer: "That is correct, and it is a limit of the baseline. It makes the numbers repeatable, not representative of a multi-threaded run. If a test only passes single-threaded, that is worth a known-issue note so a grader does not blame a model for a thread-order difference.",
+            },
+          ],
+        },
+        {
+          id: 'imc-conda-mkl-openblas-3',
+          kind: 'mcq',
+          bridge: 'Which statement would you correct?',
+          interviewer: 'Which statement about MKL and OpenBLAS would you correct?',
+          options: [
+            { text: 'Different thread counts can change the order of summation and so the last digits', why: 'True. Parallel reductions combine partial sums in an order that depends on the thread layout.' },
+            { text: 'pip wheels of NumPy bundle OpenBLAS', why: 'True. That is why a pip install and a defaults-channel Conda install can use different backends.' },
+            { text: 'Both compute the same mathematical result, so any difference is a bug in the test', why: 'This is the statement to correct: the results agree mathematically but floating-point rounding differs, and a very tight tolerance can be the test\'s own flaw.' },
+            { text: 'Running the same container image does not fix the CPU instruction set', why: 'True. The image fixes userland; the CPU still decides which kernels a library can use.' },
+          ],
+          answerIndex: 2,
+        },
+        {
+          id: 'imc-conda-mkl-openblas-4',
+          kind: 'open',
+          bridge: 'Why would you ever choose Conda over pip for a legacy repo?',
+          interviewer: 'Why use Conda at all? Why not pip for everything?',
+          modelAnswer:
+            "Old scientific stacks often shipped as Conda packages with compiled dependencies, and some repos list an environment.yml as their only record of versions. Conda can also manage the interpreter and non-Python libraries in one environment. When the project's own CI used Conda, matching it makes my environment closer to the original. If pip with wheels gets the same result, I use pip, because it is simpler to lock and rebuild.",
+          keyPoints: [
+            'Conda covers interpreter and native libraries; environment.yml can be the version record',
+            'Match the project era when its CI used Conda',
+            'Prefer pip with wheels when it gives the same result',
+          ],
+        },
+      ],
+      takeaway: 'MKL and OpenBLAS are different implementations whose rounding differs. Match the era backend, fix thread counts, and document what still differs.',
+    },
+    {
+      id: 'imc-python2-era',
+      title: 'Python 2-era code in old repositories',
+      level: 'core',
+      setup: 'Scientific libraries from the NumPy and scikit-learn era include code that predates Python 3. The interviewer asks how far back your approach reaches.',
+      steps: [
+        {
+          id: 'imc-python2-era-1',
+          kind: 'open',
+          interviewer: 'A repo has print statements without parentheses and except Exception, e. What do you do?',
+          modelAnswer:
+            "That is Python 2 syntax, so no library pin fixes it on a Python 3 interpreter. The options are to run it on a Python 2 interpreter in an old image, or to say the repo is out of scope for a Python 3 baseline. What I would not do for a baseline is run an automatic converter, because that rewrites the code and changes what is measured. I would check the commit date and CI file first, since a repo may support both.",
+          keyPoints: [
+            'Syntax errors at import are an interpreter mismatch, not a dependency problem',
+            'Python 2 image, or mark out of scope; do not run 2to3 on a baseline',
+            'Check whether the repo already supports Python 3 at a different commit',
+            '[confirm: whether any repo you restored was Python 2 era; do not claim it otherwise]',
+          ],
+          code: {
+            lang: 'python',
+            source: "# Python 2 only\nprint \"done\"\ntry:\n    run()\nexcept Exception, e:\n    handle(e)",
+            caption: 'Illustrative Python 2 syntax that is a SyntaxError on Python 3.',
+          },
+          extra: 'Python 2 reached end of life on 1 January 2020. Old official images still exist on Docker Hub but receive no updates, so treat them like any other out-of-support test container: offline and disposable. setuptools dropped use_2to3 in version 58, so a setup.py that relies on it also needs an old setuptools.',
+          pushbacks: [
+            {
+              challenge: 'Running Python 2 in 2025 is irresponsible.',
+              answer: "For a service it would be. For a throwaway test image with no network access and no secrets, it is the only way to run that code as written. If the lab only wants Python 3 baselines, then the right outcome is to mark the repo out of scope and say why.",
+            },
+          ],
+        },
+        {
+          id: 'imc-python2-era-2',
+          kind: 'code-bug',
+          bridge: 'Show me a Python 3 failure from the same era.',
+          interviewer: 'This helper worked on Python 2 and fails on Python 3. Which line?',
+          code: {
+            lang: 'python',
+            source: `def total_by_key(rows):
+    out = {}
+    for r in rows:
+        if out.has_key(r.key):
+            out[r.key] += r.value
+        else:
+            out[r.key] = r.value
+    return out`,
+          },
+          bugLines: [4],
+          explanation: 'dict.has_key was removed in Python 3, so this raises AttributeError. The Python 3 spelling is r.key in out. It is a code issue, not an environment pin, so on a baseline it means the repo targets Python 2 or an older Python 3 era.',
+          fixedSource: `def total_by_key(rows):
+    out = {}
+    for r in rows:
+        if r.key in out:
+            out[r.key] += r.value
+        else:
+            out[r.key] = r.value
+    return out`,
+        },
+        {
+          id: 'imc-python2-era-3',
+          kind: 'open',
+          bridge: 'Where is the line between an environment problem and a code problem?',
+          interviewer: 'How do you decide whether a failure is an environment problem you can pin away, or a code problem you cannot?',
+          modelAnswer:
+            "I ask whether some set of released versions makes it pass without touching the repo. An AttributeError on np.int goes away with an older NumPy, so that is environment. A SyntaxError from Python 2 code goes away with an older interpreter, still environment. A genuine bug that no version combination fixes is a code problem, and so is a test that needs the internet. Those are the ones I document as known issues.",
+          keyPoints: [
+            'Test: does some released-version combination fix it without edits?',
+            'Environment: removed aliases, old interpreter, build toolchain',
+            'Code or external: real bugs, network dependence, hardware assumptions',
+          ],
+          pushbacks: [
+            {
+              challenge: 'That boundary is blurry. A removed alias is also just old code.',
+              answer: "It is blurry, I agree. The practical test is the goal: if the version change reproduces the authors' conditions, I count it as environment. If I would need to edit the code to make it pass, I count it as code and leave it. Someone with a different goal could draw the line elsewhere.",
+            },
+          ],
+        },
+      ],
+      takeaway: 'Syntax-level breakage is an interpreter mismatch. Pin an old interpreter or mark the repo out of scope; never auto-convert a baseline.',
+    },
+    {
+      id: 'imc-repo-choice-effort',
+      title: 'How repos were chosen and how long a restoration took',
+      level: 'warmup',
+      setup: 'Practical questions the sources do not answer. The interviewer wants specifics you cannot invent.',
+      steps: [
+        {
+          id: 'imc-repo-choice-effort-1',
+          kind: 'open',
+          interviewer: 'How were the repositories chosen, you or the project?',
+          modelAnswer:
+            "I can't go into how the project built its list. What I can say is what made a repo workable: public history, a real test suite, and enough CI or setup files to date it. A repo with none of those is slow to restore because you are guessing the era. I can talk about what makes a repo restorable in detail.",
+          keyPoints: [
+            'Do not claim you chose them or that they were assigned; the sources do not say',
+            '[confirm: whether you chose repos or they were assigned; check the NDA before saying so]',
+            'Workable repo: public history, tests, CI or setup files for dating',
+          ],
+          pushbacks: [
+            {
+              challenge: 'You cannot even say whether you picked them. That seems like something you would remember.',
+              answer: "I remember it. It sits under the project terms, so I won't describe how the list was built. Ask me what makes a repo restorable and I can answer that in detail.",
+            },
+          ],
+        },
+        {
+          id: 'imc-repo-choice-effort-2',
+          kind: 'open',
+          bridge: 'How long did one restoration take?',
+          interviewer: 'How long did a restoration take, on average?',
+          modelAnswer:
+            "I didn't time them, so I won't give you an average. What I can tell you is what drove the time: how many layers of errors there were, and whether a compiled extension was involved, because every rebuild of a Cython extension costs minutes. A repo with a clear CI config went much faster than one where I had to find the era from dates.",
+          keyPoints: [
+            'No invented duration; say you did not time them [confirm: whether you tracked time]',
+            'Drivers: layers of errors, compiled extensions, quality of CI or setup files',
+            'Improvement to propose: log time per repo next time',
+          ],
+          extra: 'If the contract was paid per task, do not mix pay and effort into this answer. Keep to the technical drivers. A recorded time per repo would also tell the lab which repo types are expensive, which is the kind of data to propose if asked about scaling.',
+          pushbacks: [
+            {
+              challenge: 'Not timing your own work is sloppy.',
+              answer: "It is a gap and I would fix it: a line per attempt with the change and the outcome gives you both time and a record of what you tried. I did not keep that record in a form I can quote, so I won't pretend to have one.",
+            },
+          ],
+        },
+        {
+          id: 'imc-repo-choice-effort-3',
+          kind: 'oneword',
+          bridge: 'Quick, which file would you read first to date a repo?',
+          interviewer: 'Name a file in a legacy repo that lists the Python versions its authors tested against.',
+          accepted: ['tox.ini', '.travis.yml', 'travis', 'setup.py', 'ci config', 'appveyor.yml', 'tox'],
+          explanation: 'tox.ini and CI files such as .travis.yml or appveyor.yml list the interpreter and library versions the authors tested; setup.py classifiers and python_requires give a weaker hint. Your source names tox.ini, .travis.yml, appveyor.yml, setup.py, requirements.txt and environment.yml.',
+        },
+      ],
+      takeaway: 'Do not invent how repos were chosen or how long restorations took. Describe what makes a repo restorable and what drives the effort.',
+    },
+    {
+      id: 'imc-llm-help',
+      title: 'Did you use an AI assistant yourself?',
+      level: 'core',
+      setup: 'An interviewer at an AI-adjacent company will ask whether you used LLMs while doing LLM-evaluation work. Your sources do not say either way.',
+      steps: [
+        {
+          id: 'imc-llm-help-1',
+          kind: 'open',
+          interviewer: 'You were evaluating coding models. Did you use an AI assistant yourself while restoring the environments?',
+          modelAnswer:
+            "What decided anything was the test run and the clean rebuild, not who suggested the fix. Any suggestion, from a colleague, a search result or a model, was a hypothesis I checked against the suite. And the rubric scoring was my own judgement, written down with evidence from the diff and the run, so that someone else could audit it.",
+          keyPoints: [
+            'Facts to fill in: [confirm: whether you used an LLM assistant during restoration, and for what]',
+            'If yes: say so first, name what for (reading tracebacks, drafting a Dockerfile) and that the suite verified it',
+            'If no: say no, then add that you would use one as a proposer inside a verifier loop',
+            'Scoring was your judgement with written evidence (resume and source)',
+          ],
+          extra: 'The question tests honesty more than tooling. An engineer who says they used an assistant and kept the test run as the arbiter is credible; one who claims they used nothing, on remote and unsupervised work, invites a follow-up they cannot survive. Also check your contract: some evaluation work forbids using models on task content.',
+          pushbacks: [
+            {
+              challenge: 'You have not actually said whether you used one.',
+              answer: "That was not meant to dodge. The short version is that whatever suggested a change, a person, a search result or a model, the suite and a clean rebuild decided whether it stayed. If you want the tool-by-tool answer, I will give it straight.",
+            },
+          ],
+        },
+        {
+          id: 'imc-llm-help-2',
+          kind: 'open',
+          bridge: 'Could a model have done the restoration for you?',
+          interviewer: 'Could a model have done the restoration instead of you? Where would it have failed?',
+          modelAnswer:
+            "It could propose pins from a traceback, and often correctly for the common aliases. Where it would struggle is the judgement: dating a codebase from sparse evidence, deciding that a failure is inherent and should stay failing, and not editing the repo to make it green. A model that fixes the code to get tests passing is the exact behaviour I was grading. So I would use it as a proposer and keep the test run as the verifier.",
+          keyPoints: [
+            'Proposer, not decider; the suite and clean rebuild verify',
+            'Risk: a model edits repo code to go green, which defeats a baseline',
+            'Judgement tasks: dating, classification of inherent versus environment',
+          ],
+          pushbacks: [
+            {
+              challenge: 'You are describing your job as a thing a model could soon do. Why should I hire you?',
+              answer: "Parts of it, yes, the mechanical loop. What I'd bring is the verification: knowing what a clean rebuild proves, what a pass rate does not, and when to leave a failure failing. Those are the parts a pipeline needs a person to define.",
+            },
+          ],
+        },
+        {
+          id: 'imc-llm-help-3',
+          kind: 'open',
+          bridge: 'Do you use AI tools in your day-to-day engineering now?',
+          interviewer: 'Do you use AI tools when you write code now, and how do you keep that honest?',
+          modelAnswer:
+            "Yes, and I keep it simple: I own whatever I commit. I write the failing test first, let a tool propose code, read the diff the way I would read a colleague's, and run the checks myself. I do not paste output I cannot explain. When a commit was substantially assisted, I say so if asked, and my git history can show it.",
+          keyPoints: [
+            'Ownership: you can explain every line you commit',
+            'Tests and checks are yours, not the tool\'s claim of success',
+            'Consistent with AstriX commits that carry Claude co-author trailers; do not contradict them',
+            '[confirm: your actual workflow and which tools you use]',
+          ],
+        },
+      ],
+      takeaway: 'Answer the AI-assistance question before it becomes a trap: state yes or no, name what the test run decided, and keep the scoring as your own judgement.',
+    },
+    {
+      id: 'imc-verify-starting-rate',
+      title: 'How you measured the 30-40% starting figure',
+      level: 'deep',
+      setup: 'The final number gets the attention, but the starting number is where a careful interviewer finds the weakness.',
+      steps: [
+        {
+          id: 'imc-verify-starting-rate-1',
+          kind: 'open',
+          interviewer: 'Walk me through how you measured the thirty to forty percent you started from.',
+          modelAnswer:
+            "Passed tests over collected tests, on the fixed commit, before I changed any pin. The weakness is collection: when an import error stops a test file from loading, those tests never enter the count, so the starting denominator is smaller than the real suite. That is why the resume says roughly thirty to forty percent and gives a range, not a precise figure.",
+          keyPoints: [
+            'Passed over collected, fixed commit, before any change',
+            'Collection errors remove whole files from the denominator',
+            'Hence a range, not a precise starting number',
+            '[confirm: how you counted at the start; whether collection errors were counted separately]',
+          ],
+          code: {
+            lang: 'bash',
+            source: 'pytest --collect-only -q 2>&1 | tail -n 5          # tests collected, files with errors\npytest -q --continue-on-collection-errors -rfE | tail -n 5',
+            caption: 'Illustrative: pytest --continue-on-collection-errors keeps going past files that fail to import so the rest are counted.',
+          },
+          extra: 'A stricter way to get the true denominator would be to count test functions statically, for example by walking the AST of each test file, but you did not necessarily do that and should not claim it. After restoration, the collected count rises as files start importing, so the same suite can look larger at the end than at the start.',
+          pushbacks: [
+            {
+              challenge: 'So the starting figure is not comparable to the final one, and your improvement claim is overstated.',
+              answer: "Partly, yes. The final number is the more reliable one, because by then the suite collects fully. The start is approximate, and the improvement is real in direction but I would not defend the size to the decimal. That is why I give a range and not a point.",
+            },
+          ],
+        },
+        {
+          id: 'imc-verify-starting-rate-2',
+          kind: 'mcq',
+          bridge: 'Which of these inflates the improvement?',
+          interviewer: 'Which practice would exaggerate the improvement from the starting rate to the final rate?',
+          options: [
+            { text: 'Running the baseline with --continue-on-collection-errors and reporting errors as failures', why: 'This is the cautious approach: files that fail at import are visible, not silently dropped.' },
+            { text: 'Taking the starting rate over only the tests that collected, while the final rate is over a fully collected suite', why: 'This inflates the gain, because the starting figure leaves out files that could not even be imported.' },
+            { text: 'Using the same commit for both measurements', why: 'This is what makes the comparison fair.' },
+            { text: 'Reporting skipped tests separately from passes', why: 'Separate reporting is honest, not inflating.' },
+          ],
+          answerIndex: 1,
+        },
+        {
+          id: 'imc-verify-starting-rate-3',
+          kind: 'open',
+          bridge: 'Give me the number you would defend.',
+          interviewer: 'If I made you pick one number you would defend with certainty, which is it and why?',
+          modelAnswer:
+            "The final pass rate per library, defined as passed over collected on a clean rebuild, with the known-issues list explaining the rest. I can show how it was counted and rerun it. The starting figure I would give as a range and say it is approximate, because the denominator moved as files began to import.",
+          keyPoints: [
+            'Defend the final per-library rate on a clean rebuild with its known-issues list',
+            'Give the start as an approximate range',
+            'Say the definition before the number',
+          ],
+        },
+      ],
+      takeaway: 'The starting number is approximate because import errors shrink the denominator. Defend the final figure and call the start a range.',
     },
   ],
 }

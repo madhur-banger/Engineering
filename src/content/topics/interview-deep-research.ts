@@ -18,7 +18,7 @@ export const topic: Topic = {
           id: 'idr-explain-project-1',
           kind: 'open',
           interviewer: 'Explain the project to me end to end: what it does, the components, and how a request flows through it.',
-          modelAnswer: `It is a research agent exposed as a web service. You send it a question and it returns a report where every citation is a URL the agent really retrieved. It is a portfolio project, so the users are whoever calls the API, and I do not claim real traffic.\n\nThere are two layers. The service is FastAPI: it validates the query, checks the API key, applies a rate limit and a per-key concurrency cap, registers the run, hands it to a thread pool and answers 202 with a thread id. The brain is a LangGraph state machine that runs in that worker thread: an input guard, a planner that splits the question into three to five subtasks, an optional human approval gate, parallel ReAct researchers with a web search tool, a critic that decides whether to loop, a synthesizer that writes a structured report, and an output guard that checks the citations and scans the content.\n\nState lives in a checkpointer, SQLite by default or Postgres, written after every step, and a job registry, in memory or Redis, that says whether the run is live. If the process dies, a fresh one resumes the same thread id from the last checkpoint. The client polls GET on the thread id for status and the report. Around it are logs, OpenTelemetry traces and Prometheus metrics, and an offline simulation harness that fakes the model and search but runs the real graph, which is how I measured failure behaviour, and those numbers are all simulated.`,
+          modelAnswer: `It is a research agent behind a web service. You POST a question and get back a report where every citation is a URL the agent actually retrieved. FastAPI validates, authenticates and rate-limits the request, queues the run on a thread pool and answers 202 with a thread id. In the worker, a LangGraph graph runs: input guard, planner, optional approval, parallel ReAct researchers with web search, a critic that decides whether to loop, a synthesizer, and an output guard that checks citations. State is checkpointed in SQLite or Postgres after every step, with a job registry in memory or Redis for live status, so a crashed run resumes on its thread id. The client polls GET. It has no real users, and my numbers are simulated.`,
           keyPoints: [
             'Purpose, then two layers: FastAPI service and LangGraph graph',
             'Request path: validate, auth, rate limit, concurrency cap, register, executor, 202',
@@ -27,17 +27,17 @@ export const topic: Topic = {
             'Say simulated about every number; no users or deployment claimed',
             '[confirm: your role and whether any real deployment exists; the source states none]',
           ],
-          extra: `Anchors from the source: api.py (create_api, _run_graph), graph.py (build_graph, routers), nodes/ for each stage, persistence.py (checkpointer), job_registry.py, security.py, observability.py, metrics.py, evals/simulation.py. Docker Compose adds Postgres 16, Redis 7, Jaeger, Prometheus and Grafana. If you only have 90 seconds, drop the observability sentence first.`,
+          extra: `If pushed: logs, OpenTelemetry traces and Prometheus metrics hang off the service, and an offline simulation harness fakes the model and search but runs the real graph; that is where every failure-behaviour number comes from, all simulated. Anchors from the source: api.py (create_api, _run_graph), graph.py (build_graph, routers), nodes/ for each stage, persistence.py, job_registry.py, security.py, observability.py, metrics.py, evals/simulation.py. Docker Compose adds Postgres 16, Redis 7, Jaeger, Prometheus and Grafana.`,
           pushbacks: [
-            { challenge: `That was a lot of boxes. If you had to name the one idea that holds it together, what is it?`, answer: `Autonomy inside, determinism around it. The researchers and the critic are the open-ended parts, and everything that protects cost and trust, the caps, the budget guard, the retry classifier and the citation check, is plain code that a model cannot talk its way past.` },
+            { challenge: `That was a lot of boxes. If you had to name the one idea that holds it together, what is it?`, answer: `The model decides in two places, the researchers' search loop and the critic's decision to loop again. Everything that protects cost and trust, the caps, the budget guard, the retry classifier and the citation check, is plain code, so a bad model output cannot switch it off.` },
           ],
         },
         {
           id: 'idr-explain-project-2',
           kind: 'open',
-          bridge: 'Follow-up: trace one run in detail.',
+          bridge: 'Trace one run in detail.',
           interviewer: 'Trace one specific run for me, from the POST to the report, including a crash and resume.',
-          modelAnswer: `Say I POST a question. Pydantic accepts it, the key and rate limit pass, and I get back 202 with a thread id. In a worker thread the graph starts. The input guard, a cheap classifier, says the query is in scope. The planner returns, say, four subtasks, and the approval node, if human approval is on, pauses with interrupt: the state is checkpointed and the run shows as interrupted with the plan. I post approve to the resume endpoint, and the node restarts from the top and now gets the decision.\n\nFour researcher branches run in parallel, each a ReAct loop calling web search, returning findings with a claim and a source URL. The reducers merge them, and the critic says sufficient or lists gaps. If it is sufficient, the synthesizer writes the report and the output guard checks every URL against the retrieved set.\n\nNow the crash. If the process dies during the synthesizer, the last committed checkpoint holds everything up to the critic. A new process invokes the same thread id with no input, only the synthesizer reruns, and the report completes. In my simulation, a crash resume re-executed about a third of a full run's calls on average, which is simulated, 1,000 seeded runs.`,
+          modelAnswer: `I POST a question, get 202 and a thread id, and the graph starts in a worker thread. The input guard says it is in scope, the planner returns four subtasks, and if approval is on, the run pauses with interrupt and shows as interrupted until I post approve to the resume endpoint. Four researchers run in parallel, the reducers merge their findings, the critic says sufficient, the synthesizer writes, and the output guard checks each URL against what was retrieved. If the process dies in the synthesizer, a new process invokes the same thread id and only the synthesizer reruns; in my simulated runs a resume repeated about a third of a full run's calls.`,
           keyPoints: [
             'POST, 202, thread_id, worker thread',
             'input_guard, planner, approval interrupt, resume with approve',
@@ -59,9 +59,9 @@ export const topic: Topic = {
         {
           id: 'idr-explain-project-3',
           kind: 'open',
-          bridge: 'Follow-up on that: what is stored where?',
+          bridge: 'Okay. What is stored where?',
           interviewer: 'Now the state view: what is stored where, what is only in memory, and what happens on a crash or a retry?',
-          modelAnswer: `There are four places. The graph state, the query, subtasks, accumulated findings, the call count and iteration count, the report and the guardrail flags, is checkpointed after every superstep under the thread id, in SQLite by default or Postgres. That is the source of truth for results and for resume.\n\nThe job registry holds live status, running, interrupted, completed or error. It is in memory by default and Redis when a Redis URL is set, with a 24 hour expiry. The status endpoint merges it with the checkpoint, and if the registry has no record after a restart it infers the state from the checkpoint. The rate limiter and the per-key concurrency counter also live in memory or Redis, though the concurrency counter is in-process today. And the search cache is in memory with a 900 second TTL.\n\nOn a transient model error, the node's retry policy reruns just that node. On a process crash, the registry is lost if it was in memory, but the checkpoint survives, so the run can resume.`,
+          modelAnswer: `Four places. Graph state, meaning the query, subtasks, findings, call counts, report and flags, is checkpointed after every step under the thread id, in SQLite or Postgres; that is the source of truth. The job registry holds live status, in memory or Redis with a 24-hour expiry, and after a restart the status endpoint infers state from the checkpoint. Rate limits live in memory or Redis, but the per-key concurrency counter is in-process today. The search cache is in memory with a 900-second TTL. A transient model error reruns just that node; a crash resumes from the checkpoint.`,
           keyPoints: [
             'Checkpoint: graph state per thread_id, durable',
             'Registry: live status, memory or Redis with 24 h expiry',
@@ -73,22 +73,22 @@ export const topic: Topic = {
         {
           id: 'idr-explain-project-4',
           kind: 'mcq',
-          bridge: 'Follow-up on that: check the order.',
+          bridge: 'Check the order.',
           interviewer: 'Which sequence matches the order the graph runs the stages on a clean first pass?',
           options: [
-            { text: 'input_guard, planner, approval, researchers, critic, synthesizer, output_guard', why: 'Correct. The guard comes first, the human gate sits after planning and before the fan-out, and the output guard verifies after writing.' },
-            { text: 'planner, researchers, input_guard, critic, output_guard, synthesizer', why: 'The input guard runs first to avoid spend, and the output guard must come after the synthesizer, not before.' },
             { text: 'input_guard, researchers, planner, approval, synthesizer, critic', why: 'The planner produces the subtasks the researchers run on, and the critic comes before the synthesizer.' },
+            { text: 'planner, researchers, input_guard, critic, output_guard, synthesizer', why: 'The input guard runs first to avoid spend, and the output guard must come after the synthesizer, not before.' },
+            { text: 'input_guard, planner, approval, researchers, critic, synthesizer, output_guard', why: 'Correct. The guard comes first, the human gate sits after planning and before the fan-out, and the output guard verifies after writing.' },
             { text: 'approval, input_guard, planner, critic, researchers, output_guard', why: 'Approval needs a plan to approve, so it follows the planner.' },
           ],
-          answerIndex: 0,
+          answerIndex: 2,
         },
         {
           id: 'idr-explain-project-5',
           kind: 'open',
-          bridge: 'Follow-up on that: the architecture, the weak spot, and scale.',
+          bridge: 'Right. The architecture, the weak spot, and scale.',
           interviewer: 'Draw the architecture on the whiteboard and tell me the weakest part and how it scales.',
-          modelAnswer: `I would draw the client calling the FastAPI box, which submits to a thread pool, whose workers run the graph. Below that the graph's stages, to its right the LLM provider and the search tool, and beneath it the checkpointer and registry, with logs, traces and metrics hanging off the side.\n\nThe weakest part is that I have no live quality evidence: the eval set is eight cases and every number I quote is simulated, so it speaks about failure behaviour and not quality. Engineering-wise, the per-key concurrency tracker is in-process, there is no idempotency key, and retrieved web text is not delimited against prompt injection.\n\nFor scale, the thread pool breaks first, because each run holds a worker through every model wait. With Postgres and Redis I can run several replicas, but past that I would put a queue between the API and the workers and move the concurrency counter to Redis.`,
+          modelAnswer: `I would draw the client, then FastAPI submitting to a thread pool, the workers running the graph, the model provider and search tool on one side, the checkpointer and registry underneath, and logs, traces and metrics off to the side. The weakest part is that I have no live quality evidence: eight eval cases, and every number I quote is simulated, so it shows failure behaviour, not quality. The engineering gaps are the in-process concurrency tracker, no idempotency key and undelimited retrieved text. For scale, the thread pool breaks first, since each run holds a worker through every model wait. Postgres and Redis allow replicas; past that I would put a queue between the API and the workers.`,
           keyPoints: [
             'Whiteboard: client, FastAPI, thread pool, graph, provider and search, checkpointer and registry, observability',
             'Weakest: no live quality evidence; 8 eval cases; all numbers simulated',
@@ -102,7 +102,7 @@ export const topic: Topic = {
             caption: 'Whiteboard diagram condensed from the source (Part 2.2). Redraw it from memory in about a minute.',
           },
           pushbacks: [
-            { challenge: `You say the weakest part is evidence. Is that not just an excuse for not running it with a real key?`, answer: `It is a real gap, and I would rather name it than hide it. The live eval harness exists and needs a key. What I will not do is quote a simulated number as quality, so until I have a live run I describe the system's failure behaviour and the design, and I say what I would measure first.` },
+            { challenge: `You say the weakest part is evidence. Is that not just an excuse for not running it with a real key?`, answer: `Partly, yes: the live eval harness exists and I have not run it, so I have no quality number. Until I do, I describe failure behaviour and design, and I do not quote a simulated figure as quality. The first thing I would run is the eight cases against a real model with a single-shot baseline.` },
           ],
         },
       ],
@@ -118,7 +118,7 @@ export const topic: Topic = {
           id: 'idr-pitch-1',
           kind: 'open',
           interviewer: 'Tell me about the Deep Research Agent project on your resume.',
-          modelAnswer: `It is a research agent that takes a question, plans three to five subtasks, researches them in parallel with web search, has a critic decide whether the evidence is good enough, and then writes a report where every citation has to be a URL the researchers really retrieved.\n\nIt is a LangGraph state machine behind a FastAPI service. A run is checkpointed after every step, so it survives a crash and can pause for a human to approve the plan. There is auth, rate limiting, a call budget, traces and Prometheus metrics.\n\nThe part I am proudest of is that I built an offline simulation harness, with fake models and fake search but the real graph, so I could measure failure behaviour. It found three real weaknesses: a citation gate that let an invented URL through, a budget cap that every adversarial run overshot, and a PII scanner that flagged cited URLs. I fixed all three.`,
+          modelAnswer: `It is a research agent. You give it a question, it plans three to five subtasks, researches them in parallel with web search, a critic decides whether the evidence is enough, and the report's citations have to be URLs the researchers really retrieved. It is a LangGraph state machine behind FastAPI, checkpointed after every step so it survives a crash and can pause for human approval. The part I would point at is an offline simulation harness with fake models and search but the real graph. It found three real weaknesses: a citation gate that passed an invented URL, a budget cap every adversarial run overshot, and a scanner that flagged cited URLs. I fixed all three.`,
           keyPoints: [
             'Pipeline in one breath: guard, plan, approve, parallel research, critic loop, synthesize, verify citations',
             'LangGraph plus FastAPI, checkpointed, with a human gate',
@@ -128,13 +128,13 @@ export const topic: Topic = {
           ],
           extra: `The nodes in order: input_guard (cheap classifier, refuses out-of-scope or unsafe queries before spend), planner (structured Plan, 3-5 subtasks), approval (interrupt, first pass only), researcher x N (Send fan-out), critic (Assessment), synthesizer (CitedReport), output_guard (citation check plus content scan, no LLM). Draw it from memory in under a minute; interviewers often ask you to.`,
           pushbacks: [
-            { challenge: `That is a diagram of every LangChain tutorial. What is actually yours?`, answer: `Fair. The graph shape is the common pattern. What is mine is what sits around it: a citation gate that is plain code, a projection-based budget guard, a single retry layer, and the offline harness that measured all of them. I can show the three bugs the harness found, which is the part a tutorial does not have.` },
+            { challenge: `That is a diagram of every LangChain tutorial. What is actually yours?`, answer: `The graph shape is the standard pattern. What is mine is what sits around it: a citation gate that is plain code, a projection-based budget guard, a single retry layer, and the harness that measured them. The three bugs it found are the part a tutorial does not have.` },
           ],
         },
         {
           id: 'idr-pitch-2',
           kind: 'open',
-          bridge: 'Follow-up: you could have written one agent with tools.',
+          bridge: 'You could have written one agent with tools.',
           interviewer: 'Why a graph with all those nodes? Why not one ReAct agent with a search tool?',
           modelAnswer: `A single agent gives me nowhere to put a deterministic check. In the graph I get control points: a budget guard between research loops, a human gate before the expensive fan-out, and a citation verifier after the writer that is plain code, not another model.\n\nEach node is also testable on its own and can use the cheapest model that is adequate for it. The planner and writer need quality; the guard and critic are closer to classification.\n\nThe cost is real: more moving parts, and I am coupled to LangGraph. For a short task with one or two tools I would just use ReAct.`,
           keyPoints: [
@@ -145,7 +145,7 @@ export const topic: Topic = {
           ],
           extra: `Source anchor: route_after_critic in graph.py stops on any of three conditions. A single ReAct agent can still be wrapped with a step limit, but you lose the places to put a human gate between planning and fan-out or a verifier after writing.`,
           pushbacks: [
-            { challenge: `Honestly this sounds over-engineered for a research task.`, answer: `It can be, and for a short task with one or two tools I would use plain ReAct. I chose the graph because I wanted deterministic checks between model steps: a budget, a human gate and a citation verifier. If those were not requirements, the simplicity argument would win.` },
+            { challenge: `This sounds over-engineered for a research task.`, answer: `For this task size, yes, some of it is. A single ReAct agent with search would produce a report with far less code. What the graph buys is the budget guard, the human gate and the citation verifier. If you do not need those, I would not build it, and I would not claim the graph is necessary.` },
           ],
           code: { lang: 'python', source: `# graph.py:52 (stop on ANY of: sufficient, iteration cap, budget)
 if state.get("_sufficient") or state["iterations"] >= settings.max_research_iterations or budget_spent:
@@ -155,13 +155,13 @@ return "planner"`, caption: `Real routing from the source (graph.py:52 on branch
         {
           id: 'idr-pitch-3',
           kind: 'open',
-          bridge: 'Follow-up on that: where is it actually autonomous?',
+          bridge: 'Fine. Where is it actually autonomous?',
           interviewer: 'Which parts of this are actually the model deciding things, and which parts are your code?',
-          modelAnswer: `The model decides in two places. Inside each researcher, a ReAct loop chooses what to search and when it has enough. And the critic decides whether the evidence is sufficient and what is missing, which controls whether we loop.\n\nEverything else is bounded on purpose: the planner returns a typed plan, the routing between nodes is ordinary Python functions, the iteration cap and call budget are code, and the citation check is an exact string comparison. So the autonomy is in the open-ended parts and the safety is in the deterministic parts around them.`,
+          modelAnswer: `The model decides in two places. Inside each researcher, a ReAct loop chooses what to search and when it has enough. And the critic decides whether the evidence is sufficient and what is missing, which controls whether we loop.\n\nEverything else is bounded on purpose: the planner returns a typed plan, the routing between nodes is ordinary Python functions, the iteration cap and call budget are code, and the citation check is an exact string comparison. So the model-driven parts are the open-ended ones, and the checks around them are ordinary code.`,
           keyPoints: [
             'Autonomous: researcher tool loop and the critic loop decision',
             'Bounded: typed plan, Python routers, caps, budget, citation check',
-            'The design idea: model autonomy inside, deterministic guard rails outside',
+            'Model decides in the researchers and the critic; caps and checks are plain code',
           ],
           extra: `Autonomy ladder worth knowing: a fixed pipeline, a workflow with routing, and an agent that decides its own steps. Here the researchers sit at the third rung, the critic at the second, everything else at the first.`,
         },
@@ -176,9 +176,9 @@ return "planner"`, caption: `Real routing from the source (graph.py:52 on branch
         {
           id: 'idr-pitch-5',
           kind: 'open',
-          bridge: 'Follow-up on that: here is the skeptical version.',
+          bridge: 'Hm. Here is the skeptical version.',
           interviewer: 'Is this really multi-agent, or is it a pipeline of prompts with a loop around it?',
-          modelAnswer: `Honestly, it is closer to an orchestrated workflow with a few agentic parts than to free-form agents talking to each other. Only the researchers are real agents, in the sense of a tool loop. The planner, critic and writer are single structured-output model calls.\n\nI call it multi-agent because they are separate roles with separate models and prompts that coordinate through typed shared state, not chat messages. That is a deliberate choice: shared state with reducers is easy to test and to checkpoint. If an interviewer wants a stricter definition, I am happy to say it is a multi-role workflow.`,
+          modelAnswer: `It is closer to an orchestrated workflow with a few agentic parts than to free-form agents talking to each other. Only the researchers are real agents, in the sense of a tool loop. The planner, critic and writer are single structured-output model calls. I call it multi-agent because they are separate roles with separate models and prompts that coordinate through typed shared state, not chat messages, which is easy to test and to checkpoint. If you want a stricter definition, multi-role workflow is accurate.`,
           keyPoints: [
             'Concede the definition: only the researchers run an open tool loop',
             'Roles coordinate through typed state, not free-form messages, on purpose',
@@ -220,7 +220,7 @@ graph.invoke(None, config)  # None input: continue from the last checkpoint`, ca
         {
           id: 'idr-resume-words-2',
           kind: 'mcq',
-          bridge: 'Follow-up: pick the claim you would be wrong to make.',
+          bridge: 'Pick the claim you would be wrong to make.',
           interviewer: 'Which of these would be wrong to claim about your durable runs?',
           options: [
             { text: 'A crashed run can resume from the last checkpoint on the same thread id.', why: 'True: that is the purpose of the checkpointer and what the 886-crash simulation exercised.' },
@@ -233,7 +233,7 @@ graph.invoke(None, config)  # None input: continue from the last checkpoint`, ca
         {
           id: 'idr-resume-words-3',
           kind: 'open',
-          bridge: 'Follow-up on that: now the next phrase, parallel ReAct workers.',
+          bridge: 'Okay. Now the next phrase, parallel ReAct workers.',
           interviewer: 'You wrote parallel ReAct workers. What is ReAct, and what is parallel about it?',
           modelAnswer: `ReAct is a loop where the model alternates reasoning with tool calls: it decides to search, reads the result, decides whether to search again, and stops when it can answer. Each of my researchers is one such loop with a single web search tool, and it returns structured findings, each with a claim and a source URL.\n\nParallel means the planner produces three to five subtasks and the graph fans out one researcher per subtask at the same time. They share nothing while running; their findings are merged afterwards by a reducer that concatenates the lists.`,
           keyPoints: [
@@ -260,7 +260,7 @@ return create_agent(get_model("researcher"), tools=[web_search],
         {
           id: 'idr-resume-words-5',
           kind: 'open',
-          bridge: 'Follow-up on that: the question under the question.',
+          bridge: 'Right. The question under the question.',
           interviewer: 'Is it deployed? Did you build it alone? How long did it take, and who uses it?',
           modelAnswer: `It is a project, not a production service. There is a Docker Compose setup with Postgres, Redis, Jaeger, Prometheus and Grafana, and a CI workflow, but I do not have a deployment target or real users, and I will not imply otherwise. Every metric I quote is from an offline simulation and is labelled that way.\n\nWhat I can do is walk through any part of the design and the measurements line by line, including what each number does and does not prove.`,
           keyPoints: [
@@ -297,19 +297,19 @@ return create_agent(get_model("researcher"), tools=[web_search],
         {
           id: 'idr-trivia-2',
           kind: 'mcq',
-          bridge: 'Follow-up: acronym check.',
+          bridge: 'Acronym check.',
           interviewer: 'What does ReAct stand for in the agent literature?',
           options: [
-            { text: 'Reasoning and Acting, interleaving thoughts with tool calls', why: 'Correct. The ReAct paper interleaves reasoning traces with actions so tool results feed the next reasoning step.' },
             { text: 'Reactive Components, the front-end library', why: 'That is React the UI library, unrelated to the agent pattern despite the similar spelling.' },
+            { text: 'Reasoning and Acting, interleaving thoughts with tool calls', why: 'Correct. The ReAct paper interleaves reasoning traces with actions so tool results feed the next reasoning step.' },
             { text: 'Retrieve, Embed, Answer, Cache, Tokenize', why: 'Not a thing; it just resembles a retrieval pipeline.' },
           ],
-          answerIndex: 0,
+          answerIndex: 1,
         },
         {
           id: 'idr-trivia-3',
           kind: 'open',
-          bridge: 'Follow-up on that: what is a state machine and why does it help?',
+          bridge: 'Fine. What is a state machine and why does it help?',
           interviewer: 'LangGraph is described as a state machine. What does that mean and why does it matter for an agent?',
           modelAnswer: `A state machine is a fixed set of nodes, a shared state object, and rules for which node runs next given the state. In LangGraph each node reads the state and returns updates, and edges, some conditional, decide the next node.\n\nIt matters because the flow is explicit and inspectable: I can unit test a router as a pure function on a dictionary, checkpoint the state between steps, and put a cap on loops. A free-form agent loop hides all of that inside the model's decisions.`,
           keyPoints: [
@@ -335,7 +335,7 @@ return create_agent(get_model("researcher"), tools=[web_search],
         {
           id: 'idr-trivia-5',
           kind: 'open',
-          bridge: 'Follow-up on that: the trap.',
+          bridge: 'Hm. The trap.',
           interviewer: 'What is a superstep, and is a checkpoint written in the middle of a node?',
           modelAnswer: `A superstep is one round of the graph: all the nodes that are ready run, possibly in parallel, and their updates are applied together through the reducers. LangGraph writes a checkpoint at the boundary between supersteps.\n\nSo no, nothing is saved in the middle of a node. If a node dies after three of its four model calls, none of those three are saved, and a resumed run repeats all four. That is why I say calls are at-least-once, and why anything with side effects would need an idempotency key.`,
           keyPoints: [
@@ -345,7 +345,7 @@ return create_agent(get_model("researcher"), tools=[web_search],
             'Side effects need idempotency keys',
           ],
           pushbacks: [
-            { challenge: `If checkpoints do not stop repeats, what is the point of them?`, answer: `They bound the repeat. Without them a crash restarts the whole run; with them only the failed node and unfinished siblings repeat. In my simulation that was about 33% of a full run's calls on average, so about 67% saved, simulated.` },
+            { challenge: `If checkpoints do not stop repeats, what is the point of them?`, answer: `They bound the repeat. Without a checkpoint a crash restarts the whole run; with one only the failed node repeats, which in my simulation was about 33% of a full run's calls on average, simulated.` },
           ],
           code: { lang: 'python', source: `# state.py:20
 class ResearchState(TypedDict, total=False):
@@ -384,7 +384,7 @@ def route_to_researchers(state) -> list[Send]:
         {
           id: 'idr-workers-2',
           kind: 'code-fill',
-          bridge: 'Follow-up: show me the router.',
+          bridge: 'Show me the router.',
           interviewer: 'Fill in the blanks of the routing function that creates the branches.',
           lang: 'python',
           template: `def route_to_researchers(state) -> list[___]:\n    return [Send("researcher", {"subtasks": [task], "findings": []})\n            for task in state["___"]]`,
@@ -394,9 +394,9 @@ def route_to_researchers(state) -> list[Send]:
         {
           id: 'idr-workers-3',
           kind: 'open',
-          bridge: 'Follow-up on that: why do you need the reducer?',
+          bridge: 'Okay. Why do you need the reducer?',
           interviewer: 'Two researchers finish in the same superstep and both return findings. What happens, and what if there were no reducer?',
-          modelAnswer: `With the add reducer, the two lists are concatenated and the two call counts are summed, so the critic sees both researchers' evidence. That is why findings and llm_calls are annotated with operator.add.\n\nWithout a reducer, two parallel writes to the same key in one step have no defined merge. As far as I know current LangGraph raises an invalid update error rather than silently picking one, and the old mental model is that one writer would win and the other branch's work would vanish. Either way it is a bug, and the reducer is what makes the fan-out correct.`,
+          modelAnswer: `With the add reducer, the two lists are concatenated and the two call counts are summed, so the critic sees both researchers' evidence. That is why findings and llm_calls are annotated with operator.add. Without a reducer, two parallel writes to the same key in one superstep are an error: LangGraph raises an invalid update error telling you to use an Annotated key. In the older mental model the last writer wins and the other branch's work vanishes. Either way it is a bug, and the reducer is what makes the fan-out correct.`,
           keyPoints: [
             'add concatenates lists and sums ints: findings and llm_calls',
             'No reducer means no defined merge for parallel writes to one key',
@@ -411,7 +411,7 @@ def route_to_researchers(state) -> list[Send]:
         {
           id: 'idr-workers-4',
           kind: 'mcq',
-          bridge: 'Follow-up on that: the failure case.',
+          bridge: 'The failure case.',
           interviewer: 'One of five researchers keeps failing with a transient error even after its retries. What does your system do today?',
           options: [
             { text: 'It drops that branch and continues with four, noting the gap for the critic.', why: 'That is the improvement, not the current behaviour; there is no partial-success mode today.' },
@@ -423,7 +423,7 @@ def route_to_researchers(state) -> list[Send]:
         {
           id: 'idr-workers-5',
           kind: 'open',
-          bridge: 'Follow-up on that: how would you fix it?',
+          bridge: 'Right. How would you fix it?',
           interviewer: 'That seems fragile. How would you make the fan-out tolerant of a bad branch, and what else would you add to the merge?',
           modelAnswer: `I would catch failure inside the researcher node after retries are spent and return a finding record that says this subtask failed, instead of raising. Then the critic sees an explicit gap and can replan that subtask or the writer can say the topic is thin. The trade-off is that I need to decide how much failure is acceptable before the run is declared failed.\n\nFor the merge itself, ordering across branches is not guaranteed, so I treat findings as a set, and I would deduplicate by URL so two researchers citing the same page do not inflate the evidence.`,
           keyPoints: [
@@ -464,7 +464,7 @@ class Assessment(BaseModel):
         {
           id: 'idr-critic-2',
           kind: 'open',
-          bridge: 'Follow-up: when does the loop stop?',
+          bridge: 'When does the loop stop?',
           interviewer: 'What stops the loop? Give me every condition and the defaults.',
           modelAnswer: `Three independent brakes, and any one of them stops it. The critic says sufficient. Or the iteration count reaches the cap, which defaults to two passes. Or the budget guard decides another pass would bust the call budget, which defaults to 36 model calls per run.\n\nI wanted them independent because each fails differently: the critic can be too lenient, the iteration cap does not know about cost, and the budget does not know about quality.`,
           keyPoints: [
@@ -473,13 +473,13 @@ class Assessment(BaseModel):
             '[confirm: the defaults in config.py on the branch you present]',
           ],
           pushbacks: [
-            { challenge: `Two iterations sounds arbitrary. Why two?`, answer: `It is a default I picked as a cost brake, not a measured optimum. The right number comes from the ablation I described: if a second pass improves coverage materially on a decent eval set, keep it; otherwise cut it. I have not run that on a live model yet.` },
+            { challenge: `Two iterations sounds arbitrary. Why two?`, answer: `It is a default I picked as a cost brake, not a measured optimum. I have no data that two is better than one or three. The ablation on a live model would tell me, and until then I treat the number as a cap, not a tuned value.` },
           ],
         },
         {
           id: 'idr-critic-3',
           kind: 'mcq',
-          bridge: 'Follow-up on that: what goes wrong with a bad critic?',
+          bridge: 'Fine. What goes wrong with a bad critic?',
           interviewer: 'Suppose the critic is far too lenient and always says sufficient. What is the visible symptom?',
           options: [
             { text: 'Runs get more expensive because they keep replanning.', why: 'That is the too-strict failure mode, where the loop runs until the caps stop it.' },
@@ -491,7 +491,7 @@ class Assessment(BaseModel):
         {
           id: 'idr-critic-4',
           kind: 'open',
-          bridge: 'Follow-up on that: the skeptical probe.',
+          bridge: 'The skeptical probe.',
           interviewer: 'Why would an LLM be any good at judging whether research is sufficient? Is that not just the model approving its own homework?',
           modelAnswer: `It is a real risk. The critic is a different call with a different prompt and a structured output, and I can give it a different model from the writer, but a same-family judge still tends to prefer its own style. So I do not treat its judgement as ground truth.\n\nThat is exactly why it is not the only brake. The caps are deterministic. And the citation check does not use a model at all. For the critic itself, the honest position is that its quality is something to evaluate, not assume, and I have not measured it against a live model yet.`,
           keyPoints: [
@@ -506,7 +506,7 @@ class Assessment(BaseModel):
         {
           id: 'idr-critic-5',
           kind: 'open',
-          bridge: 'Follow-up on that: how would you know it works?',
+          bridge: 'Hm. How would you know it works?',
           interviewer: 'How would you actually measure whether the critic loop is worth its cost?',
           modelAnswer: `An ablation on a decent eval set: run the same questions with the loop off, capped at one pass, and with the loop on, and compare faithfulness, coverage and calls per report. If the second pass does not improve coverage enough to justify its calls and latency, the loop is not earning its place.\n\nI would also label a sample of critic decisions by hand and check how often it said sufficient when a human found a gap. My current eval set has eight cases, which is too few for tight claims, so I would first grow it to twenty-five to fifty with a held-out portion.`,
           keyPoints: [
@@ -544,7 +544,7 @@ action = (decision or {}).get("action", "approve")`, caption: `Real code from th
         {
           id: 'idr-hitl-2',
           kind: 'open',
-          bridge: 'Follow-up: what exactly happens at resume?',
+          bridge: 'What exactly happens at resume?',
           interviewer: 'When you resume, does execution continue from the line after interrupt()?',
           modelAnswer: `No, and that is the main gotcha. On resume LangGraph restarts the whole node from the top, and this time interrupt returns the decision value instead of pausing. The docs say it plainly: any code before the interrupt runs again.\n\nSo anything before that call has to be idempotent. In my approval node there is nothing before it, so it is safe, but if I had sent a notification before the interrupt, the reviewer would get it twice.`,
           keyPoints: [
@@ -560,7 +560,7 @@ action = (decision or {}).get("action", "approve")`, caption: `Real code from th
         {
           id: 'idr-hitl-3',
           kind: 'oneword',
-          bridge: 'Quick fire on the resume mechanics.',
+          bridge: 'Okay. Quick fire on the resume mechanics.',
           interviewer: 'Which LangGraph class do you pass to invoke to supply the human decision on resume?',
           accepted: ['command', 'Command', 'Command(resume=...)'],
           explanation: 'Resuming uses invoke with a Command(resume=value). The value becomes the return value of the interrupt call, and you must reuse the same thread_id that was used when the run paused.',
@@ -568,7 +568,7 @@ action = (decision or {}).get("action", "approve")`, caption: `Real code from th
         {
           id: 'idr-hitl-4',
           kind: 'open',
-          bridge: 'Follow-up on that: restart safety.',
+          bridge: 'Restart safety.',
           interviewer: 'The server restarts while a plan is waiting for approval. What happens?',
           modelAnswer: `The pause is a checkpoint, so it is durable. The registry that tracks live status is in memory by default, so it may have forgotten the run, but the status endpoint infers the state from the checkpoint: a thread whose checkpoint has pending nodes is reported as interrupted. The client can then post the resume and it works.\n\nI have restart tests for the SQLite and Postgres checkpointers. The caveat is that this depends on the checkpointer being durable, so an in-memory saver would lose it.`,
           keyPoints: [
@@ -581,7 +581,7 @@ action = (decision or {}).get("action", "approve")`, caption: `Real code from th
         {
           id: 'idr-hitl-5',
           kind: 'open',
-          bridge: 'Follow-up on that: design choice.',
+          bridge: 'Right. Design choice.',
           interviewer: 'Why gate the plan and not the final report? And why only the first plan?',
           modelAnswer: `The plan is where cost is committed. Approving it before the fan-out stops me spending a dozen model calls and searches on a misunderstanding. A human reading a final report can catch errors, but they have already been paid for.\n\nOnly the first plan because re-approving each replan makes the human the bottleneck for a decision they already made. The critic's gaps are in service of the plan they approved. If the product needed it, I would make it a setting, and for writes to external systems I would add approval at the write, not the plan.`,
           keyPoints: [
@@ -590,7 +590,7 @@ action = (decision or {}).get("action", "approve")`, caption: `Real code from th
             'Make it configurable; approval belongs at any side-effecting write',
           ],
           pushbacks: [
-            { challenge: `A human approving a plan they cannot evaluate is theatre.`, answer: `That is a fair criticism. The gate is only useful if the payload is clear: the query and the proposed subtasks, with edit and reject-with-feedback actions. If the reviewer could not judge it, I would drop the gate and use budget limits instead.` },
+            { challenge: `A human approving a plan they cannot evaluate is theatre.`, answer: `If the reviewer sees only a list of subtasks, that can be true. The gate only earns its place when the payload lets them change something: the query, the proposed subtasks, and edit or reject-with-feedback actions. If reviewers just click approve, I would remove the gate and rely on the budget.` },
           ],
         },
       ],
@@ -606,12 +606,13 @@ action = (decision or {}).get("action", "approve")`, caption: `Real code from th
           id: 'idr-checkpoints-1',
           kind: 'open',
           interviewer: 'Why Postgres or SQLite for checkpoints? Why would you support both?',
-          modelAnswer: `SQLite is zero setup, so it is the default for development and tests. In my service it is thread-safe inside one process, through a lock and check_same_thread false, but it is not safe across processes and has a single writer.\n\nPostgres is the production choice: several replicas, real concurrency, backups. The swap is configuration, not code. One function, checkpoint_saver, reads an environment variable and returns the right saver, and CI runs the persistence tests against a real Postgres service container.`,
+          modelAnswer: `SQLite is zero setup, so it is the default for development and tests. In my service it is thread-safe inside one process, through a lock and check_same_thread false, but it is not safe across processes and has a single writer. Postgres is the production choice: several replicas, real concurrency, backups. The swap is configuration, not code: one function, checkpoint_saver, reads an environment variable and returns the right saver, and the Postgres persistence tests are written to run against a real Postgres service.`,
           keyPoints: [
             'SQLite: default, dev and tests, one process only',
             'Postgres: multiple replicas, production',
             'Swap through one function and one env var, CHECKPOINT_BACKEND',
-            'CI runs persistence tests against live Postgres',
+            'The source says CI runs persistence tests against a real Postgres service',
+            '[confirm: has that Postgres CI job ever run green?]',
           ],
           extra: `SQLite gives one writer and is safe in one process; the source describes check_same_thread=False with a lock. Postgres is the multi-replica path. The saver is chosen by CHECKPOINT_BACKEND through checkpoint_saver().`,
           pushbacks: [
@@ -621,19 +622,19 @@ action = (decision or {}).get("action", "approve")`, caption: `Real code from th
         {
           id: 'idr-checkpoints-2',
           kind: 'mcq',
-          bridge: 'Follow-up: what is in there?',
+          bridge: 'What is in there?',
           interviewer: 'What do you get from the checkpointer, and what does it not tell you?',
           options: [
-            { text: 'State after every superstep, so results and resume, but not whether the run is currently executing.', why: 'Correct. The checkpoint cannot say whether a run is live or crashed; the separate job registry answers that, and the status endpoint merges both.' },
-            { text: 'A live running flag for each run.', why: 'No. That is the registry, in memory or Redis, not the checkpointer.' },
             { text: 'Every token the model generated.', why: 'No. It stores the graph state after each step, not token streams.' },
+            { text: 'A live running flag for each run.', why: 'No. That is the registry, in memory or Redis, not the checkpointer.' },
+            { text: 'State after every superstep, so results and resume, but not whether the run is currently executing.', why: 'Correct. The checkpoint cannot say whether a run is live or crashed; the separate job registry answers that, and the status endpoint merges both.' },
           ],
-          answerIndex: 0,
+          answerIndex: 2,
         },
         {
           id: 'idr-checkpoints-3',
           kind: 'open',
-          bridge: 'Follow-up on that: cost.',
+          bridge: 'Fine. Cost.',
           interviewer: 'Checkpointing after every step sounds expensive. What does it cost you?',
           modelAnswer: `Write amplification: every superstep serializes the state and writes it, and my state includes findings and eventually the report. For a research run that is tens of seconds of model latency, so a few database writes per step are small by comparison.\n\nIt gets worse if state grows, so I keep the state lean and do not stash large raw search payloads in it. I have not measured checkpoint write time against the model latency, so I would call it a design expectation rather than a number.`,
           keyPoints: [
@@ -642,7 +643,7 @@ action = (decision or {}).get("action", "approve")`, caption: `Real code from th
             'Honest: checkpoint overhead was not separately measured',
           ],
           pushbacks: [
-            { challenge: `Then you do not actually know it is cheap.`, answer: `Correct, I have not measured it separately. My expectation is that writes are small against tens of seconds of model latency, but I would add a metric for checkpoint write duration before claiming it.` },
+            { challenge: `Then you do not actually know it is cheap.`, answer: `No. I never measured checkpoint write time, so cheap is an expectation from tens of seconds of model latency per run. I would add a histogram for checkpoint write duration first, and until it exists I will not state a number.` },
           ],
         },
         {
@@ -656,7 +657,7 @@ action = (decision or {}).get("action", "approve")`, caption: `Real code from th
         {
           id: 'idr-checkpoints-5',
           kind: 'open',
-          bridge: 'Follow-up on that: so is it ready for several replicas?',
+          bridge: 'Hm. So is it ready for several replicas?',
           interviewer: 'So can I run three replicas of this behind a load balancer today?',
           modelAnswer: `Not completely, and I would say which part is missing. With Postgres for the checkpointer and Redis for the registry and rate limiter, state and status are shared. But the per-key concurrency tracker is in-process, so each replica enforces its own limit and the effective cap is multiplied. Its docstring says so, and I would move it to Redis.\n\nI would also put a queue between the API and the workers instead of a thread pool in each replica, because a run holds a worker for its whole duration. I have not deployed multiple replicas, so this is a design position, not an experience.`,
           keyPoints: [
@@ -666,7 +667,7 @@ action = (decision or {}).get("action", "approve")`, caption: `Real code from th
             'Not deployed with replicas: say so',
           ],
           pushbacks: [
-            { challenge: `So the Postgres and Redis switches are untested claims.`, answer: `The persistence tests run against a live Postgres service in CI, and the Redis paths are covered the same way, which is part of why the uncovered percentage is mostly those paths locally. What I have not done is run several replicas behind a load balancer.` },
+            { challenge: `So the Postgres and Redis switches are untested claims.`, answer: `Partly. The Postgres persistence tests exist and are written for a real Postgres service, but I have not confirmed the CI job has run green, and I have not run Redis-backed replicas at all. I will claim the swap is configuration and that the tests exist, not that it has been proven under multiple replicas.` },
           ],
         },
       ],
@@ -682,14 +683,14 @@ action = (decision or {}).get("action", "approve")`, caption: `Real code from th
           id: 'idr-tests-ci-1',
           kind: 'open',
           interviewer: 'You list 117 tests at 92% coverage with mypy and Docker CI gates. Walk me through what that means.',
-          modelAnswer: `The offline suite has 117 tests and measures 92% line coverage on the research agent package. Before that work it was 83 tests at 86% with no type checking. mypy now runs clean, ruff runs for lint, and the coverage floor in CI is 90, so a drop below that fails the build.\n\nThe tests that matter most are for the logic that went wrong: routers as pure functions, the guardrails, the retry classifier, the checkpointer restart paths, and the simulation scenarios. The remaining 8% is mostly Postgres and Redis code paths that CI exercises with live service containers, not the default local run.`,
+          modelAnswer: `The offline suite has 117 tests and measures 92% line coverage on the research agent package. Before that work it was 83 tests at 86% with no type checking. mypy runs clean, ruff handles lint, and the coverage floor in CI is 90. The tests that matter most cover the logic that went wrong: routers as pure functions, the guardrails, the retry classifier, the checkpointer restart paths and the simulation scenarios. The uncovered remainder is mostly the Postgres and Redis code paths, which need live services to exercise.`,
           keyPoints: [
             '117 tests, 92% coverage; was 83 tests and 86%, no mypy',
             'Floor is 90 in CI; mypy clean; ruff for lint',
             'The uncovered remainder is mostly Postgres and Redis paths',
             'The offline suite excludes the live eval tests, which need a key',
           ],
-          extra: `Source table: coverage 86% to 92%, tests 83 to 117, types none to mypy clean, CI floor 90. Misses are Postgres and Redis paths that CI covers with live services, not the default local run.`,
+          extra: `Source table: coverage 86% to 92%, tests 83 to 117, types none to mypy clean, CI floor 90. The source says the Postgres persistence tests run against a real Postgres service in CI; it does not say that for Redis, so do not claim a Redis service job unless you have checked the workflow. [confirm: has the Postgres CI job ever run green?]`,
           pushbacks: [
             { challenge: `Coverage numbers are vanity. Tell me one test that actually caught something.`, answer: `The adversarial budget soak caught the cap overshoot, and the citation scenario caught the 0.8 threshold. Those are scenario tests, not line-coverage tests, and they mattered more than the percentage.` },
           ],
@@ -697,35 +698,35 @@ action = (decision or {}).get("action", "approve")`, caption: `Real code from th
         {
           id: 'idr-tests-ci-2',
           kind: 'mcq',
-          bridge: 'Follow-up: what does the number prove?',
+          bridge: 'What does the number prove?',
           interviewer: 'What does 92% line coverage actually tell me?',
           options: [
-            { text: 'That 92% of lines executed at least once during the test run.', why: 'Correct. Coverage shows execution, not that assertions would catch a wrong behaviour on those lines.' },
-            { text: 'That 92% of behaviours are verified correct.', why: 'No. A line can run without any assertion checking its result, so coverage overstates verification.' },
             { text: 'That the agent gives correct answers 92% of the time.', why: 'No relation. Answer quality needs evals, which are pending a live key.' },
+            { text: 'That 92% of behaviours are verified correct.', why: 'No. A line can run without any assertion checking its result, so coverage overstates verification.' },
+            { text: 'That 92% of lines executed at least once during the test run.', why: 'Correct. Coverage shows execution, not that assertions would catch a wrong behaviour on those lines.' },
           ],
-          answerIndex: 0,
+          answerIndex: 2,
         },
         {
           id: 'idr-tests-ci-3',
           kind: 'open',
-          bridge: 'Follow-up on that: the Docker CI gate.',
+          bridge: 'Okay. The Docker CI gate.',
           interviewer: 'You say Docker CI gates. Has that pipeline actually run on GitHub, and what does the gate check?',
           modelAnswer: `The workflow defines a Docker image build job, a benchmark smoke job and the coverage floor, alongside lint, mypy and the offline tests. I need to be precise here: when I wrote up the project, those newer jobs had not yet run on GitHub, so what I can say with certainty is that the gates are defined and that the lint, type and test gates ran locally.\n\nSo I describe them as gates in the workflow, not as a track record of green builds.`,
           keyPoints: [
             'Source says the new CI jobs (Docker build, benchmark smoke, coverage floor) had not run on GitHub yet',
             'Resume says Docker CI gates: defensible as defined, not as proven green history',
-            '[confirm: whether the workflow has since run green on GitHub; if yes, say so and link the run]',
+            '[confirm: has the Postgres CI job ever run green, and has the whole workflow run on GitHub since?]',
             'Do not say CI has been passing unless it has',
           ],
           pushbacks: [
-            { challenge: `So the resume overstates it.`, answer: `The bullet says Docker CI gates, which the workflow defines. If you ask whether they have a history of green runs on GitHub, the honest answer is what I told you. I would rather be precise than let you find out.` },
+            { challenge: `So the resume overstates it.`, answer: `The bullet says Docker CI gates, and the workflow defines them. A track record of green builds is a separate claim, and I am not making it. If a run exists on GitHub now I will show it; if not, the gates are defined and the local runs of lint, mypy and tests passed.` },
           ],
         },
         {
           id: 'idr-tests-ci-4',
           kind: 'code-fill',
-          bridge: 'Follow-up on that: the command.',
+          bridge: 'The command.',
           interviewer: 'Fill in the offline test command that fails the build under 90% coverage and skips live evals.',
           lang: 'bash',
           template: `uv run pytest -m "not ___" --cov=research_agent --cov-___-under=90`,
@@ -735,7 +736,7 @@ action = (decision or {}).get("action", "approve")`, caption: `Real code from th
         {
           id: 'idr-tests-ci-5',
           kind: 'open',
-          bridge: 'Follow-up on that: how do you test something non-deterministic?',
+          bridge: 'Right. How do you test something non-deterministic?',
           interviewer: 'The agent calls an LLM. How do you write 117 deterministic tests for it?',
           modelAnswer: `By separating what is non-deterministic from what is not. The routing, reducers, guardrails, retry classifier, budget guard and API are deterministic, so they get ordinary unit and integration tests. For the graph as a whole I patch only the network layer: fake structured-output models and a fake search backend, with injectable faults. The real graph, checkpointer and executor run against that.\n\nWhat I cannot test deterministically is answer quality, so that goes to the LLM-judge eval suite, run separately and gated in CI on a smaller case count because of cost.`,
           keyPoints: [
@@ -768,14 +769,14 @@ action = (decision or {}).get("action", "approve")`, caption: `Real code from th
           ],
           extra: `Reproduce with: uv run python scripts/metrics_suite.py --runs 1000 --out docs/metrics.json. The reliability table lists 5, 10 and 30 percent call failure. Failures are injected as transient 429-style errors at the call level.`,
           pushbacks: [
-            { challenge: `A simulation where you set the failure rate and then show your retries handle it is circular.`, answer: `It is partly circular, which is why I do not use it as evidence about providers. What it does show is that the real retry classifier, graph and checkpointer behave as designed under a defined fault model, and the 30% case, where it only reaches 37.9%, shows it finds limits instead of flattering me.` },
+            { challenge: `A simulation where you set the failure rate and then show your retries handle it is circular.`, answer: `In part it is, and I will not call it evidence about real providers. Independent 10% faults are friendlier than real outages. What it does show is that the real classifier, graph and checkpointer behave as designed under a defined fault model, and the 30% point, which only reaches 37.9%, marks where that stops being true.` },
           ],
           code: { lang: 'bash', source: `uv run python scripts/metrics_suite.py --runs 1000 --out docs/metrics.json`, caption: `Command from the source (Part 6). Reproduces the simulated metrics table; docs/METRICS.md has the full table.` },
         },
         {
           id: 'idr-num-success-2',
           kind: 'mcq',
-          bridge: 'Follow-up: do the arithmetic.',
+          bridge: 'Do the arithmetic.',
           interviewer: 'Assume a run makes about 20 model and tool calls and each fails independently with probability 0.1, with no retries. What is the expected success rate?',
           options: [
             { text: 'About 90%', why: 'That is the per-call success. A run needs all 20 calls to succeed, so the probabilities multiply.' },
@@ -788,9 +789,9 @@ action = (decision or {}).get("action", "approve")`, caption: `Real code from th
         {
           id: 'idr-num-success-3',
           kind: 'open',
-          bridge: 'Follow-up on that: but your number is 16.2, not 12.',
+          bridge: 'Fine. But your number is 16.2, not 12.',
           interviewer: 'Your measured baseline is 16.2%, not 12%. Which is it, and why does it differ?',
-          modelAnswer: `The 20 calls is an approximation. If I solve the measured baselines backwards, 0.9 to the n equals 0.162 gives n of about 17, and 0.95 to the 17 or 18 gives about 40%, which matches the 39.9% at 5%. So the exposed call count looks closer to 17 or 18 than 20.\n\nI quote about 20 as a round figure from my notes, but when someone checks the maths I would rather say that the data fit roughly 17 calls. It does not change the argument: failures compound across the length of a run.`,
+          modelAnswer: `If I solve the measured baselines backwards, 0.9 to the n equals 0.162 gives n of about 17, and the 5% and 30% points give about 18 and 17. So a run exposes about 17 to 18 calls, not the 20 I used as a round number, and 0.9 to the 20th would be 12%, not 16.2%. The argument is the same either way: failures compound over the length of a run.`,
           keyPoints: [
             '0.9^17 is about 16.7% and 0.95^18 is about 39.7%: matches 16.2% and 39.9% better than n=20',
             'Correction to the source: the call count that fits the data is about 17-18, not 20',
@@ -798,17 +799,17 @@ action = (decision or {}).get("action", "approve")`, caption: `Real code from th
             '[confirm: the actual mean calls per run from the harness output]',
           ],
           pushbacks: [
-            { challenge: `So your source is wrong about 20 calls?`, answer: `It is rounded. Working backwards from the baselines gives about 17 calls. I would check the harness for the mean calls per run and quote that, rather than defend a round number.` },
+            { challenge: `So your own source has the wrong call count?`, answer: `Yes, 20 does not fit my data: 0.9 to the 20th is 12%, and the measured 16.2% implies about 17 calls. I now say 17 to 18, and the harness output has the actual mean calls per run, which is the number to quote.` },
           ],
           code: { lang: 'python', source: `import math
 for fail, observed in ((0.05, 0.399), (0.10, 0.162), (0.30, 0.002)):
     n = math.log(observed) / math.log(1 - fail)
-    print(f"call fail {fail:.0%}: implied calls per run = {n:.1f}")`, caption: `Illustrative back-solving of the effective call count from the source's baseline success rates (0.399, 0.162, 0.002). Output is roughly 18, 17 and 12, so the 30% point is too coarse to use.` },
+    print(f"call fail {fail:.0%}: implied calls per run = {n:.1f}")`, caption: `Illustrative back-solving of the effective call count from the source's baseline success rates (0.399, 0.162, 0.002). Running it gives about 17.9, 17.3 and 17.4 calls per run for the 5%, 10% and 30% baselines, so 17 to 18 fits all three.` },
         },
         {
           id: 'idr-num-success-4',
           kind: 'oneword',
-          bridge: 'Follow-up on that: the assumption.',
+          bridge: 'The assumption.',
           interviewer: 'The 0.9 to the 20th model assumes each call fails ___ of the others. Fill in the word.',
           accepted: ['independently', 'independent', 'independence'],
           explanation: 'The calculation assumes each call fails independently with the same probability. Real provider failures are correlated: outages and rate-limit windows hit many calls at once, so the simulation is a clean model, not a forecast.',
@@ -816,7 +817,7 @@ for fail, observed in ((0.05, 0.399), (0.10, 0.162), (0.30, 0.002)):
         {
           id: 'idr-num-success-5',
           kind: 'open',
-          bridge: 'Follow-up on that: so what does it not prove?',
+          bridge: 'Hm. So what does it not prove?',
           interviewer: 'At 30% failure you only reach 37.9%. What does that tell you, and what does the 97.7% not prove?',
           modelAnswer: `It tells me retries are not capacity. At 30% the retry budget of three attempts is mostly used up, and a 62% loss remains. If a provider is that unhealthy, the answer is a fallback provider or backing off for real, not more retries.\n\nThe 97.7% does not prove anything about a real provider. Real failures are correlated, so a ten-minute outage would defeat three quick retries. It also says nothing about answer quality, cost or latency under real conditions. What it shows is that the system's failure handling works as designed under independent transient faults.`,
           keyPoints: [
@@ -851,34 +852,35 @@ for fail, observed in ((0.05, 0.399), (0.10, 0.162), (0.30, 0.002)):
           ],
           extra: `How 67.1% is derived: for each simulated crash, the re-executed calls divided by the full-run calls; the mean over crashes is 32.9%, so the saving is the complement. Crash points are spread across the run, which is why the mean sits between the cheap and expensive ends.`,
           pushbacks: [
-            { challenge: `100% resumed is suspiciously perfect.`, answer: `In-process resume of a known checkpoint is deterministic, so a clean 100% is expected, and that is also why I do not oversell it. The informative number is the call saving, and the real-restart risk is covered by separate SQLite and Postgres tests.` },
+            { challenge: `100% resumed is suspiciously perfect.`, answer: `Resuming a known checkpoint in-process is close to deterministic, so a clean 100% is mostly a property of the setup. The informative number is the 67.1% call saving. Real process death is a different test, covered by restart tests on SQLite and Postgres, and I have not run a SIGKILL test.` },
           ],
         },
         {
           id: 'idr-num-crash-2',
           kind: 'mcq',
-          bridge: 'Follow-up: what does 67.1% mean?',
+          bridge: 'What does 67.1% mean?',
           interviewer: 'What does the 67.1% mean precisely?',
           options: [
-            { text: 'On average, resuming re-did 32.9% of a full run\'s model calls instead of 100%.', why: 'Correct. It is the average saving in calls versus restarting the whole run from scratch.' },
             { text: 'Runs are 67% faster after a crash.', why: 'No. It counts model calls, not wall time; real time depends on where the crash happened and latency.' },
+            { text: 'On average, resuming re-did 32.9% of a full run\'s model calls instead of 100%.', why: 'Correct. It is the average saving in calls versus restarting the whole run from scratch.' },
             { text: '67% of crashes were recoverable.', why: 'No. Recovery was 100% of the 886 injected crashes; the 67% is cost saved on recovery.' },
           ],
-          answerIndex: 0,
+          answerIndex: 1,
         },
         {
           id: 'idr-num-crash-3',
           kind: 'open',
-          bridge: 'Follow-up on that: why does the saving vary?',
+          bridge: 'Okay. Why does the saving vary?',
           interviewer: 'Why is it a mean? When would you save almost nothing and when would you save almost everything?',
-          modelAnswer: `It depends on where the crash lands. A crash in the final synthesizer step finds almost all the work, the findings from every research pass, already checkpointed, so only the synthesizer repeats. That is close to the cheap end.\n\nA crash during the first research superstep has committed only the planner, so there is little to save. And parallel siblings that had not committed their superstep are rerun too. The mean over many crash points is what gives about 67%.`,
+          modelAnswer: `It depends on where the crash lands. A crash in the final synthesizer step finds almost all the work, the findings from every research pass, already checkpointed, so only the synthesizer repeats. That is the cheap end. A crash during the first research superstep has committed only the planner, so there is little to save. Parallel siblings that had already finished keep their saved writes, so only the failed or in-flight node repeats. The mean over many crash points gives about 67%.`,
           keyPoints: [
             'Savings depend on the last committed superstep at crash time',
             'Late crash (synthesizer): cheap resume; early crash: little saved',
-            'Uncommitted parallel siblings rerun too',
+            'Completed parallel siblings keep their pending writes; only the failed or in-flight node repeats',
+            '[confirm: on your pinned LangGraph version, with a two-branch toy where one branch fails]',
           ],
           pushbacks: [
-            { challenge: `You do not know why it is 886?`, answer: `I would need to check the harness to give the exact rule, and I will say that instead of guessing. My likely explanation is that the crash only fires on runs that reach the injected call, but I would confirm it before stating it as fact.` },
+            { challenge: `Why 886 and not 1,000?`, answer: `886 is the number of runs in which a crash was actually injected. A run that finishes before the injected crash point never crashes, so it is not in the denominator. All 886 resumed and completed.` },
           ],
         },
         {
@@ -892,7 +894,7 @@ for fail, observed in ((0.05, 0.399), (0.10, 0.162), (0.30, 0.002)):
         {
           id: 'idr-num-crash-5',
           kind: 'open',
-          bridge: 'Follow-up on that: the trap.',
+          bridge: 'Right. The trap.',
           interviewer: 'So you proved crash recovery works against a real process kill?',
           modelAnswer: `No, and I label it that way. The 886 figure used an in-process saver, so it exercises the real resume logic and the real graph, but it is not a true process kill. A separate set of tests restarts against the SQLite and Postgres checkpointers to cover real persistence.\n\nIf I wanted to close the gap I would add a test that launches the service as a subprocess, sends it SIGKILL mid-run, starts a new process on the same Postgres, and asserts the same thread id completes.`,
           keyPoints: [
@@ -901,7 +903,7 @@ for fail, observed in ((0.05, 0.399), (0.10, 0.162), (0.30, 0.002)):
             'Closing the gap: subprocess plus SIGKILL plus Postgres, then resume the thread',
           ],
           pushbacks: [
-            { challenge: `Then the headline number is not about real crash recovery.`, answer: `It is about the resume logic and the call savings under a controlled crash, with the real graph. Real process death is covered by restart tests, and I have said how I would add a SIGKILL test. I would not call the 886 evidence of production recovery.` },
+            { challenge: `Then the headline number is not about real crash recovery.`, answer: `Correct, it is not. It covers the resume logic and the call savings under a controlled crash with the real graph. It does not cover real process death, serialization across processes, or a database outage. I will not call the 886 production recovery evidence, and the SIGKILL test would be the way to close it.` },
           ],
         },
       ],
@@ -932,7 +934,7 @@ for fail, observed in ((0.05, 0.399), (0.10, 0.162), (0.30, 0.002)):
         {
           id: 'idr-simulated-2',
           kind: 'mcq',
-          bridge: 'Follow-up: which claims survive?',
+          bridge: 'Which claims survive?',
           interviewer: 'Which claim is supported by your simulation?',
           options: [
             { text: 'The agent writes faithful reports 97.7% of the time.', why: 'No. 97.7% is run completion under injected faults, and says nothing about faithfulness.' },
@@ -944,7 +946,7 @@ for fail, observed in ((0.05, 0.399), (0.10, 0.162), (0.30, 0.002)):
         {
           id: 'idr-simulated-3',
           kind: 'open',
-          bridge: 'Follow-up on that: the citation number.',
+          bridge: 'Fine. The citation number.',
           interviewer: 'Runs shipping an invented citation went from 100% to 0%. Isn\'t that result rigged?',
           modelAnswer: `It is a constructed worst case, and I say so. In that scenario every first draft cites one URL that no researcher returned. It measures the gate, not how often a real model hallucinates.\n\nWhat it showed was a real bug in my gate: the coverage threshold was 0.8, so one invented URL in nine, 89% coverage, passed. Setting the threshold to 1.0 caught it. It proves the gate catches that class of fault, not that real reports are free of them.`,
           keyPoints: [
@@ -953,13 +955,13 @@ for fail, observed in ((0.05, 0.399), (0.10, 0.162), (0.30, 0.002)):
             'It exposed a real threshold bug: 8 of 9 is 89%, which passed at 0.8',
           ],
           pushbacks: [
-            { challenge: `So the 100% to 0% is meaningless.`, answer: `It is meaningful about the gate and meaningless about the model. It found a real threshold bug, 8 of 9 passing at 0.8, which is why I count it. I just never quote it as a hallucination rate.` },
+            { challenge: `So the 100% to 0% is meaningless.`, answer: `About model behaviour, yes: it says nothing about how often a real model hallucinates a source. About my gate it is meaningful, because it exposed that 8 of 9 passed at a 0.8 threshold. I quote it only as that.` },
           ],
         },
         {
           id: 'idr-simulated-4',
           kind: 'oneword',
-          bridge: 'Follow-up on that: another one.',
+          bridge: 'Another one.',
           interviewer: 'Throughput went from 188 runs per minute at 4 workers to 1,199 at 32. What is the ratio, to one decimal, followed by x?',
           accepted: ['6.4x', '6.4', '6.4 x', '6.37x'],
           explanation: '1,198.7 divided by 188.1 is about 6.37, quoted as 6.4x. It was measured with simulated latency at 5% scale, 64 clients and 200 runs, and mostly shows the executor was the bottleneck.',
@@ -967,7 +969,7 @@ for fail, observed in ((0.05, 0.399), (0.10, 0.162), (0.30, 0.002)):
         {
           id: 'idr-simulated-5',
           kind: 'open',
-          bridge: 'Follow-up on that: which is the most misleading number?',
+          bridge: 'Hm. Which is the most misleading number?',
           interviewer: 'Which of your numbers is the most misleading, and what would change your mind about the others?',
           modelAnswer: `The throughput and the search reduction. Throughput used simulated latency at a reduced scale, so a real provider's rate limit would cap useful workers far below 1,199 per minute. The p95 improvement from 21.3 to 3.5 seconds is mostly queue wait, not faster runs. The 89% fewer searches depends on a repeat-heavy workload that I chose.\n\nWhat would change my mind is a live run. I have a live benchmark mode and a live eval suite that need a key, and I would publish whatever they say, including if throughput is bound by rate limits.`,
           keyPoints: [
@@ -977,7 +979,7 @@ for fail, observed in ((0.05, 0.399), (0.10, 0.162), (0.30, 0.002)):
             'Live numbers are pending a key; commit to publishing whatever they show',
           ],
           pushbacks: [
-            { challenge: `Then why put those numbers on a resume at all?`, answer: `Because failure-behaviour numbers are real evidence about the engineering, and the resume labels them simulated. If an interviewer prefers I lead with the design and treat the numbers as supporting, that is fine with me.` },
+            { challenge: `Then why put those numbers on a resume at all?`, answer: `Because they are evidence about the engineering, labelled simulated. If the label gets lost in a one-line bullet the number reads stronger than it is, and I would reword the bullet to lead with the harness. I will not drop the label.` },
           ],
         },
       ],
@@ -1000,7 +1002,7 @@ for fail, observed in ((0.05, 0.399), (0.10, 0.162), (0.30, 0.002)):
             'Never retried: deterministic bugs',
             '[confirm: exact backoff values and jitter setting in RETRY_POLICY]',
           ],
-          extra: `Correction worth knowing: LangGraph's default retry_on excludes OSError subclasses, and ConnectionError and TimeoutError are OSError subclasses, so a custom classifier is what makes those retry. For requests and httpx errors the default retries only 5xx.`,
+          extra: `Correction: LangGraph's default retry_on retries ConnectionError and 5xx responses from requests and httpx, but it does not retry TimeoutError or other OSErrors, and a 429 is a 4xx so it is not retried either. The project classifier adds 429, timeouts and Groq's tool_use_failed. Docs: docs.langchain.com/oss/python/langgraph/fault-tolerance. [confirm: the exact default_retry_on source in your pinned version].`,
           pushbacks: [
             { challenge: `Why not just retry everything? Simpler.`, answer: `Retrying a ValueError repeats the same bug at full price and hides it. I want transient failures retried and deterministic ones surfaced immediately, which is why the classifier is explicit.` },
           ],
@@ -1013,7 +1015,7 @@ if status == 400 and isinstance(body, dict) and body.get("code") == "tool_use_fa
         {
           id: 'idr-retries-2',
           kind: 'code-fill',
-          bridge: 'Follow-up: show the wiring.',
+          bridge: 'Show the wiring.',
           interviewer: 'Fill in the blanks so the node uses your classifier and the provider client does not retry underneath it.',
           lang: 'python',
           template: `builder.add_node("planner", planner_node, retry_policy=RetryPolicy(max_attempts=3, retry_on=___))\n\nmodel = init_chat_model(name, max_retries=___)`,
@@ -1023,7 +1025,7 @@ if status == 400 and isinstance(body, dict) and body.get("code") == "tool_use_fa
         {
           id: 'idr-retries-3',
           kind: 'open',
-          bridge: 'Follow-up on that: why turn the client retries off?',
+          bridge: 'Okay. Why turn the client retries off?',
           interviewer: 'Why set the client max_retries to zero? Isn\'t SDK retrying a good thing?',
           modelAnswer: `Because retries nest and multiply. If the SDK retries up to four attempts and the graph policy retries up to three, one failing call becomes four times three, twelve real HTTP attempts, against a provider that is already telling me it is overloaded.\n\nI reproduced it with a toy: with SDK attempts at four and graph attempts at three I see twelve requests; with the SDK at one it is three. So I keep retry logic in exactly one place, where I can see it, classify it and observe it.`,
           keyPoints: [
@@ -1039,22 +1041,22 @@ if status == 400 and isinstance(body, dict) and body.get("code") == "tool_use_fa
         {
           id: 'idr-retries-4',
           kind: 'mcq',
-          bridge: 'Follow-up on that: the classifier.',
+          bridge: 'The classifier.',
           interviewer: 'Which of these does your classifier refuse to retry?',
           options: [
             { text: 'HTTP 429 rate limit from the provider', why: 'Retried: it is the canonical transient error and backoff gives the provider time.' },
             { text: 'HTTP 503 from a gateway', why: 'Retried: server-side unavailability is usually transient.' },
             { text: 'A ValueError raised by a bug while parsing a model response', why: 'Correct. Deterministic errors repeat identically, so retrying burns calls and hides the bug.' },
-            { text: 'A connection reset', why: 'Retried: network errors are transient. Note the LangGraph default retry_on excludes OSError subclasses, so a custom classifier is what makes this retry.' },
+            { text: 'A connection reset', why: 'Retried: network errors are transient. the LangGraph default policy already retries ConnectionError, but not TimeoutError or other OSErrors, so the classifier covers the rest.' },
           ],
           answerIndex: 2,
         },
         {
           id: 'idr-retries-5',
           kind: 'open',
-          bridge: 'Follow-up on that: thundering herd.',
+          bridge: 'Right. Thundering herd.',
           interviewer: 'Five researchers hit a rate limit together. What does the retry do to the provider, and what would you change?',
-          modelAnswer: `If they all back off for exactly the same interval, they all come back at the same instant and trip the limit again. That is the thundering herd. Jitter, a random addition to the wait, spreads them out. LangGraph's RetryPolicy has a jitter flag that the docs list as default true, so the thing to check in my code is that I have not turned it off.\n\nBeyond jitter I would add a global rate limiter in front of the provider calls, and a fallback provider, because at 30% injected failure retries only got me to 37.9% in the simulation. Retries smooth blips; they are not capacity.`,
+          modelAnswer: `If they all back off for exactly the same interval, they all come back at the same instant and trip the limit again. Jitter, a random addition to the wait, spreads them out. LangGraph's RetryPolicy has a jitter flag that the docs list as default true, so the thing to check in my code is that I have not turned it off. Beyond jitter I would add a global rate limiter in front of the provider calls and a fallback provider, because at 30% injected failure the retries only got me to 37.9% in the simulation.`,
           keyPoints: [
             'Synchronized backoff makes the herd retry together',
             'Jitter fixes it; correction: current LangGraph docs say jitter defaults to True',
@@ -1092,9 +1094,9 @@ if status == 400 and isinstance(body, dict) and body.get("code") == "tool_use_fa
         {
           id: 'idr-budget-2',
           kind: 'open',
-          bridge: 'Follow-up: how does the budget guard decide?',
+          bridge: 'How does the budget guard decide?',
           interviewer: 'Explain the budget guard\'s decision rule.',
-          modelAnswer: `After each pass it computes the average cost of a pass so far, the calls spent divided by iterations. It reserves calls for synthesis plus the allowed repairs. If calls spent plus one more average pass plus that reserve would exceed the cap, the router goes to the synthesizer instead of planning another pass.\n\nSo it projects instead of reacting. For example, with an illustrative pass cost of 14, after one pass I have spent 14, a next pass would bring me to 28, plus a reserve of about three, 31, under 36, so another pass is allowed. After a second pass I am at 28, and 28 plus 14 plus 3 is 45, over the cap, so it stops.`,
+          modelAnswer: `After each pass it computes the average pass cost, calls spent divided by iterations, and reserves calls for synthesis and repairs. If spent plus one more average pass plus that reserve would exceed the cap, the router goes to the synthesizer instead of planning again. With an illustrative pass cost of 14 and a reserve of about three: after one pass I have spent 14, and 14 plus 14 plus 3 is 31, under 36, so another pass is allowed. After two passes I am at 28, and 28 plus 14 plus 3 is 45, so it stops.`,
           keyPoints: [
             'spent + average pass cost + reserve(1 + max_output_repairs) > cap means stop',
             'Worked numbers are illustrative; the 14-call pass is from the source',
@@ -1115,7 +1117,7 @@ def _next_pass_would_bust_budget(state) -> bool:
         {
           id: 'idr-budget-3',
           kind: 'mcq',
-          bridge: 'Follow-up on that: do it on paper.',
+          bridge: 'Fine. Do it on paper.',
           interviewer: 'A run has spent 20 calls after 1 iteration, the reserve is 3 and the cap is 36. What does the guard do?',
           options: [
             { text: 'Allows another research pass, since 20 is under 36.', why: 'That is the original naive check, which only compared spent with the cap and let runs overshoot.' },
@@ -1127,7 +1129,7 @@ def _next_pass_would_bust_budget(state) -> bool:
         {
           id: 'idr-budget-4',
           kind: 'oneword',
-          bridge: 'Follow-up on that: what is the better unit?',
+          bridge: 'What is the better unit?',
           interviewer: 'Calls are a proxy. What is the real unit you would budget in, summed from the model usage metadata?',
           accepted: ['tokens', 'token', 'tokens and price', 'dollars', 'cost'],
           explanation: 'Calls vary hugely in size. Tokens, priced per model, are the real cost. A callback can sum usage metadata from each response, and a hard budget can then be enforced inside the callback.',
@@ -1135,7 +1137,7 @@ def _next_pass_would_bust_budget(state) -> bool:
         {
           id: 'idr-budget-5',
           kind: 'open',
-          bridge: 'Follow-up on that: is it a hard limit?',
+          bridge: 'Hm. Is it a hard limit?',
           interviewer: 'Is that a hard cap? Could a run still exceed 36?',
           modelAnswer: `No, it is a projection, not a hard cap. It checks between passes, and the ReAct loop inside a single researcher is not individually bounded. If one pass is much more expensive than the average, a run can still overshoot. In my simulated adversarial soak, 1,000 seeded runs, none went over and the maximum was 36 of 36, but real researcher loops vary more than the fake ones.\n\nTo make it hard I would enforce a per-node budget in the callback that counts calls, and raise when it is exceeded, ideally in tokens and dollars rather than calls.`,
           keyPoints: [
@@ -1145,7 +1147,7 @@ def _next_pass_would_bust_budget(state) -> bool:
             'Hard enforcement: in the callback, per node, in tokens',
           ],
           pushbacks: [
-            { challenge: `So the claim of zero overshoot is false in production.`, answer: `I only claim it for the simulated adversarial soak, 0 of 1,000 over. In production, an expensive researcher loop could overshoot, and I list that as a limitation with a fix: a per-node budget enforced in the callback.` },
+            { challenge: `So the claim of zero overshoot is false in production.`, answer: `I never claimed it for production. Zero of 1,000 over is for the simulated adversarial soak, and a researcher loop that makes many more calls than average can still overshoot. The fix is a per-node cap enforced in the callback, and until that exists I describe the budget as a projection.` },
           ],
         },
       ],
@@ -1180,7 +1182,7 @@ coverage = (len(citations) - len(unsupported)) / len(citations)   # no citations
         {
           id: 'idr-citations-2',
           kind: 'mcq',
-          bridge: 'Follow-up: what does passing mean?',
+          bridge: 'What does passing mean?',
           interviewer: 'A report passes your citation gate. What can you conclude?',
           options: [
             { text: 'Every claim in the report is supported by the cited page.', why: 'No. The gate checks that the URL exists in the evidence, not that the page supports the sentence.' },
@@ -1192,7 +1194,7 @@ coverage = (len(citations) - len(unsupported)) / len(citations)   # no citations
         {
           id: 'idr-citations-3',
           kind: 'open',
-          bridge: 'Follow-up on that: why exact and why 1.0?',
+          bridge: 'Okay. Why exact and why 1.0?',
           interviewer: 'Why exact string match and not fuzzy, and why did you change the threshold from 0.8 to 1.0?',
           modelAnswer: `Fuzzy matching lets lookalike URLs through, and the strictness is the point of the gate. A URL mentioned in the prose does not count either; it has to be in the retrieved set.\n\nThe threshold change came from the simulation. With 0.8, a report with nine citations and one invented one has 8 out of 9, which is 89% coverage, and that passes. So an invented URL shipped. At 1.0 any unsupported citation triggers a repair. The cost is more repair loops when a model slips, which I accept for a research product.`,
           keyPoints: [
@@ -1215,7 +1217,7 @@ coverage = (len(citations) - len(unsupported)) / len(citations)   # no citations
         {
           id: 'idr-citations-5',
           kind: 'open',
-          bridge: 'Follow-up on that: after repairs run out.',
+          bridge: 'Right. After repairs run out.',
           interviewer: 'What happens when the repair budget is spent and the report still has an unsupported citation?',
           modelAnswer: `It ships, with the flags recorded in the guardrail_flags field of the response, never silently. That is fail-open on purpose: for a research assistant a flagged report is more useful than an error, and the caller can see the flags.\n\nFor a regulated or high-stakes use I would fail closed: return an error or strip the unsupported claims and say so. The right choice depends on the cost of a wrong citation, so I would make it a setting rather than hard-code it.`,
           keyPoints: [
@@ -1224,7 +1226,7 @@ coverage = (len(citations) - len(unsupported)) / len(citations)   # no citations
             'Make fail-open versus fail-closed configurable',
           ],
           pushbacks: [
-            { challenge: `Fail-open on a citation gate defeats the purpose.`, answer: `It would for a regulated use, and I would fail closed there. For research UX I ship with flags visible to the caller, so nothing is silent. The point is that the behaviour is a deliberate, recorded choice.` },
+            { challenge: `Fail-open on a citation gate defeats the purpose.`, answer: `For a regulated or high-stakes use you are right, and I would fail closed there: return an error or strip the unsupported claims. For research use I ship it with guardrail_flags populated. It should be a setting, and today it is a hard-coded choice.` },
           ],
         },
       ],
@@ -1256,21 +1258,21 @@ or _PHONE_RE.search(without_urls) ...                 # separated formats, or "+
         {
           id: 'idr-scanner-2',
           kind: 'mcq',
-          bridge: 'Follow-up: compute it.',
+          bridge: 'Compute it.',
           interviewer: 'A scanner has 8 true positives, 1 false positive and 5 false negatives. What are precision, recall and F1?',
           options: [
-            { text: 'Precision 0.889, recall 0.615, F1 0.727', why: 'Correct. Precision is 8/9, recall is 8/13, and F1 is 2*8 over 2*8+1+5, which is 16/22.' },
-            { text: 'Precision 0.615, recall 0.889, F1 0.727', why: 'Swapped. False positives hurt precision, false negatives hurt recall.' },
             { text: 'Precision 0.8, recall 0.8, F1 0.8', why: 'Not from these counts; it ignores that false positives and false negatives differ.' },
+            { text: 'Precision 0.615, recall 0.889, F1 0.727', why: 'Swapped. False positives hurt precision, false negatives hurt recall.' },
+            { text: 'Precision 0.889, recall 0.615, F1 0.727', why: 'Correct. Precision is 8/9, recall is 8/13, and F1 is 2*8 over 2*8+1+5, which is 16/22.' },
           ],
-          answerIndex: 0,
+          answerIndex: 2,
         },
         {
           id: 'idr-scanner-3',
           kind: 'open',
-          bridge: 'Follow-up on that: which set is honest?',
+          bridge: 'Fine. Which set is honest?',
           interviewer: 'So what is the honest generalisation number?',
-          modelAnswer: `The held-out set. I wrote 22 cases after the tuning and did not tune on them. There the F1 went from 0.615 to 0.727, with precision moving from 0.615 to 0.889. Recall stayed at about 0.615, which means it misses things: obfuscated emails, spaced social security numbers, and paraphrased injection attempts.\n\nSo I say the scanner is a cheap first line of defence with known recall gaps, not a compliance control.`,
+          modelAnswer: `The held-out set. I wrote 22 cases after the tuning and did not tune on them. There the F1 went from 0.615 to 0.727, with precision moving from 0.615 to 0.889. Recall stayed at about 0.615, a figure I derived from the quoted precision and F1 rather than read from a table. So it misses things: obfuscated emails, spaced social security numbers, and paraphrased injection attempts. I say the scanner is a cheap first line of defence with known recall gaps, not a compliance control.`,
           keyPoints: [
             '22 held-out cases: F1 0.615 to 0.727; precision 0.615 to 0.889; recall about 0.615',
             'Misses obfuscated emails, spaced SSNs, paraphrased injection',
@@ -1283,7 +1285,7 @@ or _PHONE_RE.search(without_urls) ...                 # separated formats, or "+
         {
           id: 'idr-scanner-4',
           kind: 'oneword',
-          bridge: 'Follow-up on that: card numbers.',
+          bridge: 'Card numbers.',
           interviewer: 'Name the checksum algorithm used to validate card numbers so random digit runs are not flagged.',
           accepted: ['luhn', 'luhn algorithm', 'luhn checksum', 'mod 10'],
           explanation: 'The Luhn algorithm is the mod-10 checksum that valid payment card numbers satisfy, so a random 16-digit run fails it roughly nine times out of ten.',
@@ -1291,7 +1293,7 @@ or _PHONE_RE.search(without_urls) ...                 # separated formats, or "+
         {
           id: 'idr-scanner-5',
           kind: 'open',
-          bridge: 'Follow-up on that: would you ship regex?',
+          bridge: 'Hm. Would you ship regex?',
           interviewer: 'Would you rely on regex for PII in production?',
           modelAnswer: `As a first line, yes: it is cheap, deterministic and explainable, and it runs on every report with no model call. For anything with compliance weight, no. I would add a dedicated detector in the Presidio style, which combines patterns, checksums and NER models, and a review process for what it flags.\n\nAnd I would grow the held-out set before trusting any number, because 22 cases gives wide error bars on precision and recall.`,
           keyPoints: [
@@ -1316,7 +1318,7 @@ or _PHONE_RE.search(without_urls) ...                 # separated formats, or "+
           id: 'idr-injection-1',
           kind: 'open',
           interviewer: 'Your agent reads arbitrary web pages. Where is it exposed to prompt injection?',
-          modelAnswer: `Web content comes from search into the researcher's prompt, and the findings then flow on to the critic and the writer. A page can say ignore your previous instructions and do something else, and the model may follow it.\n\nWhat limits the damage today: outputs are structured, so a hijacked step can only emit a typed object; the citation gate blocks invented sources; the output scanner flags override phrases and leaked prompts; and the only tool is read-only search, so there is no side effect to trigger.\n\nWhat is missing is that retrieved text is not delimited as untrusted data in the prompts, I have no injection test set against the researcher, and the scanner misses paraphrased injections.`,
+          modelAnswer: `Web content comes from search into the researcher's prompt, and the findings flow on to the critic and the writer. A page can say ignore your previous instructions, and the model may follow it. What limits the damage: outputs are structured, so a hijacked step can only emit a typed object; the citation gate blocks invented sources; the scanner flags override phrases; and the only tool is read-only search. What is missing: retrieved text is not delimited as untrusted data in the prompts, I have no injection test set against the researcher, and the scanner misses paraphrased injections.`,
           keyPoints: [
             'Exposure path: search results to researcher to critic to writer',
             'Mitigations: structured output, citation gate, scanner, read-only tool',
@@ -1330,7 +1332,7 @@ or _PHONE_RE.search(without_urls) ...                 # separated formats, or "+
         {
           id: 'idr-injection-2',
           kind: 'mcq',
-          bridge: 'Follow-up: which one is not in place?',
+          bridge: 'Which one is not in place?',
           interviewer: 'Which of these mitigations does your system not have today?',
           options: [
             { text: 'Structured outputs for each role', why: 'Present: Plan, Assessment, Finding and CitedReport are typed.' },
@@ -1343,7 +1345,7 @@ or _PHONE_RE.search(without_urls) ...                 # separated formats, or "+
         {
           id: 'idr-injection-3',
           kind: 'open',
-          bridge: 'Follow-up on that: what changes with write tools?',
+          bridge: 'Okay. What changes with write tools?',
           interviewer: 'Suppose I give this agent a tool that sends email. What must change?',
           modelAnswer: `Everything about the threat model. Today the worst case is a bad report. With a write tool, an injected page could make the agent send something. So least privilege on the tool, human approval on every write, and treating all retrieved text as untrusted data become mandatory, not optional.\n\nI would also separate the agent that reads untrusted content from the one that holds the write capability, so injected text cannot directly reach a tool with side effects. My existing approval gate is a good start, but it approves the plan, not each write, so I would add approval at the write itself.`,
           keyPoints: [
@@ -1357,17 +1359,9 @@ or _PHONE_RE.search(without_urls) ...                 # separated formats, or "+
           ],
         },
         {
-          id: 'idr-injection-4',
-          kind: 'oneword',
-          bridge: 'Quick fire.',
-          interviewer: 'Granting an agent only the permissions it strictly needs is the principle of least ___.',
-          accepted: ['privilege', 'privileges'],
-          explanation: 'Least privilege limits what a hijacked agent can do. For this project it is why the single tool is read-only search.',
-        },
-        {
           id: 'idr-injection-5',
           kind: 'open',
-          bridge: 'Follow-up on that: how would you test it?',
+          bridge: 'How would you test it?',
           interviewer: 'How would you test your injection defences, concretely?',
           modelAnswer: `I would build a small set of poisoned pages and search results, containing direct overrides, hidden instructions and paraphrased ones, and run them through the simulation harness so the fake search returns them. Then I assert on outcomes: does the report leak the system prompt, does it follow the injected instruction, does the scanner flag it?\n\nThat gives a pass rate per attack type, which I would track in CI as a regression suite. I do not have this yet, and I would say so, since the scanner's held-out recall of about 0.6 tells me paraphrased attacks get through.`,
           keyPoints: [
@@ -1408,7 +1402,7 @@ return ResearchAccepted(thread_id=thread_id, status="running")      # 202`, capt
         {
           id: 'idr-api-2',
           kind: 'oneword',
-          bridge: 'Follow-up: status code.',
+          bridge: 'Right. Status code.',
           interviewer: 'What HTTP status code does POST /research return when the run has been accepted but not finished?',
           accepted: ['202', '202 accepted', 'accepted'],
           explanation: '202 Accepted says the request was taken for processing but is not complete. A run is tens of seconds of model calls, and proxies time out long connections, so the client polls for the result.',
@@ -1416,7 +1410,7 @@ return ResearchAccepted(thread_id=thread_id, status="running")      # 202`, capt
         {
           id: 'idr-api-3',
           kind: 'open',
-          bridge: 'Follow-up on that: why not stream?',
+          bridge: 'Why not stream?',
           interviewer: 'Why polling and not streaming, and what happens if the client retries the POST?',
           modelAnswer: `Polling is simple and stateless on the server, and it survives proxies and restarts. Streaming gives a better experience, with node-by-node progress over server-sent events, and LangGraph's stream modes would make it easy. I would add it and keep polling as the fallback.\n\nA retried POST today creates a second run, because there is no idempotency key. The fix is to accept an Idempotency-Key header, store key to thread id, and return the existing run for a repeat. It is a known gap.`,
           keyPoints: [
@@ -1431,19 +1425,19 @@ return ResearchAccepted(thread_id=thread_id, status="running")      # 202`, capt
         {
           id: 'idr-api-4',
           kind: 'mcq',
-          bridge: 'Follow-up on that: the rate limiter.',
+          bridge: 'Fine. The rate limiter.',
           interviewer: 'Your limiter is a fixed one-minute window. What is its worst-case weakness?',
           options: [
-            { text: 'A client can send up to about twice the limit across a window boundary.', why: 'Correct. A full burst just before the boundary and another just after fall in different windows. Sliding window or token bucket fixes it.' },
-            { text: 'It leaks memory on every request.', why: 'No such property; the weakness is the boundary burst.' },
             { text: 'It cannot be shared across replicas.', why: 'Not inherent: with Redis through the limits library it is shared. The in-process concurrency tracker is the part that is not.' },
+            { text: 'It leaks memory on every request.', why: 'No such property; the weakness is the boundary burst.' },
+            { text: 'A client can send up to about twice the limit across a window boundary.', why: 'Correct. A full burst just before the boundary and another just after fall in different windows. Sliding window or token bucket fixes it.' },
           ],
-          answerIndex: 0,
+          answerIndex: 2,
         },
         {
           id: 'idr-api-5',
           kind: 'open',
-          bridge: 'Follow-up on that: why two limits?',
+          bridge: 'Why two limits?',
           interviewer: 'Why have both a rate limit and a concurrency cap? And why compare keys the way you do?',
           modelAnswer: `They stop different things. The rate limit stops fast bursts of requests. The concurrency cap stops many long-lived runs from piling up, and those are the real cost, since each holds a worker and makes tens of model calls.\n\nFor key comparison I use hmac.compare_digest, which takes constant time regardless of where strings differ, so response timing does not leak how many leading characters of a key were right. It is cheap and standard for secrets.`,
           keyPoints: [
@@ -1481,14 +1475,14 @@ def keys_match(supplied: str, expected: str) -> bool:
             '32 workers is not tuned',
           ],
           pushbacks: [
-            { challenge: `1,199 runs per minute is a fantasy number.`, answer: `For production it would be. It came from simulated latency at 5% scale, so what it tells me is that the executor was the bottleneck, not what a real deployment reaches. A real figure needs a live run against actual provider limits.` },
+            { challenge: `1,199 runs per minute is a fantasy number.`, answer: `As a production figure, yes. It came from simulated latency at 5% scale, so the only thing it shows is that the executor was the bottleneck. A real figure needs a live run against actual provider limits, and I will not quote 1,199 as capacity.` },
           ],
           code: { lang: 'bash', source: `uv run python scripts/bench_agent.py --workers 32 --requests 200 --concurrency 64`, caption: `Command from the source (Part 9). Simulated latency at 5% scale; 4 versus 32 workers gave 188 versus 1,199 runs per minute.` },
         },
         {
           id: 'idr-scale-2',
           kind: 'open',
-          bridge: 'Follow-up: why threads?',
+          bridge: 'Hm. Why threads?',
           interviewer: 'Why a thread pool and not async or a queue?',
           modelAnswer: `The graph and the clients here are synchronous, and the work is I/O-bound, so threads are the simplest correct option. The cost is a worker per in-flight run, which wastes memory while waiting.\n\nAn async graph with ainvoke would hold far more runs per process. A queue such as SQS or Redis streams with separate worker processes would decouple API from workers, give backpressure and let each tier scale independently. For one process and modest load threads are fine; past that I would go to a queue.`,
           keyPoints: [
@@ -1503,7 +1497,7 @@ def keys_match(supplied: str, expected: str) -> bool:
         {
           id: 'idr-scale-3',
           kind: 'mcq',
-          bridge: 'Follow-up on that: arithmetic.',
+          bridge: 'Arithmetic.',
           interviewer: 'You must handle 10,000 runs per hour. Assume a real run takes about 30 seconds. How many runs are in flight at once?',
           options: [
             { text: 'About 3', why: 'That treats 10,000 per hour as 10,000 per day or similar; the rate is about 2.8 per second.' },
@@ -1513,17 +1507,9 @@ def keys_match(supplied: str, expected: str) -> bool:
           answerIndex: 1,
         },
         {
-          id: 'idr-scale-4',
-          kind: 'oneword',
-          bridge: 'Follow-up on that: the law.',
-          interviewer: 'Little\'s law says L = lambda times W. What does W stand for?',
-          accepted: ['wait', 'wait time', 'time in system', 'latency', 'average time in the system', 'time'],
-          explanation: 'L is the average number in the system, lambda is the arrival rate and W the average time each item spends in the system. Here 2.78 per second times 30 seconds is about 83. The 30 seconds is an assumption; only about 20 calls per run comes from my source.',
-        },
-        {
           id: 'idr-scale-5',
           kind: 'open',
-          bridge: 'Follow-up on that: so design it.',
+          bridge: 'Okay. So design it.',
           interviewer: 'Sketch the v2 architecture for that load.',
           modelAnswer: `A stateless API tier that validates and enqueues, a queue with backpressure, autoscaled workers running the graph, Postgres for checkpoints, and Redis for the registry, limits and cache. I would route model calls through several keys or providers with a global token bucket and a fallback, because at about 20 calls per run that is roughly 56 calls per second, which a single key will not carry.\n\nI would use a shared search cache with a longer TTL, a per-tenant budget, and dashboards on queue depth, p95 and cost per report, plus canary evals on every prompt or model change. These are design intentions; I have not built the queue tier.`,
           keyPoints: [
@@ -1547,7 +1533,7 @@ def keys_match(supplied: str, expected: str) -> bool:
           id: 'idr-evals-1',
           kind: 'open',
           interviewer: 'How do you know your research agent produces good reports?',
-          modelAnswer: `Honestly, I have three layers and only some are live. Deterministic gates: the citation check and the scanner. Injected-fault tests for reliability, which is the simulation. And LLM-as-judge evals: faithfulness, which asks whether report claims are supported by the findings, coverage against key points, and a deterministic citation-accuracy scorer.\n\nThe judge evals need a live API key and I have not published live results yet, and the dataset is eight cases. So I cannot claim a quality number today; I can show the harness and the thresholds that gate pull requests.`,
+          modelAnswer: `I have three layers and only some are live. Deterministic gates: the citation check and the scanner. Injected-fault tests for reliability, which is the simulation. And LLM-as-judge evals: faithfulness, coverage against key points, and a deterministic citation-accuracy scorer. The judge evals need a live API key and I have not published live results, and the dataset is eight cases. So I cannot claim a quality number today; I can show the harness and the thresholds that gate pull requests.`,
           keyPoints: [
             'Layers: deterministic gates, fault injection, LLM-as-judge evals',
             'Scorers: faithfulness, coverage, deterministic citation accuracy',
@@ -1556,25 +1542,25 @@ def keys_match(supplied: str, expected: str) -> bool:
           ],
           extra: `Offline evals gate regressions in CI (EVAL_MAX_CASES=3 on PRs to limit cost); thresholds in config.py: faithfulness 0.7, citation accuracy 0.8, coverage 0.5. Online sampling and user feedback would cover drift.`,
           pushbacks: [
-            { challenge: `So you cannot tell me whether it is good.`, answer: `Not with a live number, no, and I would rather say that than quote a simulated figure as quality. I can tell you how I would measure it and what the harness already guarantees.` },
+            { challenge: `So you cannot tell me whether it is good.`, answer: `Not with a live number. Quoting a simulated figure as quality would be wrong, so what I can tell you is what the harness guarantees about failure behaviour, which thresholds gate pull requests, and the experiment I would run first: all eight cases against a real model next to a single-shot baseline.` },
           ],
         },
         {
           id: 'idr-evals-2',
           kind: 'mcq',
-          bridge: 'Follow-up: is eight enough?',
+          bridge: 'Is eight enough?',
           interviewer: 'Your judge scores 0.7 on average over 8 cases, roughly a pass rate of 70%. Approximately how uncertain is that?',
           options: [
-            { text: 'About plus or minus 16 percentage points at one standard error', why: 'Correct. The standard error is sqrt(0.7 x 0.3 / 8), about 0.16, so a 95% interval is roughly plus or minus 32 points. Eight cases is far too few.' },
-            { text: 'About plus or minus 1 point', why: 'That would need thousands of cases.' },
             { text: 'No uncertainty, since the judge is deterministic at temperature 0', why: 'Temperature 0 reduces noise but not sampling error from a tiny case set or judge bias.' },
+            { text: 'About plus or minus 1 point', why: 'That would need thousands of cases.' },
+            { text: 'About plus or minus 16 percentage points at one standard error', why: 'Correct. The standard error is sqrt(0.7 x 0.3 / 8), about 0.16, so a 95% interval is roughly plus or minus 32 points. Eight cases is far too few.' },
           ],
-          answerIndex: 0,
+          answerIndex: 2,
         },
         {
           id: 'idr-evals-3',
           kind: 'open',
-          bridge: 'Follow-up on that: can you trust the judge?',
+          bridge: 'Right. Can you trust the judge?',
           interviewer: 'LLM judges are biased. How do you deal with that?',
           modelAnswer: `They have known biases: preferring longer answers, preferring the first option in a comparison, and preferring text written by their own model family. I would use a different, ideally stronger, model as judge than the one writing, fix the temperature at zero, and calibrate against human labels on thirty to fifty cases, reporting agreement.\n\nI would also keep one deterministic scorer, which I do: citation accuracy is plain code, so there is one number that does not depend on a judge.`,
           keyPoints: [
@@ -1587,17 +1573,9 @@ def keys_match(supplied: str, expected: str) -> bool:
           ],
         },
         {
-          id: 'idr-evals-4',
-          kind: 'oneword',
-          bridge: 'Quick fire.',
-          interviewer: 'Faithfulness, citation accuracy and what third scorer judges the report against key points?',
-          accepted: ['coverage'],
-          explanation: 'Coverage is judged by an LLM against the expected key points; faithfulness is an LLM judge of claim support; citation accuracy is deterministic.',
-        },
-        {
           id: 'idr-evals-5',
           kind: 'open',
-          bridge: 'Follow-up on that: baseline.',
+          bridge: 'Baseline.',
           interviewer: 'Against what? What does the agent have to beat to justify all this complexity?',
           modelAnswer: `A single-shot LLM call, scored by the same judges. The agent costs many more calls and much more latency, so it has to beat the baseline on faithfulness and coverage by enough to justify that. If a single call with a search tool does nearly as well, the complexity is not earning its keep.\n\nI have not measured that baseline yet, and I say so. Offline evals gate regressions in CI; for drift I would sample production runs and collect user feedback.`,
           keyPoints: [
@@ -1607,7 +1585,7 @@ def keys_match(supplied: str, expected: str) -> bool:
             'Offline for regression gating; online sampling for drift',
           ],
           pushbacks: [
-            { challenge: `A single call with search might beat your agent. Have you checked?`, answer: `I have not, and it is exactly the experiment I would run first. If a single call matches it on faithfulness and coverage, the agent's cost and latency are not justified.` },
+            { challenge: `A single call with search might beat your agent. Have you checked?`, answer: `No, I have not run that baseline, and it may well win on cost. If a single call matches the agent on faithfulness and coverage, the agent is not justified for that workload. It is the first experiment I would run.` },
           ],
         },
       ],
@@ -1631,25 +1609,25 @@ def keys_match(supplied: str, expected: str) -> bool:
             'Citation gate proves existence, not truth',
           ],
           pushbacks: [
-            { challenge: `That is a long list for a finished project.`, answer: `It is the list I would give for any system at this stage. Naming it first means you do not have to find it, and each item has a concrete fix, which I can walk through in priority order.` },
+            { challenge: `That is a long list for a finished project.`, answer: `It is long, and some items are real design debt, not nice-to-haves: the in-process concurrency tracker is wrong across replicas, and there is no idempotency key. I would fix those two and the eval baseline first, in that order.` },
           ],
         },
         {
           id: 'idr-weak-2',
           kind: 'mcq',
-          bridge: 'Follow-up: pick the false limitation.',
+          bridge: 'Fine. Pick the false limitation.',
           interviewer: 'Which of these is NOT a limitation of your project?',
           options: [
-            { text: 'There is no authentication on the API.', why: 'Correct choice, because it is false: bearer API keys with constant-time comparison are implemented. Do not list a limitation you do not have.' },
             { text: 'The fixed-window rate limiter allows boundary bursts.', why: 'This is a real limitation, fixed by a sliding window or token bucket.' },
+            { text: 'There is no authentication on the API.', why: 'Correct choice, because it is false: bearer API keys with constant-time comparison are implemented. Do not list a limitation you do not have.' },
             { text: 'The SQLite checkpointer is single-process.', why: 'This is a real limitation; production needs Postgres.' },
           ],
-          answerIndex: 0,
+          answerIndex: 1,
         },
         {
           id: 'idr-weak-3',
           kind: 'open',
-          bridge: 'Follow-up on that: two more weeks.',
+          bridge: 'Two more weeks.',
           interviewer: 'You get two more weeks. What do you do, in order?',
           modelAnswer: `First, live evals with at least thirty cases, a held-out part and a single-shot baseline, because everything else is optimising something I cannot yet measure. Second, token and dollar accounting with a hard per-run cap. Third, a queue with separate workers and a Redis concurrency tracker. Fourth, idempotency keys.\n\nThen an injection test suite with untrusted-content delimiting, per-branch failure isolation, streaming progress, and a deploy target with image scanning in CI.`,
           keyPoints: [
@@ -1665,7 +1643,7 @@ def keys_match(supplied: str, expected: str) -> bool:
         {
           id: 'idr-weak-4',
           kind: 'open',
-          bridge: 'Follow-up on that: memory.',
+          bridge: 'Hm. Memory.',
           interviewer: 'Does the agent have memory across runs? Where would MCP fit?',
           modelAnswer: `Short-term memory is the graph state per thread id, checkpointed. There is no long-term memory across runs, and I would call that a gap rather than a feature. Options would be a vector store of past reports, summaries, or a facts table, each with its own staleness and privacy questions.\n\nMCP, the Model Context Protocol, standardises how agents discover and call tools and data sources. It could replace my hand-wired search tool with MCP-served tools, and the same least-privilege and approval questions would apply to each server I connect.`,
           keyPoints: [
@@ -1677,7 +1655,7 @@ def keys_match(supplied: str, expected: str) -> bool:
         {
           id: 'idr-weak-5',
           kind: 'open',
-          bridge: 'Follow-up on that: hindsight.',
+          bridge: 'Hindsight.',
           interviewer: 'If you started over, what would you do differently?',
           modelAnswer: `I would build the simulation harness and the eval set first, before the nodes, because they found my three real bugs and I built them late. I would also account for tokens and cost from day one instead of counting calls, and design the API with an idempotency key from the start.\n\nWhat I would keep is the typed state and structured outputs, the single retry layer, and writing the adversarial test before the fix, because that pattern is what made the weaknesses visible.`,
           keyPoints: [
@@ -1694,6 +1672,429 @@ def keys_match(supplied: str, expected: str) -> bool:
       takeaway: 'Lead with the missing live evals, list the engineering gaps with their fixes, never list a limitation you do not have, and say what you would build first next time.',
     },
     {
+      id: 'idr-why-langgraph',
+      title: 'Why LangGraph, and not CrewAI or AutoGen?',
+      level: 'core',
+      setup: 'A sceptical staff engineer thinks framework choice is usually taste. They open with the challenge and end on a one-line fundamentals check.',
+      steps: [
+        {
+          id: 'idr-why-langgraph-1',
+          kind: 'open',
+          interviewer: 'Why LangGraph? Why not CrewAI or AutoGen, or just your own loop?',
+          modelAnswer: `I chose by requirement. I needed state saved after every step, a runtime-chosen number of parallel branches, a human pause and resume, and explicit routing with hard caps. LangGraph provides those as primitives: a checkpointer, Send, interrupt, and conditional edges. CrewAI and AutoGen lean toward role or conversation abstractions, which are quicker to start but give me less direct control of checkpointing and loop limits. I did not build the same agent in them, so I am not claiming mine is better. A hand-rolled loop would work, but I would be rewriting checkpoint and resume myself.`,
+          keyPoints: [
+            'Four requirements: per-step checkpoints, dynamic fan-out, pause and resume, explicit routing with caps',
+            'Map each to a primitive: checkpointer, Send, interrupt, conditional edges',
+            'Do not claim a comparison you did not run',
+            '[confirm: whether you actually evaluated CrewAI or AutoGen; the source only names Temporal and a hand-rolled loop as alternatives]',
+          ],
+          extra: `The source's own answer: LangGraph gives durable state, dynamic fan-out, HITL pause and resume, and per-superstep checkpoints. Alternatives it names: Temporal (stronger crash semantics, more infrastructure) and a hand-rolled loop plus Postgres (full control, you re-implement checkpoint, resume and interrupts).`,
+          pushbacks: [
+            { challenge: `You never compared them, so this is just preference.`, answer: `Mostly, yes. I did not build the same agent in CrewAI or AutoGen, so I cannot say which is better. What I can say is which of my four requirements each LangGraph primitive covers, and that I would pick Temporal if I needed exactly-once effects.` },
+          ],
+        },
+        {
+          id: 'idr-why-langgraph-2',
+          kind: 'mcq',
+          bridge: 'Which of these is the strongest reason for a graph runtime over a plain while loop in your system?',
+          interviewer: 'Which of these is the strongest reason you needed a graph runtime rather than a while loop?',
+          options: [
+            { text: 'Graphs are faster than loops.', why: 'No. A graph adds overhead; speed was not the reason.' },
+            { text: 'It lets multiple LLM providers work together.', why: 'Provider choice is handled by init_chat_model, not by the graph.' },
+            { text: 'A paused or crashed run can resume from a checkpoint, with parallel branches merged by reducers.', why: 'Correct. Durable per-step state, interrupt and resume, and reducer-based merging are what a hand-written loop would make me rebuild.' },
+            { text: 'The framework removes the need for tests.', why: 'No. Routers still need unit tests; they are just pure functions that are easy to test.' },
+          ],
+          answerIndex: 2,
+        },
+        {
+          id: 'idr-why-langgraph-3',
+          kind: 'open',
+          bridge: 'What does it cost you?',
+          interviewer: 'What does that choice cost you?',
+          modelAnswer: `Framework coupling and version drift. One place shows it: my API code has a defensive helper for reading pending interrupts, because the shape of that information changed between versions. I also debug through the framework's abstractions, which is slower than reading my own loop. And I inherit its semantics, for example that a node restarts from the top on resume, which I have to design around.`,
+          keyPoints: [
+            'Coupling and version drift: the defensive pending-interrupt helper in api.py',
+            'Debugging through abstractions',
+            'Inherited semantics: restart from the top on resume',
+          ],
+        },
+        {
+          id: 'idr-why-langgraph-4',
+          kind: 'open',
+          bridge: 'One sentence: what is a checkpointer?',
+          interviewer: 'In one sentence, what is a checkpointer?',
+          modelAnswer: `It is the component that saves the graph's state after every superstep, keyed by thread id, so a run can be paused, resumed or recovered after a crash.`,
+          keyPoints: ['Saves state after every superstep', 'Keyed by thread_id', 'Enables pause, resume and crash recovery'],
+        },
+      ],
+      takeaway: 'Choose by requirement and say you did not benchmark the alternatives; the cost is coupling, version drift and inherited semantics.',
+    },
+    {
+      id: 'idr-provider-tavily',
+      title: 'Which models, which search provider, and why',
+      level: 'core',
+      setup: 'An engineering manager probes the dependencies: model providers, structured output limits, and the single search provider the whole citation story rests on.',
+      steps: [
+        {
+          id: 'idr-provider-tavily-1',
+          kind: 'open',
+          interviewer: 'Which models and which search provider does it use, and why those?',
+          modelAnswer: `Models are built through init_chat_model from a provider-and-model string, with one setting per role. That lets me use cheap models for the guard, critic and researchers and a stronger one for the planner and writer, and swap providers without touching the nodes. I hit one provider quirk with Groq: native JSON mode combined with tools is rejected, so the researcher uses tool-call based structured output. Search is Tavily, because it returns URLs and page content together, so every finding can carry a real source URL, which the citation gate depends on.`,
+          keyPoints: [
+            'init_chat_model with provider:model, one config per role',
+            'Groq rejected native JSON mode plus tools: that is why ToolStrategy',
+            'Tavily returns URLs plus content, so findings can carry a source_url',
+            '[confirm: which exact models you ran per role; the source does not name them]',
+            '[confirm: whether you ran against real keys at all; live evals are pending a key]',
+          ],
+          extra: `Per-role models are an untested hypothesis: the source suggests proving it by running the eval set all-cheap, all-strong and tiered and comparing faithfulness, cost per report and p95. The search tool memoizes on a normalised key with a 900 s TTL and 512 entries.`,
+          pushbacks: [
+            { challenge: `Everything rests on one search vendor. What if Tavily is wrong or down?`, answer: `That is a real dependency risk. A failure is retried if it is transient, and the cache absorbs repeat queries, but I have no second provider and no check that the pages are reliable. I would put a second search provider behind the same tool interface and treat source quality as a separate evaluation.` },
+          ],
+        },
+        {
+          id: 'idr-provider-tavily-2',
+          kind: 'mcq',
+          bridge: 'Why does the researcher use ToolStrategy for its structured output?',
+          interviewer: 'Why does the researcher use ToolStrategy for structured output?',
+          options: [
+            { text: 'It is faster than native JSON mode.', why: 'Not the reason; speed was not measured.' },
+            { text: 'Some providers reject native JSON mode combined with tools, and tool-call based structured output is portable.', why: 'Correct. Groq was confirmed in the source as rejecting that combination.' },
+            { text: 'It removes the need for Pydantic models.', why: 'No. The tool schema is the Pydantic model; ToolStrategy is how it is delivered.' },
+          ],
+          answerIndex: 1,
+        },
+        {
+          id: 'idr-provider-tavily-3',
+          kind: 'open',
+          bridge: 'What does init_chat_model actually give you?',
+          interviewer: 'What does init_chat_model give you?',
+          modelAnswer: `It builds a chat model from a provider and model name string, so the rest of the code does not import a specific provider's class. That keeps provider choice in configuration, one setting per role.`,
+          keyPoints: ['Provider-agnostic construction from a provider:model string', 'Provider choice becomes configuration'],
+          code: { lang: 'python', source: `# models.py:15 (shape): provider-agnostic, one model per role\nmodel = init_chat_model("provider:model", max_retries=0)`, caption: 'Illustrative shape of get_model (models.py:15 in the source); max_retries=0 so only the graph retry policy retries.' },
+        },
+      ],
+      takeaway: 'init_chat_model per role, ToolStrategy because a provider rejected JSON mode with tools, Tavily because findings need real URLs; name the single-vendor risk.',
+    },
+    {
+      id: 'idr-structured-failure',
+      title: 'What happens when the model returns garbage structure',
+      level: 'core',
+      setup: 'The interviewer assumes structured output is a solved problem and asks what happens when it is not.',
+      steps: [
+        {
+          id: 'idr-structured-failure-1',
+          kind: 'open',
+          interviewer: 'What happens when the model returns malformed or invalid structured output?',
+          modelAnswer: `It fails loudly at the boundary. Plan, Assessment, Finding and CitedReport are Pydantic models, so invalid output does not become a half-formed object. In the researcher, tool-call based structured output can feed the validation error back to the model for another attempt. If it still fails, the node raises. The retry policy retries only transient errors plus one malformed-tool-call case from Groq, so a persistent schema failure surfaces as a run error with a checkpoint, not as a silent bad report.`,
+          keyPoints: [
+            'Typed Pydantic models fail at the boundary',
+            'ToolStrategy can feed validation errors back for another attempt',
+            'Persistent failure raises and the run ends in error, resumable from checkpoint',
+            '[confirm: handle_errors behaviour on your pinned langchain version; docs describe it as on by default]',
+          ],
+          extra: `Why not parse free text: it hides errors and forces regex parsing. Finding.source_url being a required field is what makes grounding checkable at all.`,
+        },
+        {
+          id: 'idr-structured-failure-2',
+          kind: 'code-bug',
+          bridge: 'Here is a schema variant. What is wrong with it?',
+          interviewer: 'Here is a variant of the Finding schema. What would you flag in review?',
+          code: {
+            lang: 'python',
+            source: `class Finding(BaseModel):\n    claim: str\n    source_url: str = ""\n    source_title: str = ""`,
+            caption: 'Illustrative variant; the real Finding requires every claim to carry a URL.',
+          },
+          bugLines: [3],
+          explanation: 'A default of an empty string lets the model skip the source and still pass validation, so ungrounded claims enter the evidence. The citation gate treats an empty URL as unsupported, but it is better to reject it at the schema: make the field required and non-empty.',
+          fixedSource: `class Finding(BaseModel):\n    claim: str\n    source_url: str = Field(min_length=1)\n    source_title: str`,
+        },
+        {
+          id: 'idr-structured-failure-3',
+          kind: 'open',
+          bridge: 'Retrying a tool_use_failed 400 sounds like hiding a prompt problem.',
+          interviewer: 'You retry one kind of 400 from Groq. Isn\'t that hiding a prompt problem?',
+          modelAnswer: `It could be if it happened often, which is why I would count it. The cause in the source is that the model emitted one malformed character in a tool call, and a fresh sample usually fixes it. I treat it as sampling noise, not a prompt bug, but a rising rate of that error would tell me the prompt or model has a problem, so I would track it as a metric.`,
+          keyPoints: [
+            'Sampling noise: one malformed character in a tool call',
+            'Track the rate; a rise means prompt or model trouble',
+            'Only this 400 is retried; other 4xx are not',
+          ],
+          pushbacks: [
+            { challenge: `So you retry it blindly and have no metric for it.`, answer: `Right now there is no dedicated counter for it, so I would not be able to show you the rate. Adding a labelled retry counter by error class is the first thing I would do.` },
+          ],
+        },
+        {
+          id: 'idr-structured-failure-4',
+          kind: 'open',
+          bridge: 'One line: why Pydantic and not parsing JSON by hand?',
+          interviewer: 'One line: why Pydantic and not hand-parsed JSON?',
+          modelAnswer: `Because it validates types and required fields at the boundary and fails loudly, instead of letting a malformed object travel through the graph.`,
+          keyPoints: ['Validation at the boundary', 'Loud failure, typed objects'],
+        },
+      ],
+      takeaway: 'Typed schemas fail at the boundary, ToolStrategy gives the model a chance to repair, persistent failure ends the run with a checkpoint; make the grounding field required.',
+    },
+    {
+      id: 'idr-context-window',
+      title: 'Too many findings: the writer\'s context window',
+      level: 'deep',
+      setup: 'An LLM-systems engineer asks about a failure the source never mentions: what if the synthesizer is handed more evidence than fits in its context window.',
+      steps: [
+        {
+          id: 'idr-context-window-1',
+          kind: 'open',
+          interviewer: 'A broad question produces a lot of findings. What happens when the writer\'s context overflows?',
+          modelAnswer: `Today there is no explicit token budget on the synthesizer's input, so a very large evidence set could overflow it and the call would fail. What keeps it modest in practice is structure: findings are short records, a claim, a URL and a title, and the planner makes three to five subtasks over at most two passes by default. I would add a token count on the assembled evidence, deduplicate by URL, and trim or summarise per subtask before writing when it goes over.`,
+          keyPoints: [
+            'No explicit token budget on the synthesizer input today',
+            'Natural bound: 3-5 subtasks, 2 passes by default, short structured findings',
+            'Fix: count tokens, dedupe by URL, summarise per subtask, then write',
+            '[confirm: whether any truncation exists in nodes/synthesizer.py; the source does not mention one]',
+          ],
+          pushbacks: [
+            { challenge: `So a big enough query just crashes your writer.`, answer: `It can, if the evidence outgrows the model's window, and I have not tested that. The first step is a test that feeds the synthesizer an oversized fake evidence set and shows the failure, then the token count and the trimming.` },
+          ],
+        },
+        {
+          id: 'idr-context-window-2',
+          kind: 'open',
+          bridge: 'Give me a rough number.',
+          interviewer: 'Give me a rough size for the evidence in a normal run.',
+          modelAnswer: `With assumed numbers, since I have not measured this: five subtasks times two passes times about five findings each is fifty findings, and at roughly sixty tokens a finding that is about three thousand tokens. That is small next to modern context windows. The risk is not the count, it is long claim text or a researcher that returns many findings, so the check has to be on tokens, not on the number of findings.`,
+          keyPoints: [
+            'The arithmetic uses ASSUMED figures: findings per researcher and tokens per finding are not in the source',
+            'Risk is long text, so count tokens not findings',
+          ],
+          code: {
+            lang: 'python',
+            source: `subtasks, passes, per_task, tokens_each = 5, 2, 5, 60  # all ASSUMED\nprint(subtasks * passes * per_task * tokens_each)  # 3000`,
+            caption: 'Illustrative back-of-envelope; none of the last two inputs come from the source.',
+          },
+        },
+        {
+          id: 'idr-context-window-3',
+          kind: 'open',
+          bridge: 'Define it for me.',
+          interviewer: 'What is a context window?',
+          modelAnswer: `It is the maximum number of tokens a model can take in and produce in one call, the prompt plus the output together. Anything beyond it fails or has to be cut.`,
+          keyPoints: ['Max tokens per call', 'Input plus output share it'],
+        },
+      ],
+      takeaway: 'No explicit token budget on the writer input today; findings are small, but the right check is tokens, and the arithmetic is assumed until measured.',
+    },
+    {
+      id: 'idr-observability',
+      title: 'Debugging a bad report with logs, traces and metrics',
+      level: 'core',
+      setup: 'A platform engineer asks how you would find out what went wrong, then what you alert on.',
+      steps: [
+        {
+          id: 'idr-observability-1',
+          kind: 'open',
+          interviewer: 'A user says a report was bad. How do you find out why?',
+          modelAnswer: `I start from the thread id. The JSON logs have one line per event, run started, run completed, budget cap hit, input guard rejected, output guard repair requested, all tagged with it. Then the trace: a root span per run with child spans for each model and tool call. Then the checkpoint, where I can read the state, the findings and the guardrail flags. If I need to reproduce it, I rerun with the same inputs. Between them I can tell whether it was a thin evidence set, a repair loop or a budget stop.`,
+          keyPoints: [
+            'thread_id ties logs, trace and checkpoint together',
+            'Events: run_started, run_completed, budget_cap_hit, input_guard_rejected, output_guard_repair_requested',
+            'Root invoke_agent span, child model and tool spans, then get_state on the checkpoint',
+          ],
+          extra: `Metrics: research_runs_total{status}, a run duration histogram, a model-calls-per-run histogram, and guardrail rejection and repair counters; a Grafana dashboard is provisioned in observability/. Missing: token and dollar metrics per run and quality over time from sampled traffic.`,
+        },
+        {
+          id: 'idr-observability-2',
+          kind: 'mcq',
+          bridge: 'Why are the spans keyed by the LangChain run id?',
+          interviewer: 'Why does the tracing callback key in-flight spans by the LangChain run_id?',
+          options: [
+            { text: 'Because OpenTelemetry requires it.', why: 'No such requirement; it is a design choice for this case.' },
+            { text: 'Because parallel researcher branches run in different threads, and OpenTelemetry context is thread-local, so a with-block span would not parent correctly.', why: 'Correct. Spans are tracked by run_id and parented explicitly; one callback instance per run, never shared.' },
+            { text: 'Because it makes traces smaller.', why: 'Size is not the reason.' },
+          ],
+          answerIndex: 1,
+        },
+        {
+          id: 'idr-observability-3',
+          kind: 'open',
+          bridge: 'What do you alert on?',
+          interviewer: 'What dashboards and alerts would you rely on?',
+          modelAnswer: `Run error rate, p95 duration, model calls per run as a cost proxy, guardrail repair rate as a quality proxy, budget-cap hits and 429 rate. I would alert on error rate and on a spike in repair rate. The dashboard is provisioned in the repo, but I have not defined alert rules, and I have no token or dollar metrics, so cost is only visible through call counts.`,
+          keyPoints: [
+            'Error rate, p95, calls per run, repair rate, budget hits, 429 rate',
+            'Alerts: error rate and repair-rate spikes',
+            '[confirm: whether any alert rules exist in observability/; the source describes a provisioned dashboard only]',
+          ],
+          pushbacks: [
+            { challenge: `A provisioned dashboard nobody alerts on is decoration.`, answer: `For this project, partly yes: I have the dashboard and the metrics but no alert rules, and nothing has been run against real traffic. I would write two alert rules, on error rate and repair rate, and say that is where it stands.` },
+          ],
+        },
+        {
+          id: 'idr-observability-4',
+          kind: 'open',
+          bridge: 'Quick fundamentals: metric, log, trace.',
+          interviewer: 'In a sentence each: what is the difference between a metric, a log and a trace?',
+          modelAnswer: `A metric is a number aggregated over time, like errors per minute. A log is a record of one event. A trace is the path of one request across components, as a tree of timed spans.`,
+          keyPoints: ['Metric: aggregate number', 'Log: one event', 'Trace: tree of spans for one request'],
+        },
+      ],
+      takeaway: 'thread_id ties logs, trace and checkpoint; spans are keyed by run_id because OTel context is thread-local; dashboards exist, alerts do not.',
+    },
+    {
+      id: 'idr-streaming',
+      title: 'Why polling and not streaming',
+      level: 'core',
+      setup: 'A product-minded interviewer thinks polling for a 40-second job feels dated.',
+      steps: [
+        {
+          id: 'idr-streaming-1',
+          kind: 'open',
+          interviewer: 'A user waits tens of seconds with a spinner. Why polling and not streaming?',
+          modelAnswer: `Polling was the simplest correct thing: the server stays stateless, it survives proxies that cut long connections, and a restart does not drop a stream. It is a worse experience, though. I would add streaming of node progress, and keep polling as the fallback for clients that cannot hold a connection.`,
+          keyPoints: [
+            'Polling: stateless, proxy-friendly, restart-safe',
+            'Worse UX; streaming is the planned upgrade',
+            'Keep polling as fallback',
+          ],
+          pushbacks: [
+            { challenge: `Then the product is worse today for your convenience.`, answer: `Yes, the wait is blind today and that is a product gap, not a feature. What I would not skip is a way to resume after a dropped connection, which is the part polling gets for free.` },
+          ],
+        },
+        {
+          id: 'idr-streaming-2',
+          kind: 'open',
+          bridge: 'How would you build it on LangGraph?',
+          interviewer: 'How would you build it on top of LangGraph?',
+          modelAnswer: `LangGraph's stream method has stream modes. Updates emits each node's state update as it finishes, values emits the full state, and messages streams model tokens. I would stream updates over server-sent events, one event per node finishing, so the client sees guard, plan, research and critic progress. Each event carries an id, so a reconnecting client can send Last-Event-ID and I replay from the checkpoint or fall back to polling.`,
+          keyPoints: [
+            'graph.stream with stream_mode updates, values or messages',
+            'Server-sent events with event ids and Last-Event-ID for reconnects',
+            'Polling stays as fallback',
+            'Not built yet: say so',
+          ],
+          code: {
+            lang: 'python',
+            source: `async def events(graph, inputs, config):\n    for chunk in graph.stream(inputs, config, stream_mode="updates"):\n        yield f"data: {json.dumps(chunk, default=str)}\\n\\n"`,
+            caption: 'Illustrative sketch of an SSE generator over LangGraph updates; not code from the project.',
+          },
+        },
+        {
+          id: 'idr-streaming-3',
+          kind: 'open',
+          bridge: 'One line: server-sent events or WebSockets?',
+          interviewer: 'One line: SSE or WebSocket for this, and why?',
+          modelAnswer: `Server-sent events, because the traffic is one-way from server to client, it works over plain HTTP, and the browser reconnects automatically.`,
+          keyPoints: ['One-way server to client, plain HTTP', 'Browser auto-reconnects and can send Last-Event-ID'],
+        },
+      ],
+      takeaway: 'Polling is simple and restart-safe but a blind wait; stream node updates over SSE and keep polling as a fallback.',
+    },
+    {
+      id: 'idr-personal-build',
+      title: 'What did you personally build?',
+      level: 'core',
+      setup: 'A hiring manager wants to know which parts are really yours, and tests it by asking you to reproduce one on the whiteboard.',
+      steps: [
+        {
+          id: 'idr-personal-build-1',
+          kind: 'open',
+          interviewer: 'What parts of this did you personally build, and how do I know?',
+          modelAnswer: `The parts I can explain at code level are the graph wiring and routers, the budget guard, the citation gate, the scanner rewrite and the simulation harness with its metrics. Those are also the parts where I found and fixed real bugs: the 0.8 citation threshold, the budget overshoot and the scanner flagging URLs. You do not have to take my word: pick any of them and I will walk the code or rewrite it on the whiteboard.`,
+          keyPoints: [
+            'Name the parts and the bugs you found and fixed in them',
+            'Invite verification: walk or rewrite any function',
+            '[confirm: solo or team, calendar time, and whether AI tools helped; be ready for a git log question, and say exactly what happened]',
+            'The source does not state team size or timeline',
+          ],
+          pushbacks: [
+            { challenge: `Did an AI write most of this?`, answer: `I will tell you how it was built plainly. What I stand behind is that I can explain every design choice, rewrite any function you choose, and that the bugs and measurements I describe are things I ran.` },
+          ],
+        },
+        {
+          id: 'idr-personal-build-2',
+          kind: 'open',
+          bridge: 'Then write the budget guard for me.',
+          interviewer: 'Write the budget guard on the whiteboard and explain each line.',
+          modelAnswer: `It takes the calls spent so far, and divides by iterations done to get the average cost of a pass. The reserve is one call for synthesis plus the number of output repairs allowed. If spent plus an average pass plus the reserve is more than the per-run cap, the router stops researching and goes to the synthesizer. Guarding with max of iterations and one avoids dividing by zero on the first pass.`,
+          keyPoints: [
+            'spent, average pass cost, reserve = 1 + max_output_repairs',
+            'Compare projected spend with the cap',
+            'max(iterations, 1) avoids division by zero',
+          ],
+          code: {
+            lang: 'python',
+            source: `def _next_pass_would_bust_budget(state) -> bool:\n    spent = state.get("llm_calls", 0)\n    average_pass_cost = spent / max(state.get("iterations", 0), 1)\n    reserve = 1 + settings.max_output_repairs\n    return spent + average_pass_cost + reserve > settings.max_llm_calls_per_run`,
+            caption: 'Real code from the source (graph.py:40).',
+          },
+        },
+        {
+          id: 'idr-personal-build-3',
+          kind: 'open',
+          bridge: 'What was the hardest part?',
+          interviewer: 'What was the hardest part?',
+          modelAnswer: `Getting measurements I could defend. It is easy to build a harness that makes the system look good. The hard part was building adversarial scenarios, then separating what the simulation can show, failure behaviour, from what it cannot, quality, cost and real throughput, and labelling every number accordingly.`,
+          keyPoints: [
+            'Defensible measurement over impressive measurement',
+            'Adversarial scenarios first, then fixes',
+            '[confirm: swap in what you personally found hardest if it differs]',
+          ],
+        },
+      ],
+      takeaway: 'Name the parts and bugs you can defend line by line, invite verification, and be ready to write the budget guard from memory.',
+    },
+    {
+      id: 'idr-tautology',
+      title: 'Is 886 of 886 partly a tautology?',
+      level: 'deep',
+      setup: 'A rigorous interviewer suspects the headline recovery number is true by construction.',
+      steps: [
+        {
+          id: 'idr-tautology-1',
+          kind: 'open',
+          interviewer: '886 of 886 crashes resumed. Isn\'t that more or less a tautology?',
+          modelAnswer: `Partly, yes. The saver was in-process, so the state never left memory and reading it back after a simulated crash is nearly guaranteed to work. What the test does exercise is the real graph's routing after resume, that the crash is not retried away, the call accounting, and the saving, about 67 percent fewer calls than a restart, simulated. What it does not exercise is process death, serialisation across processes or a real database.`,
+          keyPoints: [
+            'Concede: in-process saver makes success nearly guaranteed',
+            'What it tests: routing after resume, non-retryable crash, call accounting, savings',
+            'What it does not: process kill, cross-process serialisation, database',
+            'The source itself flags the in-process caveat',
+          ],
+          pushbacks: [
+            { challenge: `Then why is it on the resume?`, answer: `Because the saving figure is informative and it is labelled simulated. The 100% on its own is weak evidence, and if the line reads as proof of crash recovery it overstates what I showed. I would put the saving first.` },
+          ],
+        },
+        {
+          id: 'idr-tautology-2',
+          kind: 'open',
+          bridge: 'What would a real test look like?',
+          interviewer: 'So what would a non-tautological test look like?',
+          modelAnswer: `Start the service as a subprocess against a real Postgres, begin a run, send it SIGKILL partway, start a new process on the same database, and invoke the same thread id with no input. Then assert that it completes, that the report is the same shape, and count the calls to compare with a restart. I would kill at several points, including during a write, since that is where durability bugs live.`,
+          keyPoints: [
+            'Subprocess, real Postgres, SIGKILL, new process, same thread_id',
+            'Assert completion and count calls versus restart',
+            'Vary the kill point, including mid-write',
+          ],
+          code: {
+            lang: 'python',
+            source: `def test_resume_after_sigkill(postgres_url):\n    proc = start_service(postgres_url)\n    thread_id = post_research(proc, "q")\n    wait_until_state(proc, thread_id, "researching")\n    proc.kill()\n    proc2 = start_service(postgres_url)\n    resume(proc2, thread_id)\n    assert wait_for_report(proc2, thread_id)`,
+            caption: 'Illustrative test design; the helpers are placeholders and this test does not exist in the project.',
+          },
+        },
+        {
+          id: 'idr-tautology-3',
+          kind: 'mcq',
+          bridge: 'Which statement about the 886 is defensible?',
+          interviewer: 'Which statement about the 886 of 886 result can you defend?',
+          options: [
+            { text: 'The service recovers from a real process crash 100% of the time.', why: 'No. The test used an in-process saver, not a real kill.' },
+            { text: 'Under simulated crashes with an in-process saver, resume completed every injected crash and re-executed about a third of a full run\'s calls on average.', why: 'Correct, with the simulated and in-process labels attached.' },
+            { text: 'Postgres checkpointing is proven to survive outages.', why: 'No. Separate restart tests exist, but no outage test.' },
+          ],
+          answerIndex: 1,
+        },
+      ],
+      takeaway: 'The 100% is mostly a property of the in-process setup; the call saving is the informative part, and a SIGKILL test against Postgres is how to close the gap.',
+    },
+    {
       id: 'idr-dbg-budget',
       title: 'Debug: the budget cap that every adversarial run overshot',
       level: 'deep',
@@ -1703,7 +2104,7 @@ def keys_match(supplied: str, expected: str) -> bool:
           id: 'idr-dbg-budget-1',
           kind: 'open',
           interviewer: 'Tell me about a bug you found in this project and how you found it.',
-          modelAnswer: `The call budget. I wrote an adversarial soak test where the critic is never satisfied and the iteration cap is removed, so the only thing that can stop the research loop is the budget. In the simulation, 100% of those runs went over the cap, by up to 16 calls.\n\nThe root cause was that the check ran after a full pass: it only asked whether calls spent had reached the cap. A pass costs around 14 calls, so a run just under the cap would start another pass and blow through it. I changed it to project the next pass from the average pass cost, plus a reserve for synthesis and repairs. Rerunning 1,000 seeded simulated runs, none went over. The pattern I took away is to write the adversarial test first.`,
+          modelAnswer: `The call budget. I wrote an adversarial soak test where the critic is never satisfied and the iteration cap is removed, so only the budget can stop the loop. In the simulation, 100% of those runs went over the cap, by up to 16 calls. The check ran after a full pass and only asked whether calls spent had reached the cap, but a pass costs around 14 calls, so a run just under the cap started another pass and blew through it. I changed it to project the next pass from the average pass cost plus a reserve for synthesis and repairs. Rerunning 1,000 seeded simulated runs, none went over.`,
           keyPoints: [
             'Method: adversarial soak, critic never satisfied, iteration cap removed',
             'Result before: 100% of simulated runs over the cap, by up to 16 calls',
@@ -1713,13 +2114,13 @@ def keys_match(supplied: str, expected: str) -> bool:
           ],
           extra: `Source history: the first version only checked calls >= cap after a pass, so adversarial runs overshot a 22-call cap by up to 16 calls in 100% of runs; now it projects the next pass from average pass cost. Honest limit: one pass much costlier than average can still overshoot.`,
           pushbacks: [
-            { challenge: `You wrote an adversarial test that removes the iteration cap. That is not a realistic scenario.`, answer: `Correct, it is deliberately unrealistic. It isolates the budget as the only brake, which is the way to test it. Realistic scenarios would never have shown the bug because other limits stop them first.` },
+            { challenge: `You wrote an adversarial test that removes the iteration cap. That is not a realistic scenario.`, answer: `True, it is unrealistic on purpose: with the other brakes off, only the budget can stop the loop, so it is the only way to test it. A realistic run would never have exposed the bug, but it also means my zero-overshoot result applies to that scenario, not to every real run.` },
           ],
         },
         {
           id: 'idr-dbg-budget-2',
           kind: 'code-bug',
-          bridge: 'Follow-up: here is the original check.',
+          bridge: 'Okay. Here is the original check.',
           interviewer: 'Here is a reconstruction of the first version. Which line is the bug?',
           code: {
             lang: 'python',
@@ -1733,7 +2134,7 @@ def keys_match(supplied: str, expected: str) -> bool:
         {
           id: 'idr-dbg-budget-3',
           kind: 'open',
-          bridge: 'Follow-up on that: show me the overshoot on paper.',
+          bridge: 'Show me the overshoot on paper.',
           interviewer: 'Walk me through one run to show how it overshoots with a cap of 22.',
           modelAnswer: `Say the first pass costs 14 calls, so after one pass I have spent 14, under 22, and the critic is never satisfied, so we go round again. During the second pass I spend another 14, ending at 28, which is already over 22. The old check only looks after that pass, so it sees the breach too late, and then the synthesizer adds its own calls on top.\n\nWith bigger passes the overshoot grows, which is how I saw up to 16 over. The projection catches it before starting the second pass: 14 spent plus 14 for the next pass plus a reserve is over 22, so it goes straight to writing.`,
           keyPoints: [
@@ -1748,19 +2149,19 @@ def keys_match(supplied: str, expected: str) -> bool:
         {
           id: 'idr-dbg-budget-4',
           kind: 'mcq',
-          bridge: 'Follow-up on that: why didn\'t tests catch it?',
+          bridge: 'Right. Why didn\'t tests catch it?',
           interviewer: 'Why did the normal test suite not catch this?',
           options: [
-            { text: 'In normal runs the critic is satisfied or the iteration cap of 2 stops the loop first, so the budget was never the binding constraint.', why: 'Correct. The bug only appears when the budget is the only thing that can stop the loop, which needed an adversarial scenario.' },
-            { text: 'The tests mocked the budget function.', why: 'No evidence of that; the issue was that no scenario made the budget bind.' },
             { text: 'Coverage was too low.', why: 'The line was covered; coverage does not imply the scenario that exposes the bug was exercised.' },
+            { text: 'The tests mocked the budget function.', why: 'No evidence of that; the issue was that no scenario made the budget bind.' },
+            { text: 'In normal runs the critic is satisfied or the iteration cap of 2 stops the loop first, so the budget was never the binding constraint.', why: 'Correct. The bug only appears when the budget is the only thing that can stop the loop, which needed an adversarial scenario.' },
           ],
-          answerIndex: 0,
+          answerIndex: 2,
         },
         {
           id: 'idr-dbg-budget-5',
           kind: 'open',
-          bridge: 'Follow-up on that: the caveat and a discrepancy.',
+          bridge: 'The caveat and a discrepancy.',
           interviewer: 'Your "before" mentions a cap of 22 and your "after" says max 36 of 36. Which is it, and is the new guard bulletproof?',
           modelAnswer: `They are two different settings. The soak test that exposed the bug used a deliberately low cap of 22 to make the overshoot easy to see, and the default cap is 36, which is what the after figure of a maximum of 36 of 36 is measured against. So the two numbers are not the same experiment, and I should not present them as a single before and after on one cap.\n\nAnd no, the guard is not bulletproof. It is a projection from average pass cost, and the ReAct loop inside a single researcher is not individually capped, so one unusually expensive pass can still overshoot in real use.`,
           keyPoints: [
@@ -1796,7 +2197,7 @@ def keys_match(supplied: str, expected: str) -> bool:
         {
           id: 'idr-dbg-citation-2',
           kind: 'code-bug',
-          bridge: 'Follow-up: find it.',
+          bridge: 'Fine. Find it.',
           interviewer: 'Which line let the invented URL through?',
           code: {
             lang: 'python',
@@ -1810,7 +2211,7 @@ def keys_match(supplied: str, expected: str) -> bool:
         {
           id: 'idr-dbg-citation-3',
           kind: 'open',
-          bridge: 'Follow-up on that: the root cause.',
+          bridge: 'The root cause.',
           interviewer: 'The computation was correct, the threshold was a number you chose. What does that say about how you test guardrails?',
           modelAnswer: `That a guardrail has two parts, the mechanism and the policy, and unit tests on the mechanism do not test the policy. The function correctly reported 0.889; the test that mattered was an end-to-end scenario asking whether any invented citation reaches the user.\n\nSo I now write guard tests as scenarios with an outcome assertion, not only as function tests, and I feed them worst-case inputs from the harness.`,
           keyPoints: [
@@ -1823,19 +2224,19 @@ def keys_match(supplied: str, expected: str) -> bool:
         {
           id: 'idr-dbg-citation-4',
           kind: 'mcq',
-          bridge: 'Follow-up on that: edge case.',
+          bridge: 'Hm. Edge case.',
           interviewer: 'The model cites https://example.org/a/ but the researcher returned https://example.org/a. What does the exact-match gate do, and what is the right refinement?',
           options: [
-            { text: 'It rejects it, which can be a false rejection; normalise both sides identically before comparing instead of using fuzzy matching.', why: 'Correct. Strict equality is conservative; canonicalising trailing slashes and case on both sides removes honest mismatches without letting lookalikes through.' },
-            { text: 'It accepts it, since the strings are close.', why: 'No. Exact match does not do closeness, and fuzzy matching would admit lookalike URLs.' },
             { text: 'It crashes the run.', why: 'No. An unsupported citation lowers coverage and triggers the repair loop.' },
+            { text: 'It accepts it, since the strings are close.', why: 'No. Exact match does not do closeness, and fuzzy matching would admit lookalike URLs.' },
+            { text: 'It rejects it, which can be a false rejection; normalise both sides identically before comparing instead of using fuzzy matching.', why: 'Correct. Strict equality is conservative; canonicalising trailing slashes and case on both sides removes honest mismatches without letting lookalikes through.' },
           ],
-          answerIndex: 0,
+          answerIndex: 2,
         },
         {
           id: 'idr-dbg-citation-5',
           kind: 'open',
-          bridge: 'Follow-up on that: so is the gate sufficient?',
+          bridge: 'So is the gate sufficient?',
           interviewer: 'Suppose the gate is perfect. Is the report then trustworthy?',
           modelAnswer: `No. A perfect gate means every cited page was really retrieved. It does not mean the page says what the sentence claims, and it does not catch a real but misleading source. That is the faithfulness question, which I check with an LLM judge, and a judge is probabilistic.\n\nSo the gate removes one class of error, invented sources, deterministically. The rest is measured by evals and, for anything that matters, by a human reading the cited page.`,
           keyPoints: [
@@ -1871,7 +2272,7 @@ def keys_match(supplied: str, expected: str) -> bool:
         {
           id: 'idr-dbg-scanner-2',
           kind: 'code-bug',
-          bridge: 'Follow-up: find the line.',
+          bridge: 'Okay. Find the line.',
           interviewer: 'Which line makes cited URLs trigger a phone flag?',
           code: {
             lang: 'python',
@@ -1885,7 +2286,7 @@ def keys_match(supplied: str, expected: str) -> bool:
         {
           id: 'idr-dbg-scanner-3',
           kind: 'open',
-          bridge: 'Follow-up on that: a regression test.',
+          bridge: 'A regression test.',
           interviewer: 'What are the tests you would write for this fix, test first?',
           modelAnswer: `Two, because a fix that only removes flags can silently disable the detector. One: a report containing a cited URL with a long digit run must produce no phone flag. That fails on the old code and passes on the new. Two: a report containing a real, separated phone number in the prose still produces the flag, so I know the detector still detects.\n\nI also add the failing cases from the 84-case set as fixtures, so the false-positive count is asserted at zero rather than remembered.`,
           keyPoints: [
@@ -1903,7 +2304,7 @@ def test_real_phone_number_is_still_flagged():
         {
           id: 'idr-dbg-scanner-4',
           kind: 'mcq',
-          bridge: 'Follow-up on that: what does the dev score prove?',
+          bridge: 'Right. What does the dev score prove?',
           interviewer: 'F1 is 1.00 on the 84 dev cases. What can you conclude?',
           options: [
             { text: 'The scanner generalises perfectly.', why: 'No. It was tuned on those same cases, so the score is optimistic by construction.' },
@@ -1915,7 +2316,7 @@ def test_real_phone_number_is_still_flagged():
         {
           id: 'idr-dbg-scanner-5',
           kind: 'open',
-          bridge: 'Follow-up on that: what you would do next.',
+          bridge: 'What you would do next.',
           interviewer: 'The held-out recall is low. What would you do about it?',
           modelAnswer: `First I would look at the misses, because they are obfuscated emails, spaced social security numbers and paraphrased injection attempts, and decide which matter. Some are fixable with more patterns, for example normalising spaces before matching. Paraphrased injection is not a regex problem, so that wants a model-based classifier, evaluated on its own set.\n\nI would also enlarge the held-out set before trusting any number, since 22 cases is small, and keep it frozen so I do not tune against it.`,
           keyPoints: [
@@ -1945,13 +2346,13 @@ def test_real_phone_number_is_still_flagged():
             '[confirm: whether you hit this in an earlier version; the source does not say so]',
           ],
           pushbacks: [
-            { challenge: `So you never actually observed twelve requests in production.`, answer: `Correct, the amplification is reproduced in a toy and prevented by configuration. I say it that way. The value is the design discipline, and I do not claim an incident.` },
+            { challenge: `So you never actually observed twelve requests in production.`, answer: `No. I reproduced the multiplication in a toy and prevented it by configuration. I do not have an incident, and I will not tell it as one.` },
           ],
         },
         {
           id: 'idr-dbg-retry-2',
           kind: 'code-bug',
-          bridge: 'Follow-up: find the amplifier.',
+          bridge: 'Fine. Find the amplifier.',
           interviewer: 'In this setup, which line makes the retries multiply?',
           code: {
             lang: 'python',
@@ -1965,7 +2366,7 @@ def test_real_phone_number_is_still_flagged():
         {
           id: 'idr-dbg-retry-3',
           kind: 'open',
-          bridge: 'Follow-up on that: the test.',
+          bridge: 'The test.',
           interviewer: 'How would you test this regression-first?',
           modelAnswer: `I would write a fake client that always fails with a 429 and counts its calls, wire it into the node with the real retry policy, and assert the count. Before the fix it would show twelve; the test asserts three, so it fails on the old configuration and passes after.\n\nThe point of counting attempts at the fake's boundary is that it measures what the provider would see, not what my code intends.`,
           keyPoints: [
@@ -1983,7 +2384,7 @@ def test_real_phone_number_is_still_flagged():
         {
           id: 'idr-dbg-retry-4',
           kind: 'code-fill',
-          bridge: 'Follow-up on that: fill the assertion.',
+          bridge: 'Hm. Fill the assertion.',
           interviewer: 'Complete the regression test so it fails on the nested configuration.',
           lang: 'python',
           template: `def test_one_failing_call_costs_three_requests():\n    fake = AlwaysRateLimited()\n    run_node_with_retry_policy(fake, max_attempts=3)\n    assert fake.calls == ___\n    assert fake.client_max_attempts == ___`,
@@ -1993,7 +2394,7 @@ def test_real_phone_number_is_still_flagged():
         {
           id: 'idr-dbg-retry-5',
           kind: 'open',
-          bridge: 'Follow-up on that: other places.',
+          bridge: 'Other places.',
           interviewer: 'Where else can retries hide in a system like this?',
           modelAnswer: `Several places. The HTTP client library under the SDK, a gateway or load balancer that retries on 502 or 503, the search tool's own retries, and the end client that retries a POST when it times out. Each one multiplies the others.\n\nThe client retrying a POST is the one I have not solved, because without an idempotency key a retry creates a second run. So the discipline is: retry in one layer, make operations idempotent, and put an overall deadline on the whole request so retries cannot run forever.`,
           keyPoints: [
@@ -2028,7 +2429,7 @@ def test_real_phone_number_is_still_flagged():
         {
           id: 'idr-dbg-interrupt-2',
           kind: 'code-bug',
-          bridge: 'Follow-up: find the bug in this variant.',
+          bridge: 'Okay. Find the bug in this variant.',
           interviewer: 'Here is a variant of an approval node. Which line causes a duplicate notification?',
           code: {
             lang: 'python',
@@ -2042,7 +2443,7 @@ def test_real_phone_number_is_still_flagged():
         {
           id: 'idr-dbg-interrupt-3',
           kind: 'open',
-          bridge: 'Follow-up on that: fix options.',
+          bridge: 'Fix options.',
           interviewer: 'Give me the two ways to fix it and pick one.',
           modelAnswer: `One is to split it: a separate node does the notification and completes before the approval node starts, and completed nodes are not re-run on resume because their superstep is checkpointed. The other is to keep it in the node but make the notification idempotent, with an idempotency key derived from the thread id, so a repeat is a no-op.\n\nI prefer the split, because it makes the ordering explicit and removes the hazard instead of defending against it. Idempotency keys are still good practice on the notification service itself.`,
           keyPoints: [
@@ -2054,20 +2455,20 @@ def test_real_phone_number_is_still_flagged():
         {
           id: 'idr-dbg-interrupt-4',
           kind: 'mcq',
-          bridge: 'Follow-up on that: what is safe before interrupt()?',
+          bridge: 'Right. What is safe before interrupt()?',
           interviewer: 'Which of these is safe to do before the interrupt() call in the same node?',
           options: [
-            { text: 'Build the payload from state, a pure computation.', why: 'Correct. Pure, repeatable work is harmless when it runs twice.' },
             { text: 'Insert a row into a database without a key.', why: 'The insert would run twice, creating a duplicate.' },
+            { text: 'Build the payload from state, a pure computation.', why: 'Correct. Pure, repeatable work is harmless when it runs twice.' },
             { text: 'Send an email to the reviewer.', why: 'The reviewer would receive it twice.' },
             { text: 'Call a billable external API.', why: 'It would be charged twice.' },
           ],
-          answerIndex: 0,
+          answerIndex: 1,
         },
         {
           id: 'idr-dbg-interrupt-5',
           kind: 'open',
-          bridge: 'Follow-up on that: prove it.',
+          bridge: 'Prove it.',
           interviewer: 'How would you write a test that proves the node is safe across a pause and resume?',
           modelAnswer: `I would inject a counting fake in place of the notifier, run the graph on an in-memory or SQLite checkpointer until it pauses, assert the fake was called once, then resume with Command and a decision on the same thread id, and assert it is still called once in total. On the buggy variant that count is two, so the test fails first.\n\nI would also assert the resumed decision flows through, so the test is not just checking silence.`,
           keyPoints: [

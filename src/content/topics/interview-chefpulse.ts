@@ -18,7 +18,7 @@ export const topic: Topic = {
           id: 'icp-explain-project-1',
           kind: 'open',
           interviewer: 'Explain the project to me end to end: what it does, the components, and how a request flows through it.',
-          modelAnswer: `ChefPulse predicts the cooking program for a commercial combi oven. A program is a few phases, each with temperature, humidity, fan speed and duration. The user is a chef at the oven who picks a recipe, enters the load in kilograms and pieces, or photographs the tray, and gets a suggested program to review before cooking.\n\nThe parts are a React and Vite frontend, a FastAPI backend with a database of recipes, past sessions, predictions and chef ratings, and a prediction agent. The agent uses a gradient-boosted regressor for a prior, Gemini 2.5 Flash for the proposal, a programmatic critic, and a rule tier as the last resort. The camera path adds Gemini to name the food and YOLOv8n to count pieces.\n\nA request goes: the route loads the recipe and releases its database connection, the orchestrator checks the two cache layers, shares work with identical requests in flight, selects history, and builds a context. The agent computes the prior, calls the LLM, the critic checks it, it retries or fails over, blends, and the orchestrator clamps every value, saves the prediction and returns the program with a trace. If something fails, a lower tier answers, so there is always a result. The accuracy and load numbers I quote come from a synthetic benchmark with a simulated LLM, not from real kitchens.`,
+          modelAnswer: `ChefPulse predicts the cooking program for a commercial combi oven: phases of temperature, humidity, fan speed and time. A chef picks a recipe and a load, or photographs the tray, and reviews the suggestion.\n\nThe backend is FastAPI with a database of recipes, past sessions, predictions and chef ratings, plus a prediction agent: a gradient-boosted regressor, Gemini 2.5 Flash, a programmatic critic and a rule tier. A request goes like this. The route loads the recipe and releases its database connection. The orchestrator checks the cache and shares work with identical requests in flight, then selects rated history and builds a context. The agent computes the regressor prior, calls the LLM, the critic checks it, and it retries or fails over. The orchestrator clamps every value, saves it and returns the program with a trace.\n\nThe accuracy and load numbers I quote come from a synthetic benchmark with a simulated LLM.`,
           keyPoints: [
             'Purpose and user: chef picks a recipe and load, reviews the suggested program; probe decides doneness',
             'Components: React/Vite UI, FastAPI, DB, orchestrator, agent (regressor prior, Gemini 2.5 Flash, critic, rule tier), camera path',
@@ -49,9 +49,9 @@ export const topic: Topic = {
         {
           id: 'icp-explain-project-2',
           kind: 'open',
-          bridge: 'Follow-up: trace one specific request for me, a 4 kilogram load on a recipe where the LLM times out once.',
+          bridge: 'Next: trace one specific request for me, a 4 kilogram load on a recipe where the LLM times out once.',
           interviewer: 'Trace one specific request: the LLM times out once and then answers. What happens, step by step, and what does the chef get back?',
-          modelAnswer: `The request arrives and the route loads the recipe and releases the database connection before waiting on anything slow. The orchestrator looks in the first-layer cache, then Redis if configured. It misses, so it registers as the leader for that key in the single-flight map.\n\nIt loads history in a worker thread, five closest well-rated sessions, and builds the context. The agent computes the regressor prior first, which takes milliseconds. Then it calls the LLM with an eight second timeout. That first call times out, which counts as a failure for the breaker. The legal-action rule now offers a retry, so it calls again and the model answers. The critic checks the phase count, the ranges and the divergence from the prior. If it accepts, the answer is blended with the prior, the confidence drops one level because a failure happened, and the orchestrator clamps and saves it.\n\nThe chef gets the program, the tier, the retry count and a trace with each step's timing, and a second chef asking for the same load in the next ten minutes gets it from the cache.`,
+          modelAnswer: `The route loads the recipe and releases the database connection. The orchestrator misses both cache layers and registers as the leader for that key. It loads history in a worker thread, builds the context, and the agent computes the regressor prior first, which takes milliseconds.\n\nThe first LLM call times out after eight seconds, which counts as a failure for the breaker. A retry is a legal action, so it calls again and the model answers. The critic checks phase count, ranges and divergence from the prior and accepts. The answer is blended with the prior, the confidence drops a level because there was a failure, and the orchestrator clamps and saves it.\n\nThe chef gets the program, the tier, the retry count and a trace with step timings. The next request for the same load within ten minutes comes from the cache.`,
           keyPoints: [
             'Order: route, cache miss, single-flight leader, history, context, prior first, LLM call',
             'Timeout counts as a breaker failure; retry is a legal action; critic then decides',
@@ -77,9 +77,9 @@ then clamp -> save Prediction -> cache (tier llm) -> return with trace`,
         {
           id: 'icp-explain-project-3',
           kind: 'open',
-          bridge: 'Follow-up on that: where does state live, and what happens if the process crashes mid-request?',
+          bridge: 'Staying with that: where does state live, and what happens if the process crashes mid-request?',
           interviewer: 'Where does state live? What is in memory, what is durable, and what happens on a crash or a retry?',
-          modelAnswer: `Durable state is in the database: the recipes seeded from the manufacturer files, cooking sessions, predictions and the chef ratings. The trained regressor is a file on disk, generated on first run and loaded at startup. Redis is a shared cache and is optional, so it holds only things I can recompute.\n\nIn memory, per process: the first-layer cache, the single-flight map, the circuit breaker state and the stats collector behind the insights page. If the process crashes mid-request, that request is lost and the client retries; nothing is half-written, because the prediction is saved only after the result is computed. The cache and breaker start empty, which is safe. A retry hits the same path; identical keys re-coalesce.\n\nSo nothing in the prediction path needs recovery. The honest limits: with several replicas the in-memory parts are per replica, and I have not run a crash drill.`,
+          modelAnswer: `Durable state is the database: recipes seeded from the manufacturer files, cooking sessions, predictions and chef ratings. The trained regressor is a file on disk, loaded at startup. Redis is an optional shared cache that holds only what I can recompute.\n\nIn memory, per process: the first-layer cache, the in-flight map, the circuit breaker and the stats behind the insights page. If the process dies mid-request, that request is lost and the client retries. Nothing is half-written, because the prediction is saved only after the result exists, and the cache and breaker start empty, which is safe.\n\nWith several replicas those in-memory parts are per replica, and I have not run a crash drill.`,
           keyPoints: [
             'Durable: DB (recipes, sessions, predictions, ratings) and the regressor file ml_model.joblib',
             'Redis: optional shared cache, recomputable',
@@ -98,29 +98,29 @@ then clamp -> save Prediction -> cache (tier llm) -> return with trace`,
           bridge: 'Quick check on ownership of the stages.',
           interviewer: 'Which component enforces the oven limits as the very last step, even if the critic has a bug?',
           options: [
-            { text: 'The orchestrator\'s clamp, applied after the agent returns', why: 'Correct. The clamp runs after the agent as a last line of defence, so a critic bug cannot send an out-of-range value on.' },
             { text: 'The circuit breaker', why: 'The breaker only decides whether to call the LLM provider; it knows nothing about values.' },
             { text: 'The single-flight map', why: 'It shares in-flight computations; it does not validate output.' },
+            { text: 'The orchestrator\'s clamp, applied after the agent returns', why: 'Correct. The clamp runs after the agent as a last line of defence, so a critic bug cannot send an out-of-range value on.' },
             { text: 'The Redis cache', why: 'The cache stores answers; it does not check them.' },
           ],
-          answerIndex: 0,
+          answerIndex: 2,
         },
         {
           id: 'icp-explain-project-5',
           kind: 'open',
           bridge: 'Trap: draw the architecture on the whiteboard and tell me the weakest part.',
           interviewer: 'Draw the architecture and tell me the weakest part, what you would change and how it scales.',
-          modelAnswer: `I would draw the chef's UI on the left, the FastAPI route, then the orchestrator with cache and single flight, then the agent with the regressor, LLM, critic and rule tier, the database below and Redis on the side.\n\nThe weakest part is not a component, it is the evidence. Every accuracy and load number is from a synthetic benchmark with a simulated model, and the LLM tier's value over the regressor is unproven. Technically, the weakest spots are the per-process state, the missing request deadline, so the worst case is about 24 seconds, the half-open breaker gap, the untuned critic thresholds, and an observability stack I defined but did not run.\n\nWhat I would change first is the real-key evaluation and a total deadline. It scales by adding replicas behind a load balancer: the cache is shared through Redis, and what does not scale cleanly is per-process breaker and coalescing, and the provider itself, whose latency and rate limits will dominate.`,
+          modelAnswer: `On the left the chef's UI, then the FastAPI route, then the orchestrator with the cache and single flight, then the agent with regressor, LLM, critic and rule tier, the database below and Redis on the side.\n\nThe weakest part is the evidence. Every accuracy and load number is from a synthetic benchmark with a simulated model, and the LLM tier's value over the regressor is unproven. Technically: per-process state, no total request deadline so the worst case is about 24 seconds, a breaker that admits every caller when half-open, untuned critic thresholds, and observability I defined but did not run.\n\nFirst I would run the real-key evaluation and add a deadline. To scale, add replicas with Redis shared; the provider's latency and rate limits would be the limit.`,
           keyPoints: [
             'Draw: UI, route, orchestrator (cache, single flight), agent (prior, LLM, critic, rule), DB, Redis',
             'Weakest: unproven evidence (synthetic, simulated); then deadline, half-open gap, untuned thresholds, unrun observability',
             'First changes: real-key evaluation, total request deadline, fix half-open probe',
             'Scale: replicas plus Redis; per-process state and provider limits are the limits',
           ],
-          extra: 'Name the limits in the order of risk to the chef: output quality (unproven on real data), latency worst case, then operations (alerts not run). A sentence that always works: "everything I can show is a mechanism, the next step is evidence".',
           pushbacks: [
-            { challenge: 'You listed a dozen weaknesses. Why should I trust anything you built?', answer: 'Because I listed them. The mechanisms are tested: failover, retries, the deadlock fix and the unit and duration bugs each have a test that failed first, and the benchmark is reproducible by one command with every number labelled. What I will not do is claim real-kitchen accuracy. Naming the gaps is how you can tell which parts to rely on.' },
+            { challenge: "You listed a dozen weaknesses. Why should I trust anything you built?", answer: "Trust the parts that have tests: failover, retries, the deadlock fix and the unit and duration fixes each have a test that failed first, and the benchmark regenerates with one command. Do not trust any real-world accuracy claim from me, because there is none yet. That split is the answer." },
           ],
+          extra: 'Name the limits in the order of risk to the chef: output quality (unproven on real data), latency worst case, then operations (alerts not run). A sentence that always works: "everything I can show is a mechanism, the next step is evidence".',
           code: {
             lang: 'text',
             caption: 'Whiteboard version of the architecture (names from the deep dive)',
@@ -164,30 +164,30 @@ then clamp -> save Prediction -> cache (tier llm) -> return with trace`,
         {
           id: 'icp-pitch-2',
           kind: 'open',
-          bridge: 'Follow-up: you said "we". Which parts did you personally build?',
+          bridge: 'Right, you said "we". Which parts did you personally build?',
           interviewer: 'Which parts did you personally build, and which parts did the team or the client own?',
-          modelAnswer: `The parts I can point at in the repository are the ones I will claim: the prediction pipeline, the agent loop with the critic and the circuit breaker, the evaluation harness, the load test, and the bug fixes I will describe if you want. For the rest, the client platform, the oven integration and the product decisions, that was the wider team and the client's engineers, and I would describe my role plainly rather than inflate it.\n\nIf it helps, I can show you where each of my claims lives: a script that regenerates the number, or a test that proves the behaviour.`,
+          modelAnswer: `The parts I can point at in the repository are the prediction pipeline, the agent loop with the critic and the circuit breaker, the evaluation harness, the load test and the bug fixes. The wider platform around it and the oven side I did not build, and I do not claim them.\n\nFor each claim I can show a script that regenerates the number or a test that proves the behaviour.`,
           keyPoints: [
             'Use "I" only for things the source repo shows you built; "we" for team work',
             'Offer evidence: a script or test behind every claim',
-            '[confirm: team size, who owned the oven integration, who reviewed your code, your title]',
+            '[confirm: scope: who wrote the first version, team size, who owned the platform and oven integration, who reviewed your code, your title; the resume says "built end to end" and "re-architected", so settle which is true]',
             'Never imply you owned the client platform or the oven firmware',
           ],
           pushbacks: [
-            { challenge: "That sounds like you are claiming the whole system. A re-architecture is a team effort.", answer: "Fair. I am claiming the parts I can show in the repository and I say we for the rest. If you want, pick any piece and I will tell you whether I wrote it, reviewed it or only used it, and show you the test or the script that backs it. I would rather lose a point for being precise than have you find the edge yourself." },
+            { challenge: "That sounds like you are claiming the whole system. A re-architecture is a team effort.", answer: "Right, which is why I split the claim. The prediction service is the part I will own; the platform it plugs into is not. If you want a specific piece, I will tell you whether I wrote it, reviewed it or only used it, and show the test or script behind it." },
+            { challenge: "Your resume says you built the predictor end to end, and here you say re-architected. Who owned what?", answer: "Both describe the predictor. There was a first version, and my work was re-architecting it: the agent loop, the critic, the cache, the fixes, the benchmark. If the resume reads as building everything from scratch, that overstates it and I would reword it to say re-architected." },
           ],
         },
         {
           id: 'icp-pitch-3',
           kind: 'open',
-          bridge: 'Follow-up on that: is it in production? Who is using it?',
+          bridge: 'Different angle: is it in production? Who is using it?',
           interviewer: 'Is it in production today, and who uses it?',
           modelAnswer: `I cannot claim a deployed server. I ran the app locally with uvicorn and exercised it with real requests, and the Docker, Prometheus and Grafana files exist but I did not run that stack. Everything I quote about accuracy and speed comes from my own synthetic benchmark and an in-process load test with a simulated model.\n\nHow the prediction endpoint is used inside the client's platform is something I would describe carefully, because I do not have production figures and I will not make any up. What I can defend is the architecture, the tests and the benchmark method.`,
           keyPoints: [
             'Ran locally; infra files defined, not run; no production claims',
             'Client integration: describe only what you saw; no invented usage figures',
             '[confirm: whether a pilot or demo reached chefs, and what feedback came back]',
-            'Honest limits make the rest of the answers credible',
           ],
           extra: "The deep dive's own trap answer is: not to a server; the Docker, Prometheus and Grafana files exist but were not run; the app was run locally with uvicorn and exercised with real requests. Do not add a pilot, user count or kitchen name unless you can confirm it. [confirm: whether any chef or client team used a build of it, and what they said].",
           pushbacks: [
@@ -197,15 +197,15 @@ then clamp -> save Prediction -> cache (tier llm) -> return with trace`,
         {
           id: 'icp-pitch-4',
           kind: 'mcq',
-          bridge: 'Skeptical probe: let me check which sentences you could defend.',
+          bridge: 'I am not convinced: let me check which sentences you could defend.',
           interviewer: 'Which sentence would you be unable to defend if it appeared in your pitch?',
           options: [
-            { text: 'In real kitchens, 99.1% of predictions are within tolerance.', why: 'Correct. 99.1% is a synthetic-benchmark number with a simulated LLM. No real-kitchen result exists in the sources.' },
             { text: 'On a synthetic benchmark with a simulated LLM, in-tolerance predictions rose from 78.5% to 99.1%.', why: 'Defensible: it names the data, the model and both systems.' },
+            { text: 'In real kitchens, 99.1% of predictions are within tolerance.', why: 'Correct. 99.1% is a synthetic-benchmark number with a simulated LLM. No real-kitchen result exists in the sources.' },
             { text: 'I fixed a connection-pool deadlock and wrote the regression test first.', why: 'Defensible: the failing test (pool of two, twelve concurrent requests) is in the repo.' },
             { text: 'The Grafana dashboard is defined but I have not run the stack.', why: 'Defensible and honest: the JSON parses but nobody ran the full compose stack.' },
           ],
-          answerIndex: 0,
+          answerIndex: 1,
         },
         {
           id: 'icp-pitch-5',
@@ -233,9 +233,10 @@ then clamp -> save Prediction -> cache (tier llm) -> return with trace`,
           id: 'icp-chef-interviews-1',
           kind: 'open',
           interviewer: 'Your resume says you interviewed professional chefs. Tell me about that.',
-          modelAnswer: `Early in the project we spoke with professional chefs to understand how they actually use a combi oven, how they pick a program for a load, and what they would need to trust a prediction. The point was to find out what the product had to do before we picked a model.\n\nThe things that shaped the design were that a chef must see and confirm the program before cooking, that the core-temperature probe, not a predicted time, decides when food is done, and that a bad suggestion has to be rare and visible. I can tell you how many chefs and what each said from my notes.`,
+          modelAnswer: `Early in the project we spoke with professional chefs about how they use a combi oven and what they would need from a prediction.\n\nWhat I took away is that a suggestion has to be something a chef can read, check and override, because they already have their own way of choosing a program. That is why the program is shown before cooking and why the response carries the tier, the retries and a trace.`,
           keyPoints: [
-            'The activity is yours to claim; the repo and deep dive do not record who, how many or when',
+            'Facts to fill in: how many chefs, how you met them, what they said, which design choices truly came from them',
+            'The activity is yours to claim; the repo and deep dive record nothing about the interviews, so the takeaway in the default answer is a placeholder inference',
             '[confirm: number of chefs, how you met them, whether you ran them or sat in, and what they actually said]',
             '[confirm: which design decisions truly came from those talks; delete any that did not]',
             'If you only took part, say "took part in" and change the resume wording',
@@ -248,15 +249,15 @@ then clamp -> save Prediction -> cache (tier llm) -> return with trace`,
           kind: 'open',
           bridge: 'Follow-up: what is one thing a chef told you that changed what you built?',
           interviewer: 'Give me one concrete thing a chef told you that changed the design.',
-          modelAnswer: `The clearest example I can give is the one about trust: a chef will not accept a number they cannot sanity-check, so the program is shown before cooking, the response carries which tier produced it and how many retries it needed, and the probe stays the safety control.\n\nI would rather give you one example I am sure of than three I half remember. The detail of exactly who said what is in my notes, and I am happy to tell you what I would keep and what I would drop if I did the interviews again.`,
+          modelAnswer: `The clearest example is the review step. The program is shown to the chef before cooking, and the response says which tier produced it, how many retries it needed and what the critic complained about, so a chef can judge whether to trust it.\n\nThat design follows what I understood from talking to chefs.`,
           keyPoints: [
             'One precise example beats three vague ones',
-            '[confirm: replace this with a real thing a chef said; if the trust-and-visibility link is your inference, say "that is how I read it"]',
+            '[confirm: replace this with a real thing a chef said, and delete the sentence "That design follows what I understood" if it is only your inference]',
             'Tie the example to a design choice an interviewer can verify in the code',
             'Never invent a quote',
           ],
           pushbacks: [
-            { challenge: "That sounds like your inference after the fact, not something a chef told you.", answer: "Partly, and I would rather say so than dress it up. What I can stand behind is that the design shows the chef the program before cooking and keeps the probe as the safety control. How directly each of those came from a conversation, I would answer from my notes, and where it was my own reading of what they said I will say that is how I read it." },
+            { challenge: "That sounds like your inference after the fact, not something a chef told you.", answer: "Partly. The review step is my reading of those conversations, and what I can show for certain is the design in the code. For what an individual chef said I would go by my notes, and where I am inferring I will say so." },
           ],
         },
         {
@@ -275,15 +276,15 @@ then clamp -> save Prediction -> cache (tier llm) -> return with trace`,
         {
           id: 'icp-chef-interviews-4',
           kind: 'mcq',
-          bridge: 'Skeptical probe: how would you phrase it if you only sat in on one session?',
+          bridge: 'Push back: how would you phrase it if you only sat in on one session?',
           interviewer: 'Which resume phrasing is safest if you only observed or joined a few chef conversations?',
           options: [
-            { text: 'Took part in chef interviews to shape the requirements', why: 'Correct. It claims the activity and your role without implying you led it or ran many.' },
             { text: 'Led a user-research programme with professional chefs', why: 'Overclaims ownership; an interviewer will ask for the study design.' },
             { text: 'Validated the model with chefs in real kitchens', why: 'No real-kitchen validation exists in the sources; this would be false.' },
             { text: 'Established ground truth from chef interviews', why: 'Ground truth in this project is synthetic; chef talks did not produce labelled data.' },
+            { text: 'Took part in chef interviews to shape the requirements', why: 'Correct. It claims the activity and your role without implying you led it or ran many.' },
           ],
-          answerIndex: 0,
+          answerIndex: 3,
         },
         {
           id: 'icp-chef-interviews-5',
@@ -320,22 +321,9 @@ then clamp -> save Prediction -> cache (tier llm) -> return with trace`,
           ],
         },
         {
-          id: 'icp-combi-basics-2',
-          kind: 'mcq',
-          bridge: 'Follow-up: just to check I understood the output.',
-          interviewer: 'Which set lists the four values every predicted phase carries?',
-          options: [
-            { text: 'Temperature, humidity, fan speed, duration', why: 'Correct. These are the four fields clamped to the oven limits: 50 to 250 C, 0 to 100 percent, fan 1 to 5, 1 to 480 minutes.' },
-            { text: 'Temperature, pressure, fan speed, weight', why: 'There is no pressure value, and weight is an input, not an output.' },
-            { text: 'Recipe id, weight, pieces, duration', why: 'These are mostly inputs to the prediction.' },
-            { text: 'Confidence, tier, retries, cache hit', why: 'Those are metadata on the response, not the program.' },
-          ],
-          answerIndex: 0,
-        },
-        {
           id: 'icp-combi-basics-3',
           kind: 'open',
-          bridge: 'Follow-up on that: why is it hard? Cooking twice the food is not just twice the time, right?',
+          bridge: 'Let me narrow that: why is it hard? Cooking twice the food is not just twice the time, right?',
           interviewer: 'Why is it hard to scale a program from a small load to a big one?',
           modelAnswer: `Because time does not grow in proportion to weight. Heat has to conduct into the food, and conduction time scales with the square of a characteristic length. For similarly shaped loads of the same density, mass goes with length cubed, so time goes with mass to the power of about two thirds. Doubling a single big load gives roughly 1.6 times the time, not two.\n\nI used that rule of thumb in the rule tier and to generate my synthetic data, so it is my assumption and not a finding from oven measurements. It is also wrong for trays of many small pieces, where each piece's thickness sets the time.`,
           keyPoints: [
@@ -348,14 +336,6 @@ then clamp -> save Prediction -> cache (tier llm) -> return with trace`,
           pushbacks: [
             { challenge: "A chef would tell you that doubling the load roughly doubles the time on a full tray.", answer: "That could well be true for a tray of many small pieces, where thickness sets the time and more pieces just fills more of the oven. My exponent is a rule of thumb for similarly shaped single loads, and I flagged it as an assumption that I used to generate synthetic data. It is exactly why the real system should learn from rated history, not trust my formula." },
           ],
-        },
-        {
-          id: 'icp-combi-basics-4',
-          kind: 'oneword',
-          bridge: 'Skeptical probe: so what actually tells you the food is safe?',
-          interviewer: 'In one or two words: what device, not the predicted time, decides when the food is done?',
-          accepted: ['core temperature probe', 'core-temperature probe', 'probe', 'temperature probe', 'core probe'],
-          explanation: 'The core-temperature probe decides doneness. A predicted duration is a suggestion that can be wrong by a lot, so it must never be the safety control.',
         },
         {
           id: 'icp-combi-basics-5',
@@ -395,7 +375,7 @@ then clamp -> save Prediction -> cache (tier llm) -> return with trace`,
         {
           id: 'icp-why-rearchitect-2',
           kind: 'open',
-          bridge: 'Follow-up: how did you know those were the real problems and not your guesses?',
+          bridge: 'Okay, how did you know those were the real problems and not your guesses?',
           interviewer: 'How did you know these were real problems and not guesses?',
           modelAnswer: `I measured. A load test with a simulated 150 millisecond LLM gave about 6 requests per second for the old handler, which is almost exactly one over the mean service time, so it was strictly serial. A hang at higher concurrency led me to the pool deadlock with a thread-stack dump. A failing loader test and a live end-to-end run exposed the Fahrenheit misread. Nothing in that list came from reading code and suspecting.\n\nAnd the old docs carried performance claims nobody had measured, so I replaced them with numbers produced by scripts and put them in a claims register.`,
           keyPoints: [
@@ -411,7 +391,7 @@ then clamp -> save Prediction -> cache (tier llm) -> return with trace`,
         {
           id: 'icp-why-rearchitect-3',
           kind: 'open',
-          bridge: 'Follow-up on that: walk me through the final shape in one breath.',
+          bridge: 'And: walk me through the final shape in one breath.',
           interviewer: 'Give me the final request path in one breath.',
           modelAnswer: `The route loads the recipe and releases the database connection before waiting on anything slow. The orchestrator checks a two-layer cache, then shares work with any identical request in flight, loads rated history in a worker thread and picks the five closest well-rated sessions.\n\nThe agent computes the regressor prior, asks the LLM, and the critic checks the answer. If it rejects, we re-prompt with the specific complaints; if that keeps failing we fail over to the regressor and then to a rule tier. An accepted LLM answer is blended with the prior, the orchestrator clamps every number, saves it and returns the program with a trace.`,
           keyPoints: [
@@ -428,19 +408,19 @@ then clamp -> save Prediction -> cache (tier llm) -> return with trace`,
           bridge: 'Skeptical probe: which of these was NOT one of the v1.5 defects you fixed?',
           interviewer: 'Which of these was not a defect in the first version?',
           options: [
-            { text: 'It used cosine similarity on embeddings that ignored load size', why: 'Correct. v1.5 never used embeddings; an old doc described them, the code did not. The doc was wrong and was corrected.' },
             { text: 'The Gemini SDK was called synchronously inside an async def', why: 'This was a real defect; the call froze the event loop.' },
             { text: 'History was limited to the five most recent sessions before ranking', why: 'A real defect: limit(5) ran in the database before the sort.' },
+            { text: 'It used cosine similarity on embeddings that ignored load size', why: 'Correct. v1.5 never used embeddings; an old doc described them, the code did not. The doc was wrong and was corrected.' },
             { text: 'Temperatures with no unit were guessed from magnitude', why: 'A real defect: values between 251 and 300 Fahrenheit were read as Celsius.' },
           ],
-          answerIndex: 0,
+          answerIndex: 2,
         },
         {
           id: 'icp-why-rearchitect-5',
           kind: 'open',
           bridge: 'Isn\'t this over-engineered? Why not just ship the regressor?',
           interviewer: 'Is this over-engineered? On your own data the regressor alone matches the whole system. Why not ship that?',
-          modelAnswer: `On my synthetic data, yes, the regressor alone scores the same 99.1 percent in tolerance as the full system on the simulated LLM, and I would say that before you do. It is also circular: it is trained and tested on data from the same generator, so it only shows it learned my rule.\n\nWhat the LLM tier is meant to add is recipes with no training data and explanations, and that is unproven until a real-key run. The design lets me reorder the tiers or drop the LLM if real data says it does not help. I would rather ship the simpler thing if it wins.`,
+          modelAnswer: `On my synthetic data, yes, the regressor alone scores the same 99.1 percent in tolerance as the full system on the simulated LLM. It is also circular: it is trained and tested on data from the same generator, so it only shows it learned my rule.\n\nWhat the LLM tier is meant to add is recipes with no training data and explanations, and that is unproven until a real-key run. The design lets me reorder the tiers or drop the LLM if real data says it does not help. I would rather ship the simpler thing if it wins.`,
           keyPoints: [
             'Concede first: synthetic regressor 99.1% equals v3 99.1%',
             'Circular: same generator for train and test',
@@ -476,7 +456,7 @@ then clamp -> save Prediction -> cache (tier llm) -> return with trace`,
         {
           id: 'icp-agent-definition-2',
           kind: 'open',
-          bridge: 'Follow-up: what are the tools, and what stops it from skipping the critic?',
+          bridge: 'Next: what are the tools, and what stops it from skipping the critic?',
           interviewer: 'What are the tools, and what stops a planner from skipping the critic?',
           modelAnswer: `The actions are: compute the regressor prior, call the LLM, critique a candidate, retry the LLM with the critic's complaints, fall back to the regressor, fall back to the rule tier, blend and finalize. At every step the code computes which actions are legal, and the planner only chooses among those.\n\nIf the planner proposes something illegal, it is replaced with the first legal action. So the critic cannot be skipped and the loop cannot run forever: there is a hard step budget of 12, after which the rule tier is forced and accepted.`,
           keyPoints: [
@@ -505,7 +485,7 @@ then clamp -> save Prediction -> cache (tier llm) -> return with trace`,
         {
           id: 'icp-agent-definition-4',
           kind: 'open',
-          bridge: 'Skeptical probe: why not let the LLM drive everything? That is the point of an agent.',
+          bridge: 'Hold on: why not let the LLM drive everything? That is the point of an agent.',
           interviewer: 'Why not let the model decide the whole sequence? Isn\'t that the point?',
           modelAnswer: `Because correctness and safety matter more than flexibility here. An LLM planner pays off when the tool set is large, when the right sequence depends on content, or when tools change often. Here there are a handful of actions and one sensible order, so a rule is simpler, cheaper and testable with scripted fakes.\n\nThe real risks with agents are compounding errors and cost, since every extra step can add a failure or token spend. So I have a step budget, a retry cap, a circuit breaker, metrics on steps and retries, and a last tier that cannot fail.`,
           keyPoints: [
@@ -570,25 +550,17 @@ then clamp -> save Prediction -> cache (tier llm) -> return with trace`,
           code: { lang: "python", caption: "ChefPulse regressor training call (from the deep dive): one model per target column", source: "GradientBoostingRegressor(n_estimators=120, max_depth=3, learning_rate=0.1, random_state=seed).fit(X, Y[:, j])" },
         },
         {
-          id: 'icp-regressor-prior-3',
-          kind: 'oneword',
-          bridge: 'Follow-up on that: what transform makes doubling and halving symmetric?',
-          interviewer: 'Which transform do you apply to the duration ratio target so that twice as long and half as long are equally far from zero?',
-          accepted: ['log', 'logarithm', 'log transform', 'natural log', 'ln'],
-          explanation: 'Predicting the log of the duration ratio makes doubling and halving symmetric and exponentiating the prediction keeps durations positive.',
-        },
-        {
           id: 'icp-regressor-prior-4',
           kind: 'mcq',
-          bridge: 'Skeptical probe: a kitchen asks for a 15 kg load. Your training loads stop around 8 kg.',
+          bridge: 'I am not convinced: a kitchen asks for a 15 kg load. Your training loads stop around 8 kg.',
           interviewer: 'Training loads run from about 0.3 to 8 kg. What does the tree ensemble predict for 15 kg?',
           options: [
-            { text: 'Roughly what it predicts at the top of its range, because trees do not extrapolate', why: 'Correct. Trees are piecewise constant, so beyond the training range they hold the edge value. Neither critic nor clamp would flag it, so out-of-range loads should be flagged or rejected.' },
             { text: 'A linear continuation of the trend', why: 'That is what a linear model does, not a tree ensemble.' },
+            { text: 'Roughly what it predicts at the top of its range, because trees do not extrapolate', why: 'Correct. Trees are piecewise constant, so beyond the training range they hold the edge value. Neither critic nor clamp would flag it, so out-of-range loads should be flagged or rejected.' },
             { text: 'An error, because the model rejects unseen inputs', why: 'scikit-learn trees accept any numeric value.' },
             { text: 'A duration following mass to the 0.67', why: 'The regressor never encoded that formula; it learned from examples.' },
           ],
-          answerIndex: 0,
+          answerIndex: 1,
         },
         {
           id: 'icp-regressor-prior-5',
@@ -629,7 +601,7 @@ then clamp -> save Prediction -> cache (tier llm) -> return with trace`,
         {
           id: 'icp-critic-2',
           kind: 'open',
-          bridge: 'Follow-up: where do 25 degrees and 0.6 to 1.6 times come from?',
+          bridge: 'Go on: where do 25 degrees and 0.6 to 1.6 times come from?',
           interviewer: 'Where do 25 degrees and 0.6 to 1.6 times come from?',
           modelAnswer: `They are judgement calls, not fitted values. They are wide enough to allow legitimate differences between the model and the prior, and tight enough to catch a cook time two and a half times too long. I did not tune them.\n\nThe proper way is to look at the error distribution on real accepted sessions and set the bounds at a chosen quantile, then measure how often the critic rejects answers a chef would have accepted. I have not done that.`,
           keyPoints: [
@@ -642,7 +614,7 @@ then clamp -> save Prediction -> cache (tier llm) -> return with trace`,
         {
           id: 'icp-critic-3',
           kind: 'code-fill',
-          bridge: 'Follow-up on that: show me the duration check.',
+          bridge: 'Staying with that: show me the duration check.',
           interviewer: 'Fill in the guard against a zero prior and the index of the upper bound.',
           lang: 'python',
           template: `ratio = p["duration"] / max(q["duration"], ___)
@@ -656,15 +628,15 @@ if not DURATION_RATIO_BOUNDS[0] <= ratio <= DURATION_RATIO_BOUNDS[___]:
           kind: 'open',
           bridge: 'Skeptical probe: can the critic reject a correct answer? Who checks the checker?',
           interviewer: 'Can the critic reject a correct answer, and who checks the checker?',
-          modelAnswer: `Yes. If the regressor prior is poor, for example for a recipe it never saw, a correct LLM answer can disagree with it and be rejected. After the retries the system falls back to the regressor, which is the same prior, so the better answer is lost.\n\nOn the synthetic evaluation with a simulated LLM and injected faults, about 1.3 percent of requests ended on a non-LLM tier against 0.93 percent predicted by theory. I attribute the gap to occasional rejection of legitimate but noisy answers. I would log those disagreements for review, and with real data choose thresholds from the error distribution.`,
+          modelAnswer: `Yes. If the regressor prior is poor, for example for a recipe it never saw, a correct LLM answer can disagree with it and be rejected. After the retries the system falls back to the same prior, so the better answer is lost.\n\nOn the synthetic run with a simulated LLM and injected faults, about 1.3 percent of requests ended on a non-LLM tier where the fault arithmetic predicts 0.93 percent. I do not know why the gap exists. Wrongly rejected answers are one candidate and I have not checked.\n\nI would log every rejection with the answer and the prior, review a sample by hand, and set the thresholds from real error distributions.`,
           keyPoints: [
             'Critic is only as good as the prior',
-            'Theory: p^3 with p = 0.21 is 0.93%; synthetic measured about 1.3% (simulated LLM)',
+            'Theory: p^3 with p = 0.21 is 0.93%; synthetic measured about 1.3% (simulated LLM); the cause of the gap is not investigated, so do not claim one',
             'Log disagreements; review a sample by hand',
             'LLM-as-judge suits fuzzy criteria but shares model blind spots',
           ],
           pushbacks: [
-            { challenge: "If the critic can reject correct answers and the prior is what it compares with, why not drop the LLM and ship the prior?", answer: "That is a fair challenge and on the synthetic data the regressor alone is as good, 99.1 percent in tolerance on the synthetic benchmark with the simulated LLM. The case for the LLM is recipes with no training data and explanations, and that is unproven until a real-key run. If the real run shows no gain, I would ship the regressor with the rule tier and drop the LLM." },
+            { challenge: "If the critic can reject correct answers and the prior is what it compares with, why not drop the LLM and ship the prior?", answer: "On this data you are right: the regressor alone scores 99.1 percent in tolerance on the synthetic benchmark with the simulated LLM, the same as the full system. The case for the LLM is recipes with no training data and explanations, and I cannot show that yet. If a real-key run shows no gain I would ship the regressor with the rule tier and remove the LLM." },
           ],
         },
         {
@@ -673,12 +645,12 @@ if not DURATION_RATIO_BOUNDS[0] <= ratio <= DURATION_RATIO_BOUNDS[___]:
           bridge: 'What can it never catch?',
           interviewer: 'Which failure would the critic definitely not catch?',
           options: [
-            { text: 'The model and the regressor are wrong in the same way by the same amount', why: 'Correct. The critic only compares with an independent estimate, so shared errors pass.' },
             { text: 'A fan speed of 80 on a 1 to 5 scale', why: 'Caught by the range check.' },
             { text: 'A cook time 2.6 times the prior', why: 'Caught by the duration ratio bound.' },
             { text: 'A missing phase', why: 'Caught by the phase count check.' },
+            { text: 'The model and the regressor are wrong in the same way by the same amount', why: 'Correct. The critic only compares with an independent estimate, so shared errors pass.' },
           ],
-          answerIndex: 0,
+          answerIndex: 3,
         },
       ],
       takeaway: 'Verification is only as independent as its reference. Say what the critic cannot know and admit the thresholds are untuned.',
@@ -706,20 +678,20 @@ if not DURATION_RATIO_BOUNDS[0] <= ratio <= DURATION_RATIO_BOUNDS[___]:
         {
           id: 'icp-retries-2',
           kind: 'mcq',
-          bridge: 'Follow-up: the injected fault rates add up to 21 percent per call. How many LLM calls does a request need on average?',
+          bridge: 'Okay, the injected fault rates add up to 21 percent per call. How many LLM calls does a request need on average?',
           interviewer: 'With a per-call failure probability p = 0.21 and up to two retries, what is the expected number of LLM calls per request, using 1 + p + p squared?',
           options: [
-            { text: 'About 1.25', why: 'Correct. 1 + 0.21 + 0.0441 = 1.254. The simulated runs measured 1.248 to 1.256, so the model of the loop matches the code.' },
             { text: 'About 1.21', why: 'That ignores the second retry term p squared and rounds p in as the only extra call.' },
             { text: 'About 3.0', why: 'Three is the worst case, not the average; most requests succeed on the first call.' },
+            { text: 'About 1.25', why: 'Correct. 1 + 0.21 + 0.0441 = 1.254. The simulated runs measured 1.248 to 1.256, so the model of the loop matches the code.' },
             { text: 'About 1.63', why: 'This adds p three times instead of using p and p squared.' },
           ],
-          answerIndex: 0,
+          answerIndex: 2,
         },
         {
           id: 'icp-retries-3',
           kind: 'open',
-          bridge: 'Follow-up on that: what is the worst-case wait for the chef?',
+          bridge: 'Different angle: what is the worst-case wait for the chef?',
           interviewer: 'What is the worst-case latency a chef could see before getting an answer?',
           modelAnswer: `By arithmetic, with the default eight second timeout per LLM call and up to three attempts, the worst case is about 24 seconds of waiting before the regressor takes over. That is derived, not measured, and the step budget bounds the number of steps, not wall-clock time.\n\nThat tells me something I would improve: a total deadline per request, so that a slow provider cannot spend 24 seconds. The circuit breaker softens it, since after five consecutive failures later requests skip the LLM for thirty seconds, but the first few unlucky requests still pay.`,
           keyPoints: [
@@ -729,13 +701,13 @@ if not DURATION_RATIO_BOUNDS[0] <= ratio <= DURATION_RATIO_BOUNDS[___]:
             '[confirm: whether the provider SDK adds its own retries underneath, which would multiply the worst case]',
           ],
           pushbacks: [
-            { challenge: "24 seconds is unacceptable for a chef standing at an oven. Why not fix it?", answer: "I agree, and I flagged it because it is derived from the defaults, not measured. The fix is a total deadline per request, for example a couple of seconds for the LLM path before failing over, and lowering the per-call timeout once I know real model latency. I did not set those because I had only a simulated model and no real latency to base them on." },
+            { challenge: "24 seconds is unacceptable for a chef standing at an oven. Why not fix it?", answer: "You are right, and there is no defence for it. It comes from the defaults, three attempts at eight seconds, and I never set a total deadline because I had no real model latency to base one on. What I would do: a deadline of a couple of seconds on the LLM path before failing over to the regressor, set from measured latency. Until then I will not say this has a latency budget." },
           ],
         },
         {
           id: 'icp-retries-4',
           kind: 'oneword',
-          bridge: 'Skeptical probe: for a transient 429 from the provider, you would not retry immediately. What do you add to the backoff so many clients do not retry in lockstep?',
+          bridge: 'Be straight with me: for a transient 429 from the provider, you would not retry immediately. What do you add to the backoff so many clients do not retry in lockstep?',
           interviewer: 'What do you add to exponential backoff so that many clients do not retry at the same instant?',
           accepted: ['jitter', 'random jitter', 'randomness'],
           explanation: 'Jitter randomises the delay so a crowd of clients that failed together does not retry together and re-create the spike. Critic re-prompts do not need it because they change the input, but provider errors like rate limits do.',
@@ -763,22 +735,8 @@ if not DURATION_RATIO_BOUNDS[0] <= ratio <= DURATION_RATIO_BOUNDS[___]:
       setup: 'A reliability-minded interviewer asks what happens when the provider goes down and then asks you to define a circuit breaker precisely.',
       steps: [
         {
-          id: 'icp-failover-breaker-1',
-          kind: 'open',
-          interviewer: 'Explain the tiers. What happens, in order, when the LLM provider is down?',
-          modelAnswer: `There are three tiers. The LLM is first. If it fails or the critic keeps rejecting it, the agent fails over to the gradient-boosted regressor, which is local and fast. If that fails, a rule tier takes over, which is pure arithmetic and cannot fail. So there is always an answer.\n\nThe rule tier is the weakest, which is why I do not cache it: it would keep serving a degraded answer for the cache lifetime after the outage ends. The cache stores only LLM and regressor answers. And the share of rule-tier answers is the first thing I would alert on.`,
-          keyPoints: [
-            'Tier order: LLM, regressor, rule',
-            'Rule tier is pure arithmetic: always answers',
-            'Rule tier not cached; only llm and ml tiers are cached',
-            'Alert on rule-tier share, retries and breaker open',
-          ],
-          extra: "Tier names in code: llm, ml (the regressor) and rule. Cache admits only llm and ml. The rule tier scales durations with mass to the 0.67 and uses baseline values, which is why it cannot fail; the price is quality.",
-        },
-        {
           id: 'icp-failover-breaker-2',
           kind: 'open',
-          bridge: 'Follow-up: what is a circuit breaker, exactly, and why do you need one when you have timeouts?',
           interviewer: 'What is a circuit breaker, exactly? You already have timeouts.',
           modelAnswer: `A circuit breaker is a small state machine around a dependency. It starts closed, so calls go through. After a run of consecutive failures, five in my case, it opens and calls skip the dependency entirely for a cooldown, thirty seconds here. After the cooldown it half-opens, lets a trial through, and a success closes it while a failure reopens it.\n\nA timeout still costs the wait on every request. Once the provider is clearly down, the breaker lets the agent go straight to the regressor, so users do not each pay eight seconds to learn the same thing.`,
           keyPoints: [
@@ -789,6 +747,20 @@ if not DURATION_RATIO_BOUNDS[0] <= ratio <= DURATION_RATIO_BOUNDS[___]:
           ],
           extra: "The clock is injected, which is how the test advances time without sleeping: it sets t to 11 after two failures with a 10 second cooldown and asserts half_open, then a success closes it.",
           code: { lang: "python", caption: "backend/app/agent/breaker.py (v3), CircuitBreaker, trimmed", source: "class CircuitBreaker:\n    CLOSED, OPEN, HALF_OPEN = \"closed\", \"open\", \"half_open\"\n\n    def __init__(self, failure_threshold: int = 5, cooldown_s: float = 30.0, clock=time.monotonic):\n        self._threshold = failure_threshold\n        self._cooldown = cooldown_s\n        self._clock = clock\n        self._failures = 0\n        self._opened_at: float | None = None\n\n    @property\n    def state(self) -> str:\n        if self._opened_at is None:\n            return self.CLOSED\n        if self._clock() - self._opened_at >= self._cooldown:\n            return self.HALF_OPEN\n        return self.OPEN\n\n    def allow(self) -> bool:\n        return self.state != self.OPEN\n\n    def record_success(self) -> None:\n        self._failures = 0\n        self._opened_at = None\n\n    def record_failure(self) -> None:\n        self._failures += 1\n        if self.state == self.HALF_OPEN or self._failures >= self._threshold:\n            self._opened_at = self._clock()" },
+        },
+        {
+          id: 'icp-failover-breaker-1',
+          kind: 'open',
+          bridge: 'Okay, zoom out: what does the whole failover sequence look like?',
+          interviewer: 'Explain the tiers. What happens, in order, when the LLM provider is down?',
+          modelAnswer: `There are three tiers. The LLM is first. If it fails or the critic keeps rejecting it, the agent fails over to the gradient-boosted regressor, which is local and fast. If that fails, a rule tier takes over, which is pure arithmetic and cannot fail. So there is always an answer.\n\nThe rule tier is the weakest, which is why I do not cache it: it would keep serving a degraded answer for the cache lifetime after the outage ends. The cache stores only LLM and regressor answers. And the share of rule-tier answers is the first thing I would alert on.`,
+          keyPoints: [
+            'Tier order: LLM, regressor, rule',
+            'Rule tier is pure arithmetic: always answers',
+            'Rule tier not cached; only llm and ml tiers are cached',
+            'Alert on rule-tier share, retries and breaker open',
+          ],
+          extra: "Tier names in code: llm, ml (the regressor) and rule. Cache admits only llm and ml. The rule tier scales durations with mass to the 0.67 and uses baseline values, which is why it cannot fail; the price is quality.",
         },
         {
           id: 'icp-failover-breaker-3',
@@ -814,15 +786,18 @@ def record_failure(self) -> None:
             return False
         self._probe_in_flight = True
         return True
-    return self.state != self.OPEN`,
-        },
-        {
-          id: 'icp-failover-breaker-4',
-          kind: 'oneword',
-          bridge: 'Skeptical probe: name the state.',
-          interviewer: 'After the cooldown expires, which breaker state allows a trial call?',
-          accepted: ['half-open', 'half open', 'half_open', 'halfopen'],
-          explanation: 'Half-open is the probing state between open and closed: the cooldown has elapsed, so trial calls are allowed, and one success closes the breaker while one failure reopens it.',
+    return self.state != self.OPEN
+
+def record_success(self) -> None:
+    self._failures = 0
+    self._opened_at = None
+    self._probe_in_flight = False
+
+def record_failure(self) -> None:
+    self._failures += 1
+    self._probe_in_flight = False
+    if self.state == self.HALF_OPEN or self._failures >= self._threshold:
+        self._opened_at = self._clock()`,
         },
         {
           id: 'icp-failover-breaker-5',
@@ -837,7 +812,7 @@ def record_failure(self) -> None:
             'Mention you found the gap yourself; it shows you read your own code',
           ],
           pushbacks: [
-            { challenge: "You found the half-open bug and left it. Why is that acceptable?", answer: "It is not something I would leave in production. It is a gap between the notes and the code that I found by reading, and nothing measured it as a problem in my runs. The fix is small: a probe-in-flight flag so only one caller is admitted in half-open, plus a test with concurrent callers. I would do that before any real traffic." },
+            { challenge: "You found the half-open bug and left it. Why is that acceptable?", answer: "It is not acceptable for production. The code admits every caller while half-open, and nothing in my runs measured it as a problem, so I left it as a documented gap. The fix is a probe-in-flight flag cleared on success and on failure, plus a test with concurrent callers. I will not claim the breaker limits load to the provider until that is done." },
           ],
         },
       ],
@@ -881,22 +856,22 @@ def record_failure(self) -> None:
         {
           id: 'icp-gross-errors-3',
           kind: 'mcq',
-          bridge: 'Follow-up on that: zero out of 2,000. What can you claim?',
+          bridge: 'Let me narrow that: zero out of 2,000. What can you claim?',
           interviewer: 'The new design had zero gross errors in 2,000 synthetic cases. What is the most defensible statement?',
           options: [
-            { text: 'On this benchmark, gross errors were below roughly 0.15 percent at about 95 percent confidence, which is not the same as zero in general', why: 'Correct. The rule of three says zero events in n trials bounds the rate at about 3/n, here 3/2000 = 0.15 percent. And it is a synthetic bound.' },
             { text: 'The new design never produces a gross error', why: 'Zero observed is not zero possible; and the benchmark is synthetic.' },
+            { text: 'On this benchmark, gross errors were below roughly 0.15 percent at about 95 percent confidence, which is not the same as zero in general', why: 'Correct. The rule of three says zero events in n trials bounds the rate at about 3/n, here 3/2000 = 0.15 percent. And it is a synthetic bound.' },
             { text: 'The gross error rate is exactly 0 percent with no uncertainty', why: 'A finite sample always leaves uncertainty; the standard error of an observed zero is not zero.' },
             { text: 'Zero errors means the model is safe in real kitchens', why: 'No real-kitchen data exists in the sources.' },
           ],
-          answerIndex: 0,
+          answerIndex: 1,
         },
         {
           id: 'icp-gross-errors-4',
           kind: 'open',
-          bridge: 'Skeptical probe: isn\'t the baseline a straw man?',
+          bridge: 'Hold on: isn\'t the baseline a straw man?',
           interviewer: 'Is the baseline a straw man? Did you make the old system look bad?',
-          modelAnswer: `It reproduces what the old code did, the same last-five history, one call, a clamp, and the old linear fallback, running on the same simulated model with the same seed and fault profile, so the comparison is paired. One thing is deliberately unfavourable and I would name it: the old code gave the model a baseline weight equal to the target weight, so there was no real scaling signal. That was a genuine flaw in the original, marked as a TODO in the code, not something I added.\n\nStill, the fair reading is that this benchmark shows what the extra machinery buys against the old design under assumed faults, not that the old design was bad in production.`,
+          modelAnswer: `It reproduces what the old code did: last-five history, one call, a clamp and the old linear fallback, on the same simulated model with the same seed and fault profile, so the comparison is paired. One thing is unfavourable and it was a real flaw in the original: the old code gave the model a baseline weight equal to the target weight, so there was no scaling signal. It is marked as a TODO in the code.\n\nThe fair reading is that this shows what the extra machinery buys against the old design under assumed faults, not that the old design was bad in production.`,
           keyPoints: [
             'Same simulated model, same seed, same fault profile for both',
             'Baseline reproduces old behaviour; its missing scaling signal was a real v1 flaw',
@@ -913,7 +888,7 @@ def record_failure(self) -> None:
           kind: 'open',
           bridge: 'How would you word that resume bullet to be safe?',
           interviewer: 'If I asked you to reword that bullet so no one could accuse you of overclaiming, what would it say?',
-          modelAnswer: `I would write: on a synthetic 2,000-load benchmark with a simulated LLM and injected faults, the new design cut gross errors from 5.7 percent to none, with the gap measured by a script I can rerun. It is longer, but every part is true and checkable.\n\nIn conversation I say the same thing in two sentences. The label is the whole point: the number is a comparison of two systems under controlled faults, and I have not yet measured a real model.`,
+          modelAnswer: `I would write: on a synthetic 2,000-load benchmark with a simulated LLM and injected faults, the new design cut gross errors from 5.7 percent to none, with the gap measured by a script I can rerun. It is longer, but every part is true and checkable.\n\nIn conversation I say the same thing in two sentences. The number is a comparison of two systems under controlled faults, and I have not yet measured a real model.`,
           keyPoints: [
             'Safe wording: synthetic, 2,000 loads, simulated LLM, injected faults',
             'Mention the reproduce command: make eval',
@@ -947,7 +922,7 @@ def record_failure(self) -> None:
         {
           id: 'icp-in-tolerance-2',
           kind: 'open',
-          bridge: 'Follow-up: which part of that ladder would you ship first, and why?',
+          bridge: 'Right, which part of that ladder would you ship first, and why?',
           interviewer: 'Which part of that ladder would you ship first?',
           modelAnswer: `The history selection, because it is a low-risk query change: fetch the fifty most recent completed sessions, keep only well-rated ones, and take the five closest to the target load. On the synthetic benchmark with the simulated LLM it moved in-tolerance from 78.5 to 91.4 percent on its own, with no extra model cost.\n\nThe agent costs more per request, so I would gate it on a real-key run. Ablations have interactions, so the ladder is one path through the combinations, but the order I would ship follows risk and cost, not just effect size.`,
           keyPoints: [
@@ -961,7 +936,7 @@ def record_failure(self) -> None:
         {
           id: 'icp-in-tolerance-3',
           kind: 'mcq',
-          bridge: 'Follow-up on that: give me the uncertainty on 99.1 percent.',
+          bridge: 'And: give me the uncertainty on 99.1 percent.',
           interviewer: 'The headline is 99.1 percent on 2,000 synthetic cases. What is its standard error, using sqrt(p(1-p)/n)?',
           options: [
             { text: 'About 0.21 percentage points', why: 'Correct. sqrt(0.991 x 0.009 / 2000) is about 0.0021. So an approximate 95 percent interval is about 98.7 to 99.5 percent, on the synthetic cases.' },
@@ -976,24 +951,16 @@ def record_failure(self) -> None:
           kind: 'open',
           bridge: 'Skeptical probe: is 98.2 versus 99.1 a real difference?',
           interviewer: 'Is the gap between 98.2 and 99.1 percent real? How would you test it?',
-          modelAnswer: `On this synthetic benchmark it is small, about 0.9 points, roughly two standard errors if I treat the rates as independent, so it is suggestive only. Both systems ran on the same 2,000 cases, so a paired test is the right tool. McNemar's test looks only at the cases where the systems disagree, and a bootstrap that resamples the 2,000 cases gives an interval without distributional assumptions.\n\nI did not run either, so I do not build a claim on that gap. The 20-point gap from 78.5 to 99.1 is about a hundred standard errors, so that one is clearly not noise on this data.`,
+          modelAnswer: `On this synthetic benchmark it is small: about 0.9 points, roughly two and a half standard errors if I treat the rates as independent, so suggestive only. Both systems ran on the same 2,000 cases, so a paired test is the right tool: McNemar looks only at the cases where they disagree, and a bootstrap over the cases gives an interval.\n\nI did not run either, so I do not build a claim on that gap. From 78.5 to 99.1 is about 20 points against a standard error of the difference under one point, more than twenty standard errors, so that one is not noise on this data.`,
           keyPoints: [
-            '0.9 points is about 2 SE unpaired',
+            '0.9 points is about 2.5 SE unpaired (sqrt(.982*.018/2000 + .991*.009/2000) = 0.37 points)',
             'McNemar on disagreements; bootstrap over cases; neither was run',
-            '78.5 to 99.1 is about 100 SE (synthetic)',
+            '78.5 to 99.1 is 20.6 points; SE of the difference about 0.94 points; more than 20 SE (synthetic)',
             'Never invent a confidence interval you did not compute',
           ],
           pushbacks: [
             { challenge: "A 0.9 point gain at two standard errors is noise. Why keep the blend?", answer: "I would not defend it on that gap, and I said so. I kept it because it halves temperature error on the synthetic benchmark with the simulated LLM, about 1.94 to 0.99 degrees, which is a larger and clearer effect, and because it hedges against a bad LLM answer that slipped past the critic. The weight is a setting, and I would fit it on real feedback or remove it if it does not help." },
           ],
-        },
-        {
-          id: 'icp-in-tolerance-5',
-          kind: 'oneword',
-          bridge: 'What happens when you optimise against a threshold you defined yourself?',
-          interviewer: 'What is the name of the principle that a measure stops being a good measure once it becomes a target?',
-          accepted: ["goodhart's law", 'goodharts law', 'goodhart', "goodhart's", 'goodhart law'],
-          explanation: "Goodhart's law. I defined within-tolerance at 10 degrees, 15 percent and one fan step and then optimised against it, with no sensitivity analysis. The threshold cliff (14.9 percent passes, 15.1 fails) is why I also report MAE and gross error.",
         },
       ],
       takeaway: 'Define the metric, walk the ablation ladder, quote the 0.21-point standard error, and name Goodhart before being asked.',
@@ -1015,12 +982,12 @@ def record_failure(self) -> None:
             'Resume says "accuracy"; the metric is in-tolerance share',
             'Shows graceful degradation, not real-provider behaviour',
           ],
-          extra: "Claims register A11: at 3x injected faults the baseline is 60.8 percent in tolerance and v3 is 99.2 percent, both synthetic with a simulated LLM. The baseline with zero faults is 85.9 percent: its remaining error comes from history choice and weak scaling, not from faults.",
+          extra: "Claims register A11: at 3x injected faults the baseline is 60.8 percent in tolerance and v3 is 99.2 percent, both synthetic with a simulated LLM.",
         },
         {
           id: 'icp-faults-3x-2',
           kind: 'open',
-          bridge: 'Follow-up: what faults, and where do the rates come from?',
+          bridge: 'Go on: what faults, and where do the rates come from?',
           interviewer: 'What exactly was injected, and where do the rates come from?',
           modelAnswer: `Five kinds of fault on the simulated LLM: malformed JSON at 6 percent, schema violations at 5, a missing phase at 3, a timeout at 3 and plausible nonsense at 4, which adds up to 21 percent per call at the baseline setting. They are assumptions in a fault profile in the code, not rates measured from a real model.\n\nSo three times means 18, 15, 9, 9 and 12 percent. The real value of the experiment is the shape: whether the design's accuracy falls off a cliff or degrades smoothly as the provider gets worse.`,
           keyPoints: [
@@ -1035,7 +1002,7 @@ def record_failure(self) -> None:
           kind: 'open',
           bridge: 'Follow-up on that: if faults are that frequent, how many requests ended up on the fallback tier?',
           interviewer: 'At 3x, roughly what share of requests ended on a non-LLM tier, and why was the result still 99 percent?',
-          modelAnswer: `If the five rates simply add, the per-call failure probability at three times is about 63 percent. Three attempts all failing then has probability 0.63 cubed, about 25 percent, so roughly a quarter of requests would end on the regressor tier. That is arithmetic on my assumptions, not a measured share.\n\nAnd that explains why the result held: the tier they land on is the regressor, which on the synthetic data scores about 99.1 percent in tolerance by itself. So this experiment mostly shows that failover works and that the regressor is good on synthetic data, which is circular. I say that before anyone asks.`,
+          modelAnswer: `If the five rates simply add, the per-call failure probability at three times is about 63 percent. Three attempts all failing then has probability 0.63 cubed, about 25 percent, so roughly a quarter of requests would end on the regressor tier. That is arithmetic on my assumptions, not a measured share.\n\nAnd that explains why the result held: the tier they land on is the regressor, which on the synthetic data scores about 99.1 percent in tolerance by itself. So this experiment mostly shows that failover works and that the regressor is good on synthetic data, which is circular.`,
           keyPoints: [
             'Derived: p about 0.63; p^3 about 0.25; expected calls 1 + p + p^2 about 2.03',
             'Failover target is the regressor, which is strong on synthetic data (circular)',
@@ -1049,15 +1016,15 @@ def record_failure(self) -> None:
         {
           id: 'icp-faults-3x-4',
           kind: 'mcq',
-          bridge: 'Skeptical probe: which claim from this experiment would be an overreach?',
+          bridge: 'Push back: which claim from this experiment would be an overreach?',
           interviewer: 'Which statement overreaches given the fault sweep?',
           options: [
-            { text: 'Our system stays at 99 percent when a real provider degrades threefold.', why: 'Correct as the overreach. Real faults are correlated and different from the five injected types, and the result leans on a regressor that is circularly strong.' },
             { text: 'On a simulated LLM with injected faults, the verifying design degraded gracefully while the old design fell to 60.8 percent.', why: 'Defensible: names the data, the model and both systems.' },
             { text: 'The result does not rest on a single assumed fault rate.', why: 'Defensible: the sweep covers zero to three times.' },
+            { text: 'Our system stays at 99 percent when a real provider degrades threefold.', why: 'Correct as the overreach. Real faults are correlated and different from the five injected types, and the result leans on a regressor that is circularly strong.' },
             { text: 'Failover to the regressor kept predictions in tolerance in the synthetic benchmark.', why: 'Defensible and honest about the mechanism.' },
           ],
-          answerIndex: 0,
+          answerIndex: 2,
         },
         {
           id: 'icp-faults-3x-5',
@@ -1113,9 +1080,9 @@ def record_failure(self) -> None:
         {
           id: 'icp-synthetic-honesty-3',
           kind: 'open',
-          bridge: 'Follow-up on that: then what is a legitimate claim, and what changes with a real key?',
+          bridge: 'Staying with that: then what is a legitimate claim, and what changes with a real key?',
           interviewer: 'What can you legitimately claim, and what changes when you plug in a real key?',
-          modelAnswer: `What I can claim is that, under stated fault assumptions on a synthetic benchmark, the added machinery improves in-tolerance share and removes gross errors versus the old design, and that the system fails over cleanly. And that the engineering numbers, the tests, the concurrency fix and the load-test method, are real code behaviour.\n\nWith a real key, everything labelled simulated gets replaced by measured values: the fault rates, accuracy, latency and cost. The harness takes a provider flag, so the same cases and scoring run. I would compare a fast Gemini model and a small Claude model on gross error, in-tolerance, latency percentiles and cost per thousand requests, and then log chef-approved settings as real ground truth.`,
+          modelAnswer: `Under stated fault assumptions on a synthetic benchmark, the added machinery improves in-tolerance share and removes gross errors against the old design, and the system fails over cleanly. The tests, the concurrency fix and the load-test method are real code behaviour.\n\nWith a real key, everything labelled simulated gets replaced by measurements: fault rates, accuracy, latency, cost. The harness takes a provider flag, so the same cases and scoring run. I would compare a fast Gemini model and a small Claude model on gross error, in-tolerance, latency percentiles and cost per thousand requests, then log chef-approved settings as real ground truth.`,
           keyPoints: [
             'Claim: relative improvement under stated assumptions, and real engineering behaviour',
             'Real key replaces fault rates, accuracy, latency and cost with measurements',
@@ -1126,22 +1093,22 @@ def record_failure(self) -> None:
         {
           id: 'icp-synthetic-honesty-4',
           kind: 'mcq',
-          bridge: 'Skeptical probe: pick the statement you could say to a client.',
+          bridge: 'Be straight with me: pick the statement you could say to a client.',
           interviewer: 'Which sentence is the most defensible to say to a client?',
           options: [
-            { text: 'On a synthetic benchmark with a simulated LLM and injected faults, the new design kept 99.1% of predictions in tolerance against 78.5% for the old one.', why: 'Correct. It names the data, the model, the metric and both systems and makes no production claim.' },
             { text: 'The system is 99.1% accurate on real recipes.', why: 'Drops the synthetic label and implies real-world accuracy.' },
             { text: 'Gemini gets 99% of cooking programs right.', why: 'No Gemini run was done; the model was simulated.' },
             { text: 'The system reduced food waste for the client.', why: 'No production or waste data exists in the sources.' },
+            { text: 'On a synthetic benchmark with a simulated LLM and injected faults, the new design kept 99.1% of predictions in tolerance against 78.5% for the old one.', why: 'Correct. It names the data, the model, the metric and both systems and makes no production claim.' },
           ],
-          answerIndex: 0,
+          answerIndex: 3,
         },
         {
           id: 'icp-synthetic-honesty-5',
           kind: 'open',
           bridge: 'Trap: your resume does not say synthetic. Why not?',
           interviewer: 'Your resume does not mention that these are synthetic. Why not, and does that bother you?',
-          modelAnswer: `It was a space decision on a one-page resume, and I agree it is better with the words in. I would rather change the resume than rely on saying it in the room. In an interview I put the label in the same sentence as the number every time, because a number without its label is the thing that gets people into trouble.\n\nThe label also helps me: it lets me say what I know, which is how the system behaves under controlled faults, and what I do not, which is real model accuracy. That honesty is why I can answer follow-ups without getting cornered.`,
+          modelAnswer: `It was a space decision on a one-page resume, and I agree it is better with the words in. I will change the resume. In an interview I put the label in the same sentence as the number every time, because a number without its label is the thing that gets people into trouble.\n\nThe label also helps me: it lets me say what I know, which is how the system behaves under controlled faults, and what I do not, which is real model accuracy.`,
           keyPoints: [
             'Own it: do not blame the format; say you will add the label',
             'Update the resume: "on a synthetic benchmark with a simulated LLM"',
@@ -1162,10 +1129,10 @@ def record_failure(self) -> None:
           id: 'icp-throughput-1',
           kind: 'open',
           interviewer: 'You say throughput went up 24 to 30 times. Explain.',
-          modelAnswer: `On an in-process load test with a simulated 150 millisecond LLM and 32 concurrent requests, the old-style handler did about 5.6 to 5.9 requests per second. The new service did about 137 to 175. Over three runs the speedup was 29.6, 24.9 and 23.7 times, a mean of 26.1, and I quote the range, never the best run.\n\nIt comes from three changes: moving the model call off the event loop, a two-layer cache, and request coalescing. The load numbers describe the system around the model, not Gemini's latency.`,
+          modelAnswer: `On an in-process load test with a simulated 150 millisecond LLM and 32 concurrent requests, the old-style handler did about 6 requests per second and the new service did well over a hundred. Over three runs the speedup was 29.6, 24.9 and 23.7 times, a mean of 26.1, and I quote the range, never the best run.\n\nIt comes from three changes: moving the model call off the event loop, a two-layer cache, and request coalescing. These numbers describe the system around the model, not Gemini's latency.`,
           keyPoints: [
             'Simulated 150 ms LLM; 32 concurrent; in-process ASGI test',
-            'Old 5.6-5.9 rps; v3 137-175 rps; speedups 29.6x, 24.9x, 23.7x (mean 26.1x)',
+            'Old 5.6-5.9 rps; v3 about 140-175 rps (three-run table in the deep dive; not in the claims register); speedups 29.6x, 24.9x, 23.7x (mean 26.1x, register L1)',
             'Quote the range; resume range is 24-30x',
             'Not a deployed-server measurement',
           ],
@@ -1175,11 +1142,11 @@ def record_failure(self) -> None:
         {
           id: 'icp-throughput-2',
           kind: 'open',
-          bridge: 'Follow-up: how much of that is the cache and how much is the threading?',
+          bridge: 'Next: how much of that is the cache and how much is the threading?',
           interviewer: 'How much of that gain is the cache and how much is the thread change?',
-          modelAnswer: `I measured them separately. Moving the call to a worker thread with no cache gave 52.6 to 56.3 requests per second, roughly a tenfold gain on the simulated model, with 507 model calls and no cache hits. Adding the cache and coalescing took it to about 137 to 175.\n\nThe thread gain does not depend on traffic. The cache gain depends on my assumed traffic mix, a skewed mix over six batch sizes and 11 recipes, so if real traffic repeats less, the cache part would shrink and the thread part would stay.`,
+          modelAnswer: `I measured them separately. Moving the call to a worker thread with no cache gave about 53 to 56 requests per second on the simulated model, roughly ten times the old handler. Adding the cache and coalescing took it well beyond that.\n\nThe thread gain does not depend on traffic. The cache gain depends on my assumed traffic mix, a skewed mix over six batch sizes and 11 recipes, so if real traffic repeats less the cache part shrinks and the thread part stays.`,
           keyPoints: [
-            'Threads only: 52.6-56.3 rps (about 10x); full: 137-175 rps',
+            'Threads only: 52.6-56.3 rps (about 10x, register L6); full: about 140-175 rps (deep dive table, not in the register)',
             'Thread gain independent of traffic; cache gain depends on assumed Zipf mix',
             'Isolating row prevents "it is just caching"',
             'All with a simulated 150 ms model',
@@ -1191,15 +1158,15 @@ def record_failure(self) -> None:
         {
           id: 'icp-throughput-3',
           kind: 'mcq',
-          bridge: 'Follow-up on that: check your own number. 32 requests in flight, baseline throughput 5.9 requests per second.',
+          bridge: 'Different angle: check your own number. 32 requests in flight, baseline throughput 5.9 requests per second.',
           interviewer: "By Little's law, what average time in the system do you expect for the baseline?",
           options: [
-            { text: 'About 5.4 seconds', why: 'Correct. W = L / lambda = 32 / 5.9 = 5.42 s, and the measured baseline median was about 5.40 s on the simulated LLM. The extra time over 150 ms is queueing.' },
             { text: 'About 150 milliseconds', why: 'That is service time, not time in the system; with a serial server and 32 in flight, waiting dominates.' },
+            { text: 'About 5.4 seconds', why: 'Correct. W = L / lambda = 32 / 5.9 = 5.42 s, and the measured baseline median was about 5.40 s on the simulated LLM. The extra time over 150 ms is queueing.' },
             { text: 'About 0.18 seconds', why: 'That is 1 over the throughput, the spacing between completions, not the time each request spends in the system.' },
             { text: 'About 190 seconds', why: 'That multiplies 32 by 5.9 instead of dividing.' },
           ],
-          answerIndex: 0,
+          answerIndex: 1,
         },
         {
           id: 'icp-throughput-4',
@@ -1253,7 +1220,7 @@ def record_failure(self) -> None:
         {
           id: 'icp-p95-2',
           kind: 'open',
-          bridge: 'Follow-up: the model takes 150 milliseconds. Why was the old p95 six to eight seconds?',
+          bridge: 'Right, the model takes 150 milliseconds. Why was the old p95 six to eight seconds?',
           interviewer: 'If the model takes 150 ms, why was the old p95 several seconds?',
           modelAnswer: `Queueing. The old handler's blocking call let only one request run at a time, and the load test keeps 32 in flight. Each request therefore waits for those ahead of it: about 32 times 155 milliseconds is roughly five seconds of queueing before its own 150 milliseconds of work. Little's law agrees: 32 in flight divided by 5.9 requests per second is 5.4 seconds, and the measured median on the simulated model was 5.40.\n\nSo it was not that each call was slow. It was that the system could do only one at a time.`,
           keyPoints: [
@@ -1278,14 +1245,6 @@ def record_failure(self) -> None:
     return s[min(len(s) - 1, int(math.floor(q * ___)))] if s else 0.0`,
           blanks: [['len(s)', 'len(vals)']],
           explanation: 'It sorts the latencies and takes the value at fraction q of the list, a nearest-rank style estimate. Fine for a load test, noisy for p99 with few samples.',
-        },
-        {
-          id: 'icp-p95-4',
-          kind: 'oneword',
-          bridge: 'Skeptical probe: your driver waits for an answer before sending the next request. What is that bias called?',
-          interviewer: 'What is the name for a load generator that sends less traffic when the system slows down and so under-reports latency?',
-          accepted: ['coordinated omission', 'coordinated-omission'],
-          explanation: 'Coordinated omission, a term popularised by Gil Tene. A closed-loop driver sends the next request only after the previous one returns, so slow periods are sampled less. An open-loop constant-arrival-rate test avoids it.',
         },
         {
           id: 'icp-p95-5',
@@ -1339,22 +1298,22 @@ def record_failure(self) -> None:
         {
           id: 'icp-llm-calls-3',
           kind: 'mcq',
-          bridge: 'Follow-up on that: what if every request were unique?',
+          bridge: 'Let me narrow that: what if every request were unique?',
           interviewer: 'If every request had a different cache key, what would the call reduction be from the cache and coalescing?',
           options: [
-            { text: 'Close to zero: there are no hits and no duplicates in flight to share', why: 'Correct. Both mechanisms need repeated keys. The saving is a property of the traffic, not of the code alone.' },
             { text: 'Still about 80 percent because the cache is two-layer', why: 'The number of layers does not create hits; repeated keys do.' },
             { text: 'About 50 percent because coalescing halves the calls', why: 'Coalescing only merges identical in-flight keys.' },
+            { text: 'Close to zero: there are no hits and no duplicates in flight to share', why: 'Correct. Both mechanisms need repeated keys. The saving is a property of the traffic, not of the code alone.' },
             { text: 'Negative, because the cache adds extra calls', why: 'A cache lookup does not add model calls.' },
           ],
-          answerIndex: 0,
+          answerIndex: 2,
         },
         {
           id: 'icp-llm-calls-4',
           kind: 'open',
-          bridge: 'Skeptical probe: the key rounds weight to 0.25 kg. Isn\'t serving a cached program for a different load a correctness bug?',
+          bridge: 'I am not convinced: the key rounds weight to 0.25 kg. Isn\'t serving a cached program for a different load a correctness bug?',
           interviewer: 'The cache key rounds weight to a quarter kilogram. Isn\'t serving a cached program for a slightly different load wrong?',
-          modelAnswer: `It is a trade-off, and I would state it. Rounding to 0.25 kilograms means 0.77 and 0.75 kilograms share an answer. Wider buckets raise the hit rate but serve a program tuned for a slightly different load. With the mass to the 0.67 rule, a 0.25 kilogram step on a 2 kilogram load is about 12 percent in weight and about 8 percent in time, which is inside my 15 percent duration tolerance, but I chose the bucket width by judgement, not from data.\n\nStaleness is the other cost. There is no invalidation when a chef rates a session, so a cached program is served until its ten minute time to live runs out. I would make the bucket width a setting and tune it against real acceptance.`,
+          modelAnswer: `It is a trade-off. Rounding to 0.25 kilograms means 0.77 and 0.75 kilograms share an answer. Under the mass to the 0.67 rule, a quarter-kilo step on a 2 kilogram load changes the time by about 8 percent, inside my 15 percent duration tolerance, and the chef reviews the program anyway.\n\nThere is also staleness: nothing invalidates the cache when a rating arrives, so an answer lives for its ten minutes. I picked the bucket width by judgement, not from data.`,
           keyPoints: [
             'Key: recipe, weight rounded to 0.25 kg, pieces',
             'Trade-off: hit rate vs fidelity; width chosen by judgement',
@@ -1403,7 +1362,7 @@ def record_failure(self) -> None:
         {
           id: 'icp-cache-coalescing-2',
           kind: 'open',
-          bridge: 'Follow-up: what is request coalescing, and how is it different from the cache?',
+          bridge: 'Okay, what is request coalescing, and how is it different from the cache?',
           interviewer: 'What is request coalescing, and how is it different from the cache?',
           modelAnswer: `If several identical requests arrive while the first is still computing, the others wait for that result instead of each calling the model. I keep a dictionary of in-flight futures keyed by the cache key. The first caller, the leader, creates a future, runs the work and sets the result. Followers find the existing future and await it.\n\nThe cache helps after an answer exists. Coalescing helps during the first computation, which is the cache stampede or thundering herd case. It is the same idea as singleflight in Go's sync package. In the load test with a simulated model, 36 of 400 requests shared an in-flight computation, and that depends on my assumed traffic.`,
           keyPoints: [
@@ -1417,7 +1376,7 @@ def record_failure(self) -> None:
         {
           id: 'icp-cache-coalescing-3',
           kind: 'code-fill',
-          bridge: 'Follow-up on that: two details matter. Fill them in.',
+          bridge: 'And: two details matter. Fill them in.',
           interviewer: 'Fill in the call that protects the shared future from a cancelled follower, and the call that always clears the in-flight entry.',
           lang: 'python',
           template: `return await asyncio.___(existing), True
@@ -1430,7 +1389,7 @@ finally:
         {
           id: 'icp-cache-coalescing-4',
           kind: 'code-bug',
-          bridge: 'Skeptical probe: a teammate wants a higher hit rate. Review this change.',
+          bridge: 'Push back: a teammate wants a higher hit rate. Review this change.',
           interviewer: 'A teammate wants to cache every tier to raise the hit rate. What is wrong with this change?',
           code: {
             lang: 'python',
@@ -1454,7 +1413,7 @@ if res.tier in ("llm", "ml"):
           kind: 'open',
           bridge: 'What if the leader fails, or you run ten replicas?',
           interviewer: 'What happens to the followers if the leader fails, and what changes with ten replicas?',
-          modelAnswer: `Followers get the same exception, and the next request after that tries again, because the finally block removes the key. A test with four concurrent callers has the work raise once: the function is called exactly once, all four see the error and a later call succeeds. The trade-off is that one bad request fails every follower, which is right for an outage but not for a one-off transient. Leader cancellation is an edge I would test further before relying on it.\n\nWith ten replicas each has its own in-process layer and its own in-flight map, so the same key can compute ten times at once. The shared Redis layer reduces that after the first answer, but true cross-replica coalescing would need a distributed lock, which I did not build.`,
+          modelAnswer: `Followers get the same exception, and the next request tries again, because the finally block clears the key. A test with four concurrent callers where the work raises once shows one underlying call, four errors and a later success. One bad request fails every follower, which is right for an outage and wrong for a one-off blip. Leader cancellation is an edge I would test more.\n\nWith ten replicas each has its own in-flight map, so the same key can compute ten times at once. Redis shares finished answers only. Cross-replica coalescing would need a lock, which I did not build.`,
           keyPoints: [
             'Failure shared once; key cleared; next call retries',
             'Test: 4 callers, 1 underlying call, all see error, later call succeeds',
@@ -1490,7 +1449,7 @@ if res.tier in ("llm", "ml"):
         {
           id: 'icp-event-loop-2',
           kind: 'code-bug',
-          bridge: 'Follow-up: which line blocks?',
+          bridge: 'Next: which line blocks?',
           interviewer: 'Which line blocks the event loop?',
           code: {
             lang: 'python',
@@ -1522,14 +1481,6 @@ if res.tier in ("llm", "ml"):
           pushbacks: [
             { challenge: "The GIL means threads are useless in Python. You just added overhead.", answer: "Not for this workload. The GIL is released while a thread waits on network I/O, and the model call is almost all waiting. A test with five fake calls of 0.2 seconds finishing under 0.6 seconds shows the overlap, and the load test with a simulated model showed the tenfold effect. For CPU-bound work you would be right, and I would use processes or native code." },
           ],
-        },
-        {
-          id: 'icp-event-loop-4',
-          kind: 'oneword',
-          bridge: 'Skeptical probe: name the function.',
-          interviewer: 'Which asyncio function runs a blocking callable in a worker thread and returns an awaitable?',
-          accepted: ['asyncio.to_thread', 'to_thread', 'run_in_executor', 'loop.run_in_executor'],
-          explanation: 'asyncio.to_thread (Python 3.9 and later) runs the callable in the default executor, which is bounded at min(32, CPU cores + 4) worker threads by default.',
         },
         {
           id: 'icp-event-loop-5',
@@ -1591,22 +1542,22 @@ if res.tier in ("llm", "ml"):
         {
           id: 'icp-debug-pool-3',
           kind: 'mcq',
-          bridge: 'Follow-up on that: deadlock has four classic conditions. Which one did you break?',
+          bridge: 'Staying with that: deadlock has four classic conditions. Which one did you break?',
           interviewer: 'Which of the four Coffman conditions did the fix break?',
           options: [
-            { text: 'Hold and wait', why: 'Correct. The fix releases the connection before awaiting the slow call, so no request waits while holding one.' },
             { text: 'Mutual exclusion', why: 'A connection is still held by one user at a time; that is inherent to a pool.' },
+            { text: 'Hold and wait', why: 'Correct. The fix releases the connection before awaiting the slow call, so no request waits while holding one.' },
             { text: 'No preemption', why: 'Connections still cannot be taken away.' },
             { text: 'Circular wait', why: 'The cycle was a consequence of hold and wait; the condition actually changed was hold and wait.' },
           ],
-          answerIndex: 0,
+          answerIndex: 1,
         },
         {
           id: 'icp-debug-pool-4',
           kind: 'open',
           bridge: 'Skeptical probe: why not just raise the pool size? And why did v1.5 never hit this?',
           interviewer: 'Why is a bigger pool not the fix, and why did the first version not have this problem?',
-          modelAnswer: `A bigger pool only moves the threshold. With enough concurrent requests you hit it again, and a hang is the worst way to find out. The first version did not have the problem because its blocking call serialised everything, so at most one request was in flight and nothing could hold a connection while others waited. Fixing one bottleneck exposed the next.\n\nWhat I added is a rule that no connection is held across an await, and a pool timeout of ten seconds so exhaustion becomes a visible error, not a silent hang. In the benchmark I did raise the pool for the old baseline so it measured the model path and not pool exhaustion, and I note that. Pool size should follow how many requests need the database at the same moment.`,
+          modelAnswer: `A bigger pool only moves the threshold. The first version did not have this problem because its blocking call serialised everything, so nothing could hold a connection while others waited. Fixing that bottleneck exposed the next.\n\nWhat I added is a rule that no connection is held across an await, and a ten second pool timeout so exhaustion becomes a visible error, not a hang. The baseline in my benchmark did get a larger pool so it measured the model path. Pool size should follow how many requests need the database at the same moment.`,
           keyPoints: [
             'Bigger pool shifts the threshold, does not fix hold-and-wait',
             'Serial blocking masked the bug; concurrency exposed it',
@@ -1641,7 +1592,7 @@ engine = create_engine(url, pool_pre_ping=True, pool_timeout=___)`,
           id: 'icp-debug-units-1',
           kind: 'open',
           interviewer: 'Tell me about the unit-conversion bug on your resume.',
-          modelAnswer: `The manufacturer recipe files store temperatures with no unit, and they are Fahrenheit. The first version guessed: anything above 300 is Fahrenheit. But real values like 266, 284 and 293 are Fahrenheit, which is 130 to 145 degrees Celsius, and they are below 300, so they were read as Celsius, above the oven's own 250 degree limit. Four of the 11 seed recipes were affected.\n\nI found it two ways. A test of the loader failed on a 293 degree phase, and later an end-to-end run on a live server predicted 247 degrees for one recipe whose seeded value was 248 Fahrenheit, stored raw. The second showed the seeding path was also wrong, so I fixed that too.`,
+          modelAnswer: `The manufacturer recipe files store temperatures with no unit, and they are Fahrenheit. The first version guessed that anything above 300 is Fahrenheit. But 266, 284 and 293 are Fahrenheit, 130 to 145 Celsius, and they are below 300, so they were read as Celsius, above the oven's own 250 degree limit. Four of the 11 seed recipes were affected.\n\nI found it two ways. A loader test failed on a 293 degree phase, and later an end-to-end run on a live server predicted 247 degrees for one recipe seeded at 248 Fahrenheit, stored raw. That showed the seeding path was also wrong, so I fixed that too.`,
           keyPoints: [
             'Unit guessed from magnitude; collision for 251-300 F',
             'Found by failing loader test, then by a live end-to-end run',
@@ -1655,7 +1606,7 @@ engine = create_engine(url, pool_pre_ping=True, pool_timeout=___)`,
         {
           id: 'icp-debug-units-2',
           kind: 'code-bug',
-          bridge: 'Follow-up: find the line.',
+          bridge: 'Go on: find the line.',
           interviewer: 'Which line causes the misread?',
           code: {
             lang: 'python',
@@ -1668,28 +1619,29 @@ engine = create_engine(url, pool_pre_ping=True, pool_timeout=___)`,
             caption: 'v1.5 units helper',
           },
           bugLines: [4],
-          explanation: 'A threshold of 300 treats every Fahrenheit value from 251 to 300 as Celsius, and the oven maximum is 250 Celsius, so anything above 250 is necessarily Fahrenheit. Tightening to 250 narrows the failure but a 212 to 250 band stays ambiguous, so the principled fix is to convert at the boundary where the unit is known.',
-          fixedSource: `def normalize_to_celsius(value):
+          explanation: 'A threshold of 300 treats every Fahrenheit value from 251 to 300 as Celsius. Moving it to 250 catches those, but Fahrenheit values from 212 to 250 still read as Celsius: 248 Fahrenheit is 120 Celsius, yet it becomes 248, just under the oven limit, so even a range check passes it. No threshold can fix that. The fix is to convert at the boundary where the unit is known.',
+          fixedSource: `def fahrenheit_to_celsius(value):
     if value is None:
         return None
-    if value > 250:
-        return round((value - 32) * 5 / 9)
-    return value`,
+    return round((value - 32) * 5 / 9)
+
+# seeding: the manufacturer files are Fahrenheit throughout
+chamber_temperature=fahrenheit_to_celsius(phase["chamberTemperature"])`,
         },
         {
           id: 'icp-debug-units-3',
           kind: 'oneword',
-          bridge: 'Follow-up on that: quick arithmetic.',
+          bridge: 'Different angle: quick arithmetic.',
           interviewer: 'What is 248 degrees Fahrenheit in Celsius, rounded to a whole number?',
           accepted: ['120', '120c', '120 c', '120 degrees', '120°c'],
-          explanation: '(248 - 32) x 5 / 9 = 120. A phase seeded as 248 was read as 248 Celsius, which is above the 250 degree limit of the oven and about double the real value.',
+          explanation: '(248 - 32) x 5 / 9 = 120. A phase seeded as 248 was read as 248 Celsius, about double the real value and just under the 250 degree oven limit, so a range check would not catch it either.',
         },
         {
           id: 'icp-debug-units-4',
           kind: 'open',
-          bridge: 'Skeptical probe: why not just move the threshold to 250 and be done?',
+          bridge: 'Hold on: why not just move the threshold to 250 and be done?',
           interviewer: 'Why not change the threshold to 250 and ship?',
-          modelAnswer: `Because a threshold is still a guess. It narrows the failure region, it does not remove it: a value of 230 could be 230 Celsius or 230 Fahrenheit, which is 110 Celsius, and no number tells you. Heuristics throw information away.\n\nThe principled fix is to make the unit part of the data. Convert at the boundary where the unit is known, which is what the seeding script now does, and store the unit explicitly, for example in a unit column. That needs a schema migration, and I did not make one without asking. I would do it expand and contract: add a nullable column, write both, backfill in batches, switch readers, then drop the old path. The Mars Climate Orbiter is the textbook example of a unit mismatch.`,
+          modelAnswer: `A threshold is still a guess. A value of 230 could be 230 Celsius or 230 Fahrenheit, which is 110 Celsius, and no number tells you which. Moving it to 250 catches 266 and 284 but still misses 248 Fahrenheit, which reads as 248 Celsius, just under the oven's limit.\n\nThe fix is to make the unit part of the data: convert at the boundary where the unit is known, which the seeding script now does, and store the unit explicitly. That needs a schema migration and I did not make one without asking. I would do it expand and contract: add a nullable column, write both, backfill in batches, switch readers, drop the old path.`,
           keyPoints: [
             'Threshold narrows, does not close the ambiguity (212-250 band)',
             'Convert at the boundary; store the unit explicitly',
@@ -1739,7 +1691,7 @@ engine = create_engine(url, pool_pre_ping=True, pool_timeout=___)`,
         {
           id: 'icp-debug-duration-2',
           kind: 'code-bug',
-          bridge: 'Follow-up: show me where the seconds disappear.',
+          bridge: 'Okay, show me where the seconds disappear.',
           interviewer: 'Which lines throw away the seconds?',
           code: {
             lang: 'python',
@@ -1767,7 +1719,7 @@ return max(minutes, ___) if (h or m or sec) else 0`,
         {
           id: 'icp-debug-duration-4',
           kind: 'open',
-          bridge: 'Skeptical probe: is that twenty seconds or twenty minutes?',
+          bridge: 'I am not convinced: is that twenty seconds or twenty minutes?',
           interviewer: 'Is 00:00:20 twenty seconds or twenty minutes? How did you decide?',
           modelAnswer: `I did not decide, and I think that is the right answer. The literal reading is twenty seconds, but it might be a mis-formatted twenty minutes, and only the manufacturer can confirm. I flagged it instead of guessing and made the parser safe: round up to one minute so the system keeps running and the issue stays visible.\n\nIt is a parse-do-not-just-validate case: convert untrusted input once, at the edge, into a precise internal type, and do not let ambiguity leak silently into the rest of the code. It is still listed as an open data problem.`,
           keyPoints: [
@@ -1841,7 +1793,7 @@ return sorted(sessions, key=distance)[:5]`,
         {
           id: 'icp-debug-history-3',
           kind: 'open',
-          bridge: 'Follow-up on that: is this kNN? Why not cosine similarity or embeddings?',
+          bridge: 'Let me narrow that: is this kNN? Why not cosine similarity or embeddings?',
           interviewer: 'Is that k-nearest-neighbours? Did you use cosine similarity or a vector database?',
           modelAnswer: `Yes, it is kNN with k equal to five and a custom distance: the absolute weight difference over the target plus the absolute piece difference over the target. No, I did not use cosine similarity or embeddings. An older document described embeddings, HNSW and Weaviate, but none of that is in the code, and I put correction notices on those files.\n\nCosine ignores magnitude. One kilogram with six pieces and four kilograms with 24 pieces point the same way, so cosine says exactly one, yet they cook very differently. Here size is the signal. With two features and a pool of 50 an exact sort is instant.`,
           keyPoints: [
@@ -1860,12 +1812,12 @@ return sorted(sessions, key=distance)[:5]`,
           bridge: 'Skeptical probe: quick sanity check on the maths.',
           interviewer: 'What is the cosine similarity of the load vectors (1 kg, 6 pieces) and (4 kg, 24 pieces)?',
           options: [
-            { text: '1.0, because one vector is a scalar multiple of the other', why: 'Correct. The second is exactly 4 times the first, so the angle is zero.' },
             { text: '0.25, because the weights differ by a factor of four', why: 'Cosine ignores the factor entirely; that is the point.' },
             { text: '0, because the loads are very different', why: 'Zero would mean orthogonal vectors; these point the same way.' },
             { text: '4, the ratio of the lengths', why: 'Cosine similarity lies between -1 and 1.' },
+            { text: '1.0, because one vector is a scalar multiple of the other', why: 'Correct. The second is exactly 4 times the first, so the angle is zero.' },
           ],
-          answerIndex: 0,
+          answerIndex: 3,
         },
         {
           id: 'icp-debug-history-5',
@@ -1909,7 +1861,7 @@ return sorted(sessions, key=distance)[:5]`,
         {
           id: 'icp-tests-coverage-2',
           kind: 'open',
-          bridge: 'Follow-up: how do you test code whose core dependency is a non-deterministic LLM?',
+          bridge: 'Right, how do you test code whose core dependency is a non-deterministic LLM?',
           interviewer: 'How do you test an agent that depends on an LLM?',
           modelAnswer: `With a scripted fake provider that returns or raises whatever the test says on each call, so every path is deterministic. I never write a test that assumes identical LLM output; I assert on properties.\n\nExamples: when the LLM keeps timing out, the tier is the regressor after three calls. When the regressor output is invalid, the tier is rule. A first answer with fan speed 80 is retried with feedback that mentions fan speed, and the confidence is downgraded. A planner that tries to finalize early is ignored. A duration of 60 against a prior near 22 is caught by the prior.`,
           keyPoints: [
@@ -1923,7 +1875,7 @@ return sorted(sessions, key=distance)[:5]`,
         {
           id: 'icp-tests-coverage-3',
           kind: 'code-fill',
-          bridge: 'Follow-up on that: complete this failover test.',
+          bridge: 'And: complete this failover test.',
           interviewer: 'With max_retries equal to 2 and a provider that always times out, fill in the expected tier and the number of LLM calls.',
           lang: 'python',
           template: `assert (r.tier, llm.calls) == ("___", ___)`,
@@ -1933,15 +1885,15 @@ return sorted(sessions, key=distance)[:5]`,
         {
           id: 'icp-tests-coverage-4',
           kind: 'mcq',
-          bridge: 'Skeptical probe: which assertion belongs in a unit test of an LLM-backed function?',
+          bridge: 'Be straight with me: which assertion belongs in a unit test of an LLM-backed function?',
           interviewer: 'Which assertion belongs in a unit test of a function that calls an LLM?',
           options: [
-            { text: 'Properties of the result given a scripted fake: tier, retry count, issue names, ranges', why: 'Correct. Deterministic, fast, and independent of provider drift.' },
             { text: 'That the real model returns exactly the same JSON string every time', why: 'Hosted models are not guaranteed deterministic even at temperature 0.' },
             { text: 'That the response contains a specific phrase from the model', why: 'Free text varies between runs and model versions.' },
+            { text: 'Properties of the result given a scripted fake: tier, retry count, issue names, ranges', why: 'Correct. Deterministic, fast, and independent of provider drift.' },
             { text: 'That the live API call returns in under 100 ms', why: 'That is a flaky integration or load test, not a unit test.' },
           ],
-          answerIndex: 0,
+          answerIndex: 2,
         },
         {
           id: 'icp-tests-coverage-5',
@@ -1984,7 +1936,7 @@ return sorted(sessions, key=distance)[:5]`,
         {
           id: 'icp-ci-2',
           kind: 'open',
-          bridge: 'Follow-up: why a 70 percent floor when you are at 72.8?',
+          bridge: 'Go on: why a 70 percent floor when you are at 72.8?',
           interviewer: 'Why a 70 percent coverage floor when you are at 72.8?',
           modelAnswer: `A floor is a ratchet to stop silent decline, not a target. Setting it just under the current level means a pull request that deletes tests or adds a lot of untested code fails, without pretending 70 is a quality bar. If I wanted more, I would raise the floor as coverage grows and add branch coverage.\n\nI would not use the number to judge quality. A suite can hit 90 percent with weak assertions. The point of the gate is the conversation it forces.`,
           keyPoints: [
@@ -1995,25 +1947,17 @@ return sorted(sessions, key=distance)[:5]`,
           ],
         },
         {
-          id: 'icp-ci-3',
-          kind: 'oneword',
-          bridge: 'Follow-up on that: terminology.',
-          interviewer: 'In one word: what do you call the minimum coverage percentage below which a CI run fails?',
-          accepted: ['floor', 'threshold', 'gate', 'coverage floor', 'coverage threshold', 'minimum'],
-          explanation: 'A coverage floor (or threshold) fails the build when coverage drops below it. It stops silent decline but says nothing about how good the assertions are.',
-        },
-        {
           id: 'icp-ci-4',
           kind: 'mcq',
-          bridge: 'Skeptical probe: the type-check step is missing. What is the best way to explain that?',
+          bridge: 'Hold on: the type-check step is missing. What is the best way to explain that?',
           interviewer: 'Why was the type-check step left out of the pipeline, and what is the best way to say it?',
           options: [
-            { text: 'The existing tsconfig is incompatible with the installed TypeScript, and I chose an honest gap over a failing or fake check', why: 'Correct. It is specific, true, and shows you would rather leave a visible gap than mask it.' },
             { text: 'TypeScript checks are not important for a frontend', why: 'Dismissive and wrong; types catch real bugs.' },
+            { text: 'The existing tsconfig is incompatible with the installed TypeScript, and I chose an honest gap over a failing or fake check', why: 'Correct. It is specific, true, and shows you would rather leave a visible gap than mask it.' },
             { text: 'The CI is too slow for type checking', why: 'Not what the sources say.' },
             { text: 'It is enabled but allowed to fail', why: 'That would be a fake check, which is what was avoided.' },
           ],
-          answerIndex: 0,
+          answerIndex: 1,
         },
         {
           id: 'icp-ci-5',
@@ -2090,12 +2034,12 @@ http_request_latency_ms.labels(request.method, label, str(response.status_code))
           bridge: 'Skeptical probe: what do your OpenTelemetry spans do if no exporter is configured?',
           interviewer: 'What happens to OpenTelemetry spans when no exporter is configured?',
           options: [
-            { text: 'They are effectively no-ops: nothing is shipped anywhere until an exporter is set up', why: 'Correct. In this project the spans exist in the code but produce no visible trace until an exporter and a backend are configured.' },
             { text: 'They are written to the Grafana dashboard automatically', why: 'Grafana needs a backend such as a tracing store; spans do not appear by themselves.' },
             { text: 'They crash the request', why: 'Missing exporters do not break requests.' },
             { text: 'They are stored in Redis', why: 'Redis is the cache; spans are not stored there.' },
+            { text: 'They are effectively no-ops: nothing is shipped anywhere until an exporter is set up', why: 'Correct. In this project the spans exist in the code but produce no visible trace until an exporter and a backend are configured.' },
           ],
-          answerIndex: 0,
+          answerIndex: 3,
         },
         {
           id: 'icp-observability-5',
@@ -2110,7 +2054,7 @@ http_request_latency_ms.labels(request.method, label, str(response.status_code))
             '[confirm: whether the client ran any of it]',
           ],
           pushbacks: [
-            { challenge: "So 'added observability' on your resume is an overclaim.", answer: "It is shorter than the truth, and I would reword it to say instrumented the service with Prometheus metrics and OpenTelemetry spans and defined the Grafana dashboard, not yet run live. The metrics and spans are real code. The part I did not do is bring up and verify the stack. I would rather give you the precise version than have you find the edge." },
+            { challenge: "So 'added observability' on your resume is an overclaim.", answer: "In part, yes. The accurate version is: instrumented the service with Prometheus metrics and OpenTelemetry spans and wrote a Grafana dashboard, not yet run against a live stack. The metrics and spans exist in the code; the verification does not. I would reword the resume line to that." },
           ],
         },
       ],
@@ -2139,7 +2083,7 @@ http_request_latency_ms.labels(request.method, label, str(response.status_code))
         {
           id: 'icp-security-confidentiality-2',
           kind: 'oneword',
-          bridge: 'Follow-up: which Python function compares two secrets in constant time?',
+          bridge: 'Next: which Python function compares two secrets in constant time?',
           interviewer: 'Which Python function does a constant-time comparison of two secrets to avoid timing leaks?',
           accepted: ['hmac.compare_digest', 'compare_digest', 'compare digest'],
           explanation: 'hmac.compare_digest takes the same time whether the first or last character differs, so an attacker cannot measure how many leading characters of a key were right.',
@@ -2147,9 +2091,9 @@ http_request_latency_ms.labels(request.method, label, str(response.status_code))
         {
           id: 'icp-security-confidentiality-3',
           kind: 'open',
-          bridge: 'Follow-up on that: you mentioned secrets. What happened with them, and is CORS a security control?',
+          bridge: 'Staying with that: you mentioned secrets. What happened with them, and is CORS a security control?',
           interviewer: 'What happened with secrets in this project, and is CORS a security control?',
-          modelAnswer: `Earlier in the history an environment file with a Gemini key and a database password had been committed. I removed the file from the repository, but removing it does not make a leaked secret safe, because git history keeps it. The only remedy is to rotate: revoke the key, issue a new one, check logs for misuse. I flagged that the old ones stay exposed until rotated.\n\nOn CORS: it is a browser control. It stops other websites reading responses in a user's browser but it does not stop curl or another server, so authentication and authorisation have to be enforced server side. I also moved to explicit allowed origins because browsers refuse credentialed requests to a wildcard origin.`,
+          modelAnswer: `An environment file with a Gemini key and a database password had been committed earlier in the history. I removed the file, but that does not make a leaked secret safe, because git history keeps it. The remedy is to rotate: revoke, issue a new one, check the logs for misuse. Those old ones stay exposed until rotated.\n\nCORS is a browser control. It stops other websites reading responses in a user's browser, but not curl or another server, so authentication has to be enforced on the server. I use explicit allowed origins because browsers refuse credentialed requests to a wildcard origin.`,
           keyPoints: [
             'Committed secrets persist in history; rotate, do not just delete',
             'Prefer env vars or a secret store; scan with gitleaks or GitHub secret scanning',
@@ -2157,13 +2101,13 @@ http_request_latency_ms.labels(request.method, label, str(response.status_code))
             '[confirm: whether the keys were rotated by the client afterwards; never say a key value aloud]',
           ],
           pushbacks: [
-            { challenge: "You committed a key and a password to git and you call this secure?", answer: "No, and I do not. I called it out as a weakness: the secrets were committed before my change, removing the file does not make them safe, and they must be rotated. What I did was remove the file, move configuration to environment variables, and flag the rotation as outstanding. The fix I would insist on is rotation, and secret scanning in CI so it cannot happen silently again." },
+            { challenge: "You committed a key and a password to git and you call this secure?", answer: "No, I do not. The secrets were committed before my change and they are still exposed until someone rotates them. I removed the file and moved configuration to environment variables, but that is not a fix. What I would insist on is rotation now and secret scanning in CI so it cannot happen silently again." },
           ],
         },
         {
           id: 'icp-security-confidentiality-4',
           kind: 'open',
-          bridge: 'Skeptical probe: could someone trick the model into harmful oven settings?',
+          bridge: 'Push back: could someone trick the model into harmful oven settings?',
           interviewer: 'Could someone trick the model into producing dangerous settings, for example through prompt injection?',
           modelAnswer: `The risk is low in this design because the prompt contains numbers and ids from the database, not free text from users. And even a successful trick is bounded: the critic compares against an independent estimate, the clamp enforces oven limits, the chef sees the program, and the probe decides doneness.\n\nIf chef free text were added to prompts, say notes or instructions, I would treat it as untrusted data: delimit it, keep it out of the instruction part, never let the model's output choose a tool or a value without validation. Defence in depth, because no prompt-level defence is reliable on its own.`,
           keyPoints: [
@@ -2180,12 +2124,12 @@ http_request_latency_ms.labels(request.method, label, str(response.status_code))
           bridge: 'A confidentiality check: the client is a named industrial group.',
           interviewer: 'Which of these is safest to say in an interview about this job?',
           options: [
-            { text: 'The architecture and techniques, plus labelled synthetic results, without client data, recipes or real production figures', why: 'Correct. Techniques and your own synthetic benchmark are yours to discuss; the client\'s recipes, internal systems and real numbers are not.' },
             { text: 'The actual manufacturer recipe names and temperatures, since they make good examples', why: 'Manufacturer recipe data is client material. Use generic examples.' },
             { text: 'How much food waste it saved the client', why: 'No production results exist in the sources; stating one would be fabrication.' },
+            { text: 'The architecture and techniques, plus labelled synthetic results, without client data, recipes or real production figures', why: 'Correct. Techniques and your own synthetic benchmark are yours to discuss; the client\'s recipes, internal systems and real numbers are not.' },
             { text: 'The client\'s API keys, to show how you handle them', why: 'Never mention real secrets. Talk about how they are handled, not what they are.' },
           ],
-          answerIndex: 0,
+          answerIndex: 2,
         },
       ],
       takeaway: 'Untrusted LLM output, rotate leaked secrets, CORS is not auth, and talk techniques not client data.',
@@ -2212,7 +2156,7 @@ http_request_latency_ms.labels(request.method, label, str(response.status_code))
         {
           id: 'icp-camera-traps-2',
           kind: 'code-bug',
-          bridge: 'Follow-up: look at the classes that count as food. What is wrong?',
+          bridge: 'Right, look at the classes that count as food. What is wrong?',
           interviewer: 'Look at the set of classes that count as food. What is wrong with it?',
           code: {
             lang: 'python',
@@ -2229,31 +2173,31 @@ http_request_latency_ms.labels(request.method, label, str(response.status_code))
         {
           id: 'icp-camera-traps-3',
           kind: 'open',
-          bridge: 'Follow-up on that: how do the confidence threshold and NMS affect a count?',
+          bridge: 'Different angle: how do the confidence threshold and NMS affect a count?',
           interviewer: 'Explain the 0.25 threshold, IoU and non-maximum suppression, and how they affect a count.',
-          modelAnswer: `The confidence threshold drops detections below a score. Lower means more recall and more false positives, so extra counted items inflate the weight estimate and the predicted time. Higher means fewer false positives and more missed pieces. 0.25 is the library default and I did not tune it; I would pick it from a precision-recall curve on labelled tray photos.\n\nIoU is the overlap area of two boxes divided by the area they cover together. A detector often fires several boxes on one object, so NMS keeps the highest-scoring one and drops others whose overlap with it is above a threshold. For counting the catch is that two real pieces that touch can be merged, so the count comes out low.`,
+          modelAnswer: `The confidence threshold drops detections below a score. Lower means more recall and more false positives, so extra counted items inflate the weight estimate and the predicted time; higher means missed pieces. 0.25 is the library default and I did not tune it.\n\nIoU is the overlap area of two boxes divided by the area they cover together. A detector often fires several boxes on one object, so NMS keeps the highest-scoring box and drops the others that overlap it too much. For counting the catch is that two real pieces that touch can be merged, so the count comes out low.`,
           keyPoints: [
             'Threshold trades recall against precision; errors move the weight and time',
             'IoU = intersection over union; NMS keeps best box among overlaps',
             'Touching pieces can be merged, lowering the count',
-            'Default NMS IoU varies by version; check the docs before quoting a value',
+            'Default NMS IoU varies by Ultralytics version; verify it in the docs for the version you used before quoting a number [confirm: version]',
           ],
           pushbacks: [
-            { challenge: "If NMS merges touching pieces, just raise the IoU threshold.", answer: "That is the obvious knob, and it helps with touching pieces but costs duplicates: more boxes on a single piece survive, so the count rises. I would not tune it blindly. I would collect labelled tray photos, measure per-image count error across a few NMS and confidence settings, and pick by that. I have not done that, and the default NMS value depends on the Ultralytics version, so I would check it rather than quote one." },
+            { challenge: "If NMS merges touching pieces, just raise the IoU threshold.", answer: "That helps with touching pieces but lets duplicate boxes on a single piece survive, so the count goes up instead. I have not measured either direction on tray photos. I would label some trays, measure per-image count error at a few NMS and confidence settings, and pick by that." },
           ],
         },
         {
           id: 'icp-camera-traps-4',
           kind: 'mcq',
-          bridge: 'Skeptical probe: twelve packed muffins.',
+          bridge: 'Be straight with me: twelve packed muffins.',
           interviewer: 'Twelve muffins are tightly packed and many boxes overlap by more than the NMS threshold. What is the most likely effect on the count?',
           options: [
-            { text: 'The count is too low, because NMS suppresses boxes of touching real pieces', why: 'Correct. Heavy true overlap looks like duplicate detections to NMS.' },
             { text: 'The count is too high, because every overlapping box is kept', why: 'The opposite of what NMS does.' },
+            { text: 'The count is too low, because NMS suppresses boxes of touching real pieces', why: 'Correct. Heavy true overlap looks like duplicate detections to NMS.' },
             { text: 'The count is exact, because NMS is designed to count', why: 'NMS removes duplicate detections of one object; it knows nothing about distinct touching objects.' },
             { text: 'The count is unaffected, only the labels change', why: 'Suppressed boxes are not counted at all.' },
           ],
-          answerIndex: 0,
+          answerIndex: 1,
         },
         {
           id: 'icp-camera-traps-5',
@@ -2319,7 +2263,7 @@ http_request_latency_ms.labels(request.method, label, str(response.status_code))
           kind: 'open',
           bridge: 'Skeptical probe: what dominates at 100 times the load, your code or the provider?',
           interviewer: 'At 100 times the load, what dominates: your code, or the model provider?',
-          modelAnswer: `The provider, almost certainly, and I would say that with the caveat that I have only measured against a simulated model. With a real model the call takes much longer than the 150 milliseconds I simulated, and rate limits and cost per call become the real constraints. That is exactly why the cache and coalescing matter: they reduce provider calls, and the saving depends on how repetitive real traffic is.\n\nOn my side, the database pool and worker-thread pool are the bounded resources I would watch. The regressor and rule tier are cheap, so failover capacity is not the issue. I would size from real numbers: requests per second times the real model latency gives calls in flight, by Little's law.`,
+          modelAnswer: `The provider, almost certainly. I have only measured against a simulated model; a real call takes much longer than my 150 milliseconds, and rate limits and cost per call become the constraints. That is why the cache and coalescing matter, and the saving depends on how repetitive real traffic is.\n\nOn my side the bounded resources are the database pool and the worker thread pool. The regressor and rule tier are cheap. I would size from real numbers: request rate times real model latency gives calls in flight, by Little's law.`,
           keyPoints: [
             'Provider latency, rate limits and cost dominate',
             'Cache and coalescing reduce provider calls; value depends on traffic',
@@ -2333,7 +2277,7 @@ http_request_latency_ms.labels(request.method, label, str(response.status_code))
           kind: 'open',
           bridge: 'What would be the first page, and what would the runbook say?',
           interviewer: 'It is 3 a.m. and the rule-tier share has jumped from near zero to 40 percent. What do you do?',
-          modelAnswer: `A jump in the rule-tier share means the LLM and the regressor are both failing or being skipped, so chefs are getting the weakest answers. First I check whether the circuit breaker is open and the provider's error and timeout metrics, to see if it is an outage or a rate limit. Then the critic rejection kinds: if prior divergence spiked, the regressor may be the problem, for example a bad model file; if range issues spiked, the provider's output format may have changed.\n\nMitigation depends on the cause: wait for the provider, flip the flag back to the old path if the new one is the cause, or restore the model file. Afterwards I would write up the cause and add the missing alert or test.`,
+          modelAnswer: `A rule-tier jump means the LLM and the regressor are both failing or being skipped, so chefs are getting the weakest answers. First I check whether the breaker is open and the provider's error and timeout metrics, to see an outage or a rate limit. Then the critic rejection kinds: a spike in prior divergence points at the regressor, for example a bad model file; a spike in range issues points at a changed output format.\n\nMitigation follows the cause: wait for the provider, flip the flag back to the old path, or restore the model file. Afterwards I write up the cause and add the missing alert or test.`,
           keyPoints: [
             'Rule-tier jump: LLM and regressor both unavailable or rejected',
             'Check breaker, provider errors and timeouts, critic rejection kinds',
@@ -2363,13 +2307,13 @@ http_request_latency_ms.labels(request.method, label, str(response.status_code))
             'Short and concrete; not a long list of regrets',
           ],
           pushbacks: [
-            { challenge: "That is a list of things you did not finish. What decision of yours was actually wrong?", answer: "Fair. The clearest one is the units: I trusted a heuristic that looked fine on the first three recipes and it misread four of the 11 until a test and a live run exposed it. Another is that I wrote performance claims into early documents before I had measured anything. The pattern I changed is to put a script and a label behind every number." },
+            { challenge: "That is a list of things you did not finish. What decision of yours was actually wrong?", answer: "The units. I trusted a magnitude heuristic that looked right on the first recipes and it misread four of the 11 until a test and a live run exposed it. Also, early documents carried performance claims I had not measured. Since then every number gets a script and a label." },
           ],
         },
         {
           id: 'icp-differently-2',
           kind: 'open',
-          bridge: 'Follow-up: tell me about a time you found your own earlier work was wrong.',
+          bridge: 'Okay, tell me about a time you found your own earlier work was wrong.',
           interviewer: 'Tell me about a time you found that your own earlier work was wrong.',
           modelAnswer: `Earlier project documents carried performance claims nobody had measured, and some described embeddings and a vector database that were never in the code. I marked the unmeasured claims as unmeasured, replaced them with numbers produced by scripts, put correction notices on the wrong files and documented the limits. Every figure now traces to a reproducible run with a source and a status of measured, derived or assumption.\n\nA smaller example is the circuit breaker: the notes said half-open lets one trial call through, and when I read the code it admits every caller. I wrote that down as a gap instead of leaving the claim in.`,
           keyPoints: [
@@ -2382,7 +2326,7 @@ http_request_latency_ms.labels(request.method, label, str(response.status_code))
         {
           id: 'icp-differently-3',
           kind: 'open',
-          bridge: 'Follow-up on that: describe a trade-off you made and owned.',
+          bridge: 'Let me narrow that: describe a trade-off you made and owned.',
           interviewer: 'Describe a trade-off you made, and how you decided.',
           modelAnswer: `Averaging the LLM answer with the regressor. On synthetic data with the simulated LLM it lowered temperature error from about 1.9 to about 1.0 degrees, at the cost of hiding some of the LLM's own judgement. The inverse-variance weight on this data would put about 99 percent on the regressor, so 0.5 is a hedge, not an optimum.\n\nI kept 0.5 deliberately, because tuning the weight to my own generator would overfit to my synthetic world. I made it a setting, so real chef feedback can set it later. I knowingly accepted a worse number on synthetic data to avoid fooling myself.`,
           keyPoints: [
@@ -2397,7 +2341,7 @@ http_request_latency_ms.labels(request.method, label, str(response.status_code))
         {
           id: 'icp-differently-4',
           kind: 'mcq',
-          bridge: 'Skeptical probe: check the maths behind that weight.',
+          bridge: 'I am not convinced: check the maths behind that weight.',
           interviewer: 'The simulated-LLM agent had a temperature error of about 1.94 C and the regressor about 0.23 C on synthetic data. Using w = sx^2 / (sx^2 + sy^2) with x the agent and y the regressor, what is the weight on the regressor?',
           options: [
             { text: 'About 0.99', why: 'Correct. 1.94^2 / (1.94^2 + 0.23^2) = 3.76 / (3.76 + 0.053) which is about 0.986. The best blend on this synthetic data nearly ignores the LLM.' },
@@ -2423,6 +2367,263 @@ http_request_latency_ms.labels(request.method, label, str(response.status_code))
         },
       ],
       takeaway: 'Reflect with specifics: replace assumptions with evidence, own the 0.5 blend decision, and close on the label.',
+    },
+    {
+      id: 'icp-agent-vs-regressor',
+      title: 'So what did the agent add over the regressor alone?',
+      level: 'deep',
+      setup: 'A sceptical staff engineer has read your benchmark table. They start from the number that undercuts the whole design.',
+      steps: [
+        {
+          id: 'icp-agent-vs-regressor-1',
+          kind: 'open',
+          interviewer: 'Your regressor alone scores the same as your whole agent. So what did the agent add?',
+          modelAnswer: `Not accuracy, on this benchmark. On the synthetic data with the simulated LLM the regressor alone is 99.1 percent in tolerance, the same as the full system. On the cold-start test, a recipe it never saw, it is 99.3 percent against 98.3 for the agent.\n\nWhat the agent adds is behaviour around a model: it checks an LLM answer against an independent estimate, retries with the specific complaints, fails over, and returns a trace of what happened. Whether the LLM improves any answer is unproven until a real-key run.`,
+          keyPoints: [
+            'Register A9: regressor alone 99.1% (temp MAE 0.227 C); A10 cold start: baseline 68.7%, v3 98.3%, regressor 99.3%; all synthetic, simulated LLM',
+            'Concede accuracy; claim robustness, checking, explainability (trace)',
+            'The regressor result is circular: same generator for training and test',
+            '[confirm: whether the client or a teammate asked for an LLM in the design from the start]',
+          ],
+          extra: 'The fair framing is that the LLM is a hypothesis the benchmark cannot test. The benchmark does test the mechanism: the fault sweep shows that when the LLM is bad, the system degrades to the regressor, and the critic and clamp keep unsafe values out. That is a safety and availability property, not an accuracy one.',
+          pushbacks: [
+            { challenge: 'Then the LLM is dead weight and the critic is theatre.', answer: 'On this data you are right that I cannot show a gain from either. The critic only has work to do because the LLM exists. If the real-key run shows the LLM adds nothing, I would ship the regressor and the rule tier with the clamp and delete the LLM path. I will not claim it earns its place before that run.' },
+          ],
+        },
+        {
+          id: 'icp-agent-vs-regressor-2',
+          kind: 'mcq',
+          bridge: 'Check that you read your own table correctly.',
+          interviewer: 'What does the cold-start result (baseline 68.7%, agent 98.3%, regressor alone 99.3%, all synthetic) show?',
+          options: [
+            { text: 'The agent generalises to new recipes better than the regressor', why: 'The regressor is higher, 99.3 against 98.3, so this reading is wrong.' },
+            { text: 'The old design was much worse on unseen recipes, and the regressor generalises easily because the synthetic rule is shared across recipes', why: 'Partly right but it omits the agent; the agent is far above the old design too.' },
+            { text: 'Both new designs beat the old one by about 30 points, and the regressor matching the agent says more about the shared generator than about real recipes', why: 'Correct. The synthetic rule is the same for every recipe, so the regressor transfers easily; the result does not show real cold-start behaviour.' },
+            { text: 'Cold start proves the LLM tier is needed for new recipes', why: 'The opposite: the regressor alone does at least as well on this data.' },
+          ],
+          answerIndex: 2,
+        },
+        {
+          id: 'icp-agent-vs-regressor-3',
+          kind: 'open',
+          bridge: 'Curveball: I am your CTO and I say delete the LLM tomorrow. What breaks?',
+          interviewer: 'I am the CTO and I tell you to delete the LLM tomorrow. What breaks, and what do you lose?',
+          modelAnswer: `On the synthetic metrics nothing breaks, and that is the problem with the benchmark. What I lose is the thing I could not test: an answer for a recipe with no history or training data, and the natural-language reasoning over history that I never showed to be better.\n\nI would keep the regressor, the rule tier and the clamp, remove the LLM call and the critic, and keep the trace. That simpler service would be cheaper, faster and testable. I would only put the LLM back if a real-key run beat it on gross errors and chef acceptance.`,
+          keyPoints: [
+            'Nothing breaks on the synthetic metrics; say that',
+            'Lost: unproven value on unseen recipes; kept: regressor, rule tier, clamp, trace',
+            'Cost and latency benefit of removing the LLM',
+            'Bring it back only on real evidence',
+          ],
+        },
+        {
+          id: 'icp-agent-vs-regressor-4',
+          kind: 'open',
+          bridge: 'One line: why would the critic still matter without an LLM?',
+          interviewer: 'In one sentence: without the LLM, does the critic still matter?',
+          modelAnswer: `No. The critic exists to judge an LLM answer against the regressor, so with no LLM it has nothing to check; the clamp and the oven limits are what remain.`,
+          keyPoints: [
+            'The critic is the evaluator for the LLM; no generator, no evaluator',
+            'Clamp stays as the last line of defence',
+          ],
+        },
+      ],
+      takeaway: 'Concede that accuracy does not favour the agent, say what it adds instead, and say what you would remove if the real run does not support it.',
+    },
+    {
+      id: 'icp-why-gemini',
+      title: 'Why Gemini, and what would you compare it with',
+      level: 'core',
+      setup: 'A hiring manager asks about the model choice. The sources record which Gemini model the code used, not why it was chosen.',
+      steps: [
+        {
+          id: 'icp-why-gemini-1',
+          kind: 'open',
+          interviewer: 'Why Gemini and not another model?',
+          modelAnswer: `The code uses Gemini 2.5 Flash for both the program prediction and the food naming on the camera path. A fast, lower-cost tier fits a request that should come back quickly, and one multimodal model covers the photo step and the text step with one SDK.\n\nI did not benchmark Gemini against other models, so I cannot say it was the best. The harness has a provider flag, so comparing is a configuration change, and it is the first thing I would do once there is a real key.`,
+          keyPoints: [
+            'Gemini 2.5 Flash is the model in the camera-model setting; a Pro setting exists in config but is never read',
+            'Reasons you can state: speed and cost tier, one multimodal model for photo and text, one SDK',
+            '[confirm: whether the model choice was yours, the team\'s or the client\'s, and what keys or credits were available]',
+            'No comparison with other models was run',
+          ],
+          extra: 'Do not say the system uses Pro. Do not quote Gemini pricing or limits from memory; check the current Google pages if asked. The accuracy numbers in this project come from a simulated LLM and say nothing about Gemini.',
+          pushbacks: [
+            { challenge: 'So you picked a vendor without evidence.', answer: 'For the prediction path I did not have a real-key evaluation, so yes, the choice rests on speed, cost tier and the multimodal need, not on a measured comparison. I would not defend it as the best model. I would defend that the system does not depend on the choice, because the provider is behind an interface and a flag.' },
+          ],
+        },
+        {
+          id: 'icp-why-gemini-2',
+          kind: 'open',
+          bridge: 'How would you actually compare two models here?',
+          interviewer: 'How would you run that comparison properly?',
+          modelAnswer: `Same held-out loads and the same scoring for each model: gross-error rate, in-tolerance share, retry and fail-over rates, latency percentiles and cost per thousand requests. I would sweep temperature for each, run each several times because outputs vary, and report ranges.\n\nI would also test the unseen-recipe case separately, since that is where an LLM is supposed to beat the regressor. And the ground truth should be chef-approved final settings, not my generator.`,
+          keyPoints: [
+            'Metrics: gross error, in-tolerance, retries, failovers, p50/p95, cost per 1,000',
+            'Temperature sweep; repeated runs; ranges not best runs',
+            'Separate cold-start test; real ground truth',
+          ],
+        },
+        {
+          id: 'icp-why-gemini-3',
+          kind: 'open',
+          bridge: 'Curveball: is it acceptable to send the recipes and tray photos to a third-party API?',
+          interviewer: 'The recipes are the client\'s data and the photos show their kitchen. Is sending them to a third-party API acceptable?',
+          modelAnswer: `It depends on the client's contract and the provider's data terms, and that is a decision for them, not for me. What leaves the system is the baseline recipe numbers, the load, selected history and, on the camera path, the tray photo. I would check what the provider retains and whether it trains on API data, and use terms or a region that the client accepts.\n\nIf the answer were no, the design still works: the regressor and rule tier run locally, and a smaller local model or a vision model on the device could replace the cloud call.`,
+          keyPoints: [
+            'What is sent: recipe numbers, load, rated history, tray photos on the camera path',
+            'Decision belongs to the client contract and the provider terms; check retention and training use',
+            'Fallback: regressor and rule tier run locally; YOLO already runs locally',
+            '[confirm: what the client agreed to about third-party APIs]',
+          ],
+        },
+        {
+          id: 'icp-why-gemini-4',
+          kind: 'mcq',
+          bridge: 'Quick fact check on your own config.',
+          interviewer: 'Your config has a Pro model setting and a Flash model setting. Which statement is true about the code?',
+          options: [
+            { text: 'The code uses Pro for prediction and Flash for the camera', why: 'No: the Pro setting is never read.' },
+            { text: 'The code reads the camera-model setting, Gemini 2.5 Flash, for both prediction and food naming; the Pro setting is unused', why: 'Correct. Do not imply you used Pro.' },
+            { text: 'The code picks Pro when the load is large', why: 'There is no such logic.' },
+            { text: 'The code uses YOLO instead of Gemini for prediction', why: 'YOLO counts pieces on the camera path; it does not predict programs.' },
+          ],
+          answerIndex: 1,
+        },
+      ],
+      takeaway: 'State the model plainly (Flash, never Pro), admit no comparison was run, and know what data would leave the system.',
+    },
+    {
+      id: 'icp-disagreement',
+      title: 'A time you pushed back or disagreed',
+      level: 'warmup',
+      setup: 'A behavioural round. The sources do not record any disagreement with a named person, so the only honest story is the one the source does show: a fix you believed in but did not make on your own.',
+      steps: [
+        {
+          id: 'icp-disagreement-1',
+          kind: 'open',
+          interviewer: 'Tell me about a time you disagreed with a decision, or had to push for something.',
+          modelAnswer: `The one I can describe is the temperature units. The recipe files have no unit, and the first version guessed from magnitude. I thought the right fix was an explicit unit field, which means a schema migration on data that was not mine to change.\n\nSo I did not make it on my own. I fixed what was safe, converting at the seeding boundary with a test, wrote up the case for the migration with an expand-and-contract plan, and left the decision with the people who own the data.`,
+          keyPoints: [
+            'Facts from the sources: unit-less files, magnitude guess, migration deliberately not made without asking',
+            '[confirm: who you raised it with, what they said, whether it was approved; the sources do not record a disagreement, so do not invent one]',
+            'Structure: situation, what you believed, what you did safely, how you escalated, result',
+            'If there was no real disagreement, say "a time I pushed for a change that I could not make alone"',
+          ],
+          extra: 'Alternative honest stories from the sources: replacing unmeasured claims in earlier documents with script-generated numbers and a register, and choosing to keep the blend weight at 0.5 instead of the 0.99 the synthetic data suggested. Pick the one you actually lived.',
+          pushbacks: [
+            { challenge: 'That is not a disagreement. Nobody pushed back on you.', answer: 'You are right that I cannot point to an argument with a named person. What it shows is how I handle a change I believe in but do not own: do the safe part, make the case in writing with a plan, and let the owners decide. If you want a story with a real argument, I would tell you the blend-weight decision, where the data argued one way and I chose another.' },
+          ],
+        },
+        {
+          id: 'icp-disagreement-2',
+          kind: 'open',
+          bridge: 'What if they had said no to the migration?',
+          interviewer: 'What if the owners had said no to the migration?',
+          modelAnswer: `Then I would keep the safe fix and make the risk visible. Conversion at the boundary stays, the unit-guessing helper is gone, and I would add a test over every seeded recipe asserting plausible ranges, so a wrong unit fails loudly. I would write down that the data still carries no unit and what would trigger revisiting it.\n\nIt is their system and their risk call. My job is to give them the evidence and the cost of each option.`,
+          keyPoints: [
+            'Keep the boundary conversion and data tests',
+            'Make the residual risk visible in writing',
+            'Disagree and commit; revisit on a trigger',
+          ],
+        },
+        {
+          id: 'icp-disagreement-3',
+          kind: 'open',
+          bridge: 'Now one where the evidence disagreed with your choice.',
+          interviewer: 'Tell me about a decision where the data pointed one way and you chose another.',
+          modelAnswer: `The blend between the LLM answer and the regressor. On the synthetic data with the simulated LLM, the inverse-variance weight puts about 99 percent on the regressor, so the data said to nearly ignore the LLM. I kept the weight at 0.5.\n\nMy reason was that the synthetic data is my own generator, and tuning to it would overfit to my assumptions. I made the weight a setting so real chef feedback can set it, and I wrote the 99 percent number down next to the 0.5 so nobody thinks 0.5 is optimal.`,
+          keyPoints: [
+            'Inverse-variance weight about 0.986 on the regressor (1.94 vs 0.23 C, synthetic)',
+            'Chose 0.5 as a hedge against overfitting a synthetic generator',
+            'Configurable; fit on real feedback',
+            'Say it was a judgement, not a finding',
+          ],
+        },
+        {
+          id: 'icp-disagreement-4',
+          kind: 'open',
+          bridge: 'Last one: what do you do when a senior engineer disagrees with your design?',
+          interviewer: 'A senior engineer disagrees with your design in review. What do you do?',
+          modelAnswer: `I ask for the concrete failure they see and try to turn it into a test or a measurement, because that settles most technical disagreements faster than arguing. If it is a trade-off, I write both options with their costs and let the owner decide. If they are right I change it, and if I still disagree I say why once and then follow the decision.`,
+          keyPoints: [
+            'Turn opinions into a test or a measurement',
+            'Write options and costs for trade-offs',
+            'Disagree once, then commit',
+          ],
+        },
+      ],
+      takeaway: 'Use the unit-migration story as a case of pushing for something you did not own, and be explicit that no named argument is recorded.',
+    },
+    {
+      id: 'icp-first-week',
+      title: 'Walk me through your first week on this system',
+      level: 'warmup',
+      setup: 'The closing question of many loops: what would you actually do on day one, using the real commands and checks from your repository.',
+      steps: [
+        {
+          id: 'icp-first-week-1',
+          kind: 'open',
+          interviewer: 'Suppose you join and inherit ChefPulse. What does your first week look like?',
+          modelAnswer: `Day one is to run it: tests, the evaluation, the load test, and read the claims register so I know which numbers are measured and which are assumptions. Then I read the request path and the agent loop with the trace panel open, and trace three requests by hand: a cache hit, a retry and a fail-over.\n\nBy the end of the week I want three things written down: what is verified, what is only defined, such as the Grafana stack and the CI run, and the top risks. I would fix nothing big before I can say that.`,
+          keyPoints: [
+            'Run: make test, make eval, make loadtest (as named in the claims register); make coverage',
+            'Read the claims register; separate measured, derived, assumption',
+            'Trace three request shapes by hand',
+            'Write up verified versus defined-only versus risks',
+          ],
+          code: {
+            lang: 'bash',
+            caption: 'Reproduce commands as named in the claims register (tasks/chefpulse-claims-register.md); run from the repo root',
+            source: `make test        # 59 tests (Q1)
+make coverage    # backend/app line coverage (Q2)
+make eval        # accuracy, ablation, cold start, fault sweep (A1-A12)
+make loadtest    # speedup, p95, call counts (L1-L6)`,
+          },
+          pushbacks: [
+            { challenge: 'Nothing about talking to the people who use it?', answer: 'That belongs in week one too and it is a gap in my plan as I said it. I would sit with a chef or whoever owns the oven platform, watch them use a prediction, and ask what they ignore and what they distrust. The code tells me what the system does; only they can tell me whether it is useful.' },
+          ],
+        },
+        {
+          id: 'icp-first-week-2',
+          kind: 'open',
+          bridge: 'What would you check first on a service someone else built?',
+          interviewer: 'What would you check first on a service you did not build, before changing anything?',
+          modelAnswer: `Whether it can fail safely and whether I would know. For this service: what answers a chef gets when the provider is down, is the rule tier alerting, what is the worst-case wait, is anything secret in the repository history, and does CI actually run. Those are questions about failure, not features.\n\nThen I read the tests for the behaviours I care about and run them, because tests tell me what the authors thought mattered.`,
+          keyPoints: [
+            'Failure behaviour, alerts, worst-case latency, secrets in history, CI actually running',
+            'Known answers for ChefPulse: rule tier answers; alert not run; 24 s worst case derived; old key in history until rotated; CI not yet run on GitHub',
+            'Read and run tests as documentation',
+          ],
+        },
+        {
+          id: 'icp-first-week-3',
+          kind: 'mcq',
+          bridge: 'Quick check on reproducing the numbers.',
+          interviewer: 'Which command regenerates the accuracy, ablation, cold-start and fault-sweep numbers?',
+          options: [
+            { text: 'make loadtest', why: 'That regenerates the speedup, p95 and call-count numbers.' },
+            { text: 'make coverage', why: 'That produces the line coverage figure.' },
+            { text: 'make test', why: 'That runs the 59 tests; it does not produce the benchmark.' },
+            { text: 'make eval', why: 'Correct. The claims register lists make eval as the reproduce command for the accuracy rows.' },
+          ],
+          answerIndex: 3,
+        },
+        {
+          id: 'icp-first-week-4',
+          kind: 'open',
+          bridge: 'And by day thirty, what ships?',
+          interviewer: 'By day thirty, what would you have shipped?',
+          modelAnswer: `The real-key evaluation, so that every simulated number gets a measured counterpart or is retired. A total request deadline and the half-open breaker fix. CI running on GitHub with secret scanning. And a shadow-mode rollout plan with stop conditions.\n\nI would also have rotated or confirmed rotation of the old secrets, because that one does not wait.`,
+          keyPoints: [
+            'Real-key evaluation; request deadline; breaker fix',
+            'CI running, secret scanning, rotation of old keys',
+            'Shadow rollout plan with stop conditions',
+            'Real chef feedback collection started',
+          ],
+        },
+      ],
+      takeaway: 'Name the real commands, say what is verified versus defined-only, and fit the one-month plan to the gaps you already know.',
     },
   ],
 }

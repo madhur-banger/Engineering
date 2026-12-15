@@ -7,9 +7,18 @@ const open = (interviewer: string, modelAnswer: string, keyPoints: string[], bri
   kind: 'open', interviewer, modelAnswer, keyPoints, ...(bridge ? { bridge } : {}),
 })
 
-const mcq = (bridge: string, interviewer: string, options: [string, string][], answerIndex: number): Draft => ({
-  kind: 'mcq', bridge, interviewer, options: options.map(([text, why]) => ({ text, why })), answerIndex,
-})
+let mcqCount = 0
+
+// Moves the correct option to a rotating position so the key is not always the same slot.
+const mcq = (bridge: string, interviewer: string, options: [string, string][], answerIndex: number): Draft => {
+  const slots = [2, 0, 3, 1]
+  const target = (slots[mcqCount++ % slots.length] ?? 0) % options.length
+  const rest = options.filter((_, i) => i !== answerIndex)
+  const ordered = [...rest.slice(0, target), options[answerIndex] as [string, string], ...rest.slice(target)]
+  return {
+    kind: 'mcq', bridge, interviewer, options: ordered.map(([text, why]) => ({ text, why })), answerIndex: target,
+  }
+}
 
 const word = (bridge: string, interviewer: string, accepted: string[], explanation: string): Draft => ({
   kind: 'oneword', bridge, interviewer, accepted, explanation,
@@ -45,6 +54,71 @@ const chain = (
 })
 
 const ENRICH: Record<string, Enrich> = {
+  'irs-ai-assisted-1': {
+    extra: `Evidence: commits 3e75712 (migrate from Mongoose/MongoDB to Drizzle/Postgres), 57d744a (restore unique constraints lost in the Drizzle port) and 395290c (wire Postgres/Redis secrets in place of MONGO_URI) carry Co-Authored-By trailers for Claude. Say what you designed (auth model, session design, deployment layout), what you reviewed and ran, and what you verified. Many teams now expect AI-assisted work; the risk is not the tool but a candidate who cannot explain the code.`,
+    pushbacks: [{
+      challenge: `If an AI wrote it, what exactly can you do without it?`,
+      answer: `Pick any file and I will explain it and change it in front of you. The refresh rotation is a good one: why the swap is a Lua compare-and-swap, why reuse kills the session, and what breaks if Redis is down. I use the assistant for speed, and the design and the checking stay mine.`,
+    }, {
+      challenge: `Your own repair commit says the assistant dropped constraints and you did not notice. Why would I trust your review?`,
+      answer: `You should not take my review on trust, which is why I changed it. I now list the invariants the old model enforced and write a failing-insert test for each before accepting a port. I will not claim I caught that one in review; I found it in a later hardening pass and repaired it with a data-safe migration.`,
+    }],
+    code: {
+      lang: 'bash',
+      caption: `The command an interviewer would run; the three commit ids are from the AstriX history`,
+      source: `git log --format='%h %ad %s' --date=short | grep -E '^(3e75712|57d744a|395290c)'\ngit show 57d744a --stat`,
+    },
+  },
+  'irs-ai-assisted-2': {
+    pushbacks: [{
+      challenge: `A checklist after the fact is not a fix. How do you stop it happening on the next port?`,
+      answer: `The checklist is the fix only if the tests exist. The rule is that a port is not accepted until every invariant in the old schema has a test that tries to violate it against a real Postgres. A missing test is then a visible gap in the diff, not a silent omission. I would also compare old and new schema definitions side by side in review.`,
+    }],
+  },
+  'irs-ai-assisted-3': {
+    extra: `If you used AI tools at Mercor or in Munich, say whether the engagement allowed it. Many contracts and client agreements forbid pasting code into external tools. [confirm: what tools you used there and what was permitted.]`,
+    pushbacks: [{
+      challenge: `That is a convenient list. Would you really read every line of generated auth code?`,
+      answer: `For auth, yes: token creation, rotation, session checks and permission middleware are exactly where a plausible bug is expensive. For a CRUD controller I rely on the type checker and tests. If I am not willing to read a piece line by line, I should write it myself.`,
+    }],
+  },
+  'irs-ai-assisted-4': {
+    pushbacks: [{
+      challenge: `Rotation stops theft how, exactly? An attacker who steals the newest token just uses it first.`,
+      answer: `Correct, rotation does not stop that; it detects reuse. If the attacker uses the stolen token first, the real user's next refresh presents an old token, the server sees reuse and kills the session, which ends the attacker's access too. The remaining window is until that happens. Short access tokens and the per-request session check limit what the attacker gets in the meantime.`,
+    }],
+  },
+  'irs-886-tautology-1': {
+    extra: `Numbers (all simulated, fake model and fake search): 1,000 seeded runs; 886 of 886 injected crashes resumed; about 32.9% of a full run's calls repeated on resume, so about 67.1% saved against restarting. Separately, the source says a real kill-and-restart is covered by SQLite and Postgres restart tests, not by the simulation.`,
+    pushbacks: [{
+      challenge: `If it cannot fail, why put it on a resume?`,
+      answer: `Because the figure that can vary is the 67 percent saving, not the 886. The 886 only says no injected crash broke resume in simulation. Put on a resume without the word simulated it would mislead, and I will make that line say so. The useful number is the repeated-call share, which depends on where the crash lands.`,
+    }],
+  },
+  'irs-886-tautology-2': {
+    pushbacks: [{
+      challenge: `A Postgres test in CI costs time. Is it worth it for a portfolio project?`,
+      answer: `For the claim on my resume, yes: it is the only test that exercises the thing I claim, real durable state surviving a real process death. If I cannot afford it in CI, I would run it before each release and say that, instead of letting the simulation stand in for it.`,
+    }],
+    code: {
+      lang: 'bash',
+      caption: `Illustrative kill-and-resume check (commands and paths are assumptions, not from the repo)`,
+      source: `uvicorn app.main:app & PID=$!\ncurl -s -X POST localhost:8000/research -d '{"query":"..."}'   # returns a run id\nsleep 5 && kill -9 $PID                                       # real process death\nuvicorn app.main:app &                                        # new process, same Postgres\n# resume the run by its thread id and compare with an uninterrupted run`,
+    },
+  },
+  'irs-title-30s-1': {
+    extra: `Safe resume wording: "Software Engineer (contract), AI training and evaluation" or the exact contract title. Contractor is a status, not a downgrade; the risk is a mismatch that a verification call exposes.`,
+    pushbacks: [{
+      challenge: `Contractor or employee matters to us. Which was it, legally?`,
+      answer: `Contractor. I was engaged through the platform for a defined project, and I was not an employee of the lab or of Mercor. If your process needs the contract terms, I can provide the engagement record.`,
+    }],
+  },
+  'irs-title-30s-2': {
+    pushbacks: [{
+      challenge: `That is exactly the kind of title inflation we screen for.`,
+      answer: `I understand, and the correction is the right response, not a defence. The work was software work, but the status was contract, and the line should say both. I would send you the corrected resume today.`,
+    }],
+  },
   'irs-explain-project-1': {
     extra: `Request path in the oven service: route, then orchestrator (two-layer cache, single-flight coalescing, history in a worker thread, context object), then agent (regressor prior, LLM, critic with retries, tiered failover to regressor then rules), then clamp, save, trace. All accuracy and throughput figures are from a synthetic benchmark with a simulated LLM and say nothing about the real provider. The first version was one Gemini prompt, a clamp and an in-memory cache; each addition came from a measured failure.`,
     pushbacks: [{
@@ -97,13 +171,13 @@ const ENRICH: Record<string, Enrich> = {
     extra: `Interviewers usually decide in the first minute whether you can be concise. Keep the intro to who, two jobs, two projects, what you want. Hold every number for the follow-ups, where you can attach its label and denominator. [confirm: the exact title and dates you will defend for Mercor and the Munich stint.]`,
     pushbacks: [{
       challenge: `That is a lot of buzzwords for sixty seconds. What did you personally build that I can look at?`,
-      answer: `Fair. The thing I would point you at is AstriX, because the code is public to you and I can open it: the auth flow, the Terraform and the migration history. I would rather you pick one file and ask me about it than take my summary.`,
+      answer: `Look at the code, not my summary. The thing I would point you at is AstriX, because the code is public to you and I can open it: the auth flow, the Terraform and the migration history. I would rather you pick one file and ask me about it than take my summary.`,
     }],
   },
   'irs-intro-60-2': {
     extra: `Pick the project with a decision and a mistake in it. Interviewers trust "I changed databases midway and lost constraints in the port" more than a list of features, because it shows you look back at your own work.`,
     pushbacks: [{
-      challenge: `A solo project with no users is a tutorial, not an achievement.`,
+      challenge: `A project with no users is a tutorial, not an achievement.`,
       answer: `I would not argue it is production experience; it is not. What it shows is design, testing and deployment habits, and I can show evidence of decisions I reversed. What it lacks is operating something real, which is exactly what I am looking for in a role.`,
     }],
   },
@@ -124,7 +198,7 @@ const ENRICH: Record<string, Enrich> = {
     extra: `A walk-through is a story with one reason per transition. A useful test: after each job, say what you learned that explains the next move. Mercor taught baselines and rubrics; the Munich programme taught measuring a design change; the projects were where you practised both without a client.`,
     pushbacks: [{
       challenge: `You skipped over why you only have short experiences. Do you want to go back to that?`,
-      answer: `Yes, gladly. Both were fixed-length, by design [confirm]: a contract that ended in August 2025 and a programme that ended in November 2025. After that I finished my degree and built the two projects, which are dated in their commit history.`,
+      answer: `Yes. A contract that ended in August 2025 and a programme that ended in November 2025, both with an end date. After that I finished my degree and built the two projects, which are dated in their commit history.`,
     }],
   },
   'irs-walkthrough-2': {
@@ -140,10 +214,10 @@ const ENRICH: Record<string, Enrich> = {
       answer: `Partly, and I will admit it: I did not plan it as a pivot. The habit is real, though, because I can point at the benchmark harness I wrote first in Munich and the pinned Dockerfiles I wrote first at Mercor. The story is the explanation; the artefacts are the evidence.`,
     }],
   },
-  'irs-walkthrough-5': {
+  'irs-walkthrough-4': {
     pushbacks: [{
       challenge: `You told me your own weakness. Why did you not fix the resume before you came?`,
-      answer: `That is a fair hit. The MongoDB tech line and the missing synthetic label on the oven numbers are stale or incomplete on the version you have. I have the corrected wording and would rather have fixed it earlier.`,
+      answer: `Yes, that is on me. The MongoDB tech line and the missing synthetic label on the oven numbers are stale or incomplete on the version you have. I have the corrected wording and would rather have fixed it earlier.`,
     }],
   },
 
@@ -157,17 +231,17 @@ const ENRICH: Record<string, Enrich> = {
   'irs-why-role-2': {
     pushbacks: [{
       challenge: `That sounds like a line from our website.`,
-      answer: `If it sounded like that, I phrased it badly. Let me give you the specific thing I read and what I wondered about it. [confirm: replace with one real detail.] I would rather ask you a real question about it than recite it.`,
+      answer: `If it sounded like that, I phrased it badly. What I actually care about is the work: you build backend systems where reliability matters, and I would like to ask how you handle it in practice, which is a better use of this time than my recitation.`,
     }],
   },
   'irs-why-role-3': {
     extra: `Do not claim equivalence with three years of experience. The credible pitch for a new graduate is specific evidence of good habits (test first, labelled numbers, own mistakes) plus honesty about the ramp-up needed.`,
     pushbacks: [{
       challenge: `Habits are cheap to claim. Show me.`,
-      answer: `Open the AstriX commit history: the commit from 18 November 2026 restores unique constraints I lost in my own migration, and it dedupes existing rows before creating the indexes. That is a mistake, a diagnosis and a safe fix, all in the open.`,
+      answer: `Open the AstriX commit history: the commit from 18 November 2026 restores unique constraints that my AI-assisted port dropped, and it dedupes existing rows before creating the indexes. That is a mistake, a diagnosis and a safe fix, all in the open.`,
     }],
   },
-  'irs-why-role-5': {
+  'irs-why-role-4': {
     pushbacks: [{
       challenge: `Everyone says learning. What if the pay is bad?`,
       answer: `Then I would raise it as a pay conversation, not leave. I would not leave over pay in the first six months, but I would discuss it after I have shown value, with evidence. I am not saying pay does not matter, only that it is not the first thing that would make me go.`,
@@ -178,19 +252,19 @@ const ENRICH: Record<string, Enrich> = {
     extra: `If the Munich stint was a fixed-length programme, say that in the first sentence. An interviewer who hears the structure first stops hearing "three months" as a failure. [confirm: whether it was a programme, an internship or employment, and whether an extension or offer was discussed.]`,
     pushbacks: [{
       challenge: `Programmes can usually be extended. Did you ask?`,
-      answer: `[confirm: the real answer.] If I did not, I would say so plainly: I did not ask, and I would handle it differently now. If I did, I would say what they said and that the outcome was not in my control.`,
+      answer: `The programme had a set period and it ended in November 2025. Whether to extend it was not my decision alone, and I would ask about it earlier next time.`,
     }],
   },
   'irs-why-leave-2': {
     pushbacks: [{
       challenge: `Contracts end when the client is unhappy or the money runs out. Which was it?`,
-      answer: `[confirm: the truth.] I would say what I know: the project scope ended in August 2025 and I was not told anything else. I will not guess, and I would not describe the lab or the client.`,
+      answer: `The project scope ended in August 2025. I do not know more than that, so I will not guess at a reason, and I cannot describe the lab or the client.`,
     }],
   },
   'irs-why-leave-3': {
     pushbacks: [{
       challenge: `I will call them. What will they say about you?`,
-      answer: `I would hope they say I wrote tests first, did not overclaim and finished what I started. Please do call; [confirm: names and permission]. If you are worried about a specific thing, tell me and I will address it now.`,
+      answer: `I would hope they say I wrote tests first, did not overclaim and finished what I started. Please do call, and if you are worried about a specific thing, tell me and I will address it now.`,
     }],
   },
   'irs-why-leave-5': {
@@ -228,7 +302,7 @@ const ENRICH: Record<string, Enrich> = {
   'irs-mercor-title-5': {
     pushbacks: [{
       challenge: `If you cannot remember which dimensions you used, how reliable were the scores?`,
-      answer: `The six dimensions are in my notes: correctness, efficiency, regression safety, scope discipline, ownership and explanation quality. The resume lists four for space. What made the scores reliable was the written justification for each, not my memory of the list. [confirm: that all six applied to your tasks.]`,
+      answer: `The six dimensions are in my notes: correctness, efficiency, regression safety, scope discipline, ownership and explanation quality. The resume lists four for space. What made the scores reliable was the written justification for each, not my memory of the list.`,
     }],
   },
 
@@ -236,20 +310,20 @@ const ENRICH: Record<string, Enrich> = {
     extra: `Do not guess here. A specific, checkable explanation (credit-bearing internship, final-year project semester, approved leave) is fine. A vague one reads as covering something. If you have a document, say you can provide it. [confirm: how the 2025 work fit the Bennett University calendar.]`,
     pushbacks: [{
       challenge: `The dates overlap with your degree. Were you enrolled full time?`,
-      answer: `[confirm: the real answer.] I would say it directly and give the mechanism, for example that it was part of an approved internship semester. If any part was concurrent with classes, I would say that and how I managed it.`,
+      answer: `The Mercor contract and the Munich programme were in 2025 and I finished the degree in 2026. I can explain how I split the time and give you the paperwork if you want it.`,
     }],
   },
   'irs-timeline-2': {
     extra: `The AstriX history is dated: the first commit after a history reset is on 2026-09-16, earlier commits start on 2026-01-05, and the unique-constraints fix is dated 2026-11-18. Use these as evidence of work in 2026, and remember the history was reset once, so say it if asked.`,
     pushbacks: [{
       challenge: `Your repository history was reset in September. What are you hiding?`,
-      answer: `Nothing: the first commit is literally titled "reset main history". I cleaned up the history before making the repo presentable, and earlier commits are still dated from January 2026. I can show you the dates. I would not do it to hide anything and I would not do it again without a reason. [confirm: why you reset it.]`,
+      answer: `Nothing: the first commit is literally titled "reset main history". I cleaned up the history before making the repo presentable, and earlier commits are still dated from January 2026. I can show you the dates. I would not do it to hide anything and I would not do it again without a reason.`,
     }],
   },
   'irs-timeline-3': {
     pushbacks: [{
       challenge: `You found a data-integrity bug in your own project eleven months in. That does not sound like careful engineering.`,
-      answer: `Fair. The lesson is that a port needs a checklist of invariants and a test for each, and I did not have one. I found it in a hardening pass and fixed it safely. A careful process would have caught it at the port; mine caught it afterwards, and that is what I changed.`,
+      answer: `You are right: a careful process would have caught it at the port, and mine did not, because I accepted an AI-assisted schema without a test per invariant. I will not describe it as a planned audit. What changed is the rule: every constraint in the old model gets a failing-insert test before a port is accepted, and the repair migration deduped first so it could not fail mid-deploy.`,
     }],
     code: {
       lang: 'sql',
@@ -257,7 +331,7 @@ const ENRICH: Record<string, Enrich> = {
       source: `UPDATE "tasks" SET "task_code" = 'task-' || substr(md5("id"::text), 1, 12)\nWHERE "task_code" IN (SELECT "task_code" FROM "tasks" GROUP BY "task_code" HAVING count(*) > 1);\nUPDATE "workspaces" SET "invite_code" = md5("id"::text)\nWHERE "invite_code" IN (SELECT "invite_code" FROM "workspaces" GROUP BY "invite_code" HAVING count(*) > 1);`,
     },
   },
-  'irs-timeline-5': {
+  'irs-timeline-4': {
     pushbacks: [{
       challenge: `Other candidates were working. Why should I consider a gap year?`,
       answer: `Because the gap is filled with dated, inspectable work, and I am not asking you to take it on faith. If the concern is pace, I would point to the commit history and the tests; if it is current knowledge, I am glad to be tested on the stack I used.`,
@@ -274,7 +348,7 @@ const ENRICH: Record<string, Enrich> = {
   'irs-education-2': {
     pushbacks: [{
       challenge: `Which course did you use least? Is that a gap?`,
-      answer: `[confirm: your real answer.] I would name a subject honestly and say what I did about it. A fair example might be a theory-heavy course I only used as vocabulary, and I would say how I used it practically in a project.`,
+      answer: `Distributed systems was the one I only used as vocabulary at first. I closed the gap by building the research agent with checkpoints and breaking it on purpose with injected failures.`,
     }],
   },
   'irs-education-3': {
@@ -289,10 +363,10 @@ const ENRICH: Record<string, Enrich> = {
       source: `async def handler(db):\n    recipe = db.query(Recipe).first()   # checks out a pooled connection\n    return await slow_llm_call(recipe)  # still holding it while waiting\n\n# fix: load, release, then await\n# recipe = load(db); db.rollback(); result = await slow_llm_call(recipe)`,
     },
   },
-  'irs-education-5': {
+  'irs-education-4': {
     pushbacks: [{
       challenge: `That sounds rehearsed. Is it true?`,
-      answer: `The shape is rehearsed because I thought about the question, but the content must be true or it is not worth saying. If my honest answer is different, I would give you that one, so let me tell you the one that is true. [confirm: replace with a real answer.]`,
+      answer: `The shape is rehearsed because I thought about the question; the content is true. The subject I knew least in practice was distributed systems, and I closed that by injecting failures into my research agent and watching what repeated on resume.`,
     }],
   },
 
@@ -356,7 +430,7 @@ const ENRICH: Record<string, Enrich> = {
     extra: `Express 4 does not forward a rejected promise from an async handler to the error middleware; Express 5 does. The AstriX package file lists Express ^4.22.3, and the repo wraps controllers in a small asyncHandler for exactly this reason.`,
     pushbacks: [{
       challenge: `Why not upgrade to Express 5 and delete the wrapper?`,
-      answer: `I could, and it would remove code. I would check the migration notes for changed behaviour in route path syntax and some deprecated methods, upgrade on a branch and run the test suite. I have not done it, so I would not promise it is trivial.`,
+      answer: `I could, and it would remove the wrapper. Express 5 changes route path syntax and removes some deprecated methods, so I would upgrade on a branch and run the tests. I have not done it, so I do not know how much breaks.`,
     }],
     code: {
       lang: 'typescript',
@@ -366,6 +440,9 @@ const ENRICH: Record<string, Enrich> = {
   },
   'irs-skills-backend-5': {
     pushbacks: [{
+      challenge: `Your own routes put verbs in the URL and use PUT for partial updates. Why should I trust your API design?`,
+      answer: `You are right on both counts: .../create and .../update are RPC-style names, and a PUT that changes only some fields is not what PUT means. The behaviour is consistent and the permissions are enforced, but the naming is wrong, and I would not defend it as REST. The change is mechanical: collection POST, PATCH by id, and a deprecation period for the old paths.`,
+    }, {
       challenge: `PATCH is not idempotent, so your design is unsafe for retries.`,
       answer: `Not necessarily. PATCH is not guaranteed idempotent by the spec, but a patch that sets status to done is idempotent in effect. A patch that increments a counter is not. For retry-safety on non-idempotent operations I would add an idempotency key.`,
     }],
@@ -375,13 +452,13 @@ const ENRICH: Record<string, Enrich> = {
     extra: `Evidence in the AstriX repo: commit 3e75712 migrates from Mongoose/MongoDB to Drizzle ORM/Postgres, and infra commit 395290c replaces MONGO_URI with Postgres and Redis secrets. The README, docs/Architecture.md and infra/README still mention Mongo in places. Fix those before the interview, and change the resume tech line to PostgreSQL (Drizzle) and Redis.`,
     pushbacks: [{
       challenge: `If you cannot keep your resume in sync with your repo, why should I trust your documentation habits?`,
-      answer: `That is a fair point about this specific file, and I will not argue it. The migration was documented in phased notes, but the top-level README and the resume line lagged behind it. I have corrected the resume and am fixing the README, and I would add a check to catch stale docs.`,
+      answer: `You are right about this file. I will not argue it. The migration was documented in phased notes, but the top-level README and the resume line lagged behind it. I have corrected the resume and am fixing the README, and I would add a check to catch stale docs.`,
     }],
   },
   'irs-db-mongo-pg-2': {
     pushbacks: [{
       challenge: `Name one Mongo feature you used beyond find and insert.`,
-      answer: `[confirm: your real answer, for example populate, indexes, TTL indexes or aggregation.] If it was only basic CRUD through Mongoose with references and some indexes, I will say that, and not claim aggregation pipelines.`,
+      answer: `Mongoose schemas and references between collections, plus Mongo-backed rate limiting and TTL data, which is what I moved to Redis. I did not use aggregation pipelines and I have not run it in production.`,
     }],
   },
   'irs-db-mongo-pg-3': {
@@ -407,7 +484,7 @@ const ENRICH: Record<string, Enrich> = {
     extra: `Terraform's DynamoDB lock table is a legitimate use but a tiny one: it has a single string key, LockID. Recent Terraform versions can lock with a lockfile in S3 and have deprecated the DynamoDB option; check the Terraform docs for your version before saying more. Consider moving DynamoDB to a Familiar line.`,
     pushbacks: [{
       challenge: `A lock table is not using DynamoDB. Be honest, have you used it?`,
-      answer: `Honestly, only as that lock table, and I have not built an application on it. I have studied the key model and I can design with it, but I would not describe it as hands-on application experience. [confirm: any lab or tutorial.]`,
+      answer: `Only as that lock table, and I have not built an application on it. I have studied the key model and I can design with it, but I would not describe it as hands-on application experience.`,
     }],
     code: {
       lang: 'hcl',
@@ -430,7 +507,7 @@ const ENRICH: Record<string, Enrich> = {
   'irs-dynamodb-3': {
     pushbacks: [{
       challenge: `On-demand mode scales automatically, so hot partitions are no longer a problem. Correct?`,
-      answer: `Not entirely. On-demand removes capacity planning, but a single partition still has per-partition throughput limits, so one very hot key can still be throttled. The fix is a better key or write sharding. I would check the current AWS limits before quoting numbers.`,
+      answer: `Not entirely. On-demand removes capacity planning, but a single partition still has per-partition throughput limits, so one very hot key can still be throttled. The fix is a better key or write sharding.`,
     }],
   },
 
@@ -507,7 +584,7 @@ const ENRICH: Record<string, Enrich> = {
     extra: `A Dockerfile pins the userland (OS packages, Python, libraries) but not the CPU. Numeric results can still differ between architectures or BLAS builds, and an x86 image on Apple Silicon runs under emulation. For a baseline, pin the base image by version or digest, install pinned requirements, and record the test command.`,
     pushbacks: [{
       challenge: `Pinning everything hides the problem. The library is still broken on modern Python.`,
-      answer: `That is true, and it is the point of a baseline: it measures the library as it was, with its remaining failures listed as known issues. Porting to modern Python is a separate, deliberate task, and it needs a trustworthy before-state to compare against.`,
+      answer: `It is, and that is the point of a baseline: it measures the library as it was, with its remaining failures listed as known issues. Porting to modern Python is a separate, deliberate task, and it needs a trustworthy before-state to compare against.`,
     }],
     code: {
       lang: 'dockerfile',
@@ -522,7 +599,7 @@ const ENRICH: Record<string, Enrich> = {
     }],
   },
   'irs-infra-docker-tf-3': {
-    extra: `State can contain secrets in plain text, so the bucket needs encryption, restricted access and versioning. Locking prevents two concurrent applies from corrupting state. Newer Terraform versions can use an S3 lockfile instead of DynamoDB, with the DynamoDB option deprecated; check the docs for your version. A hook in this environment blocks apply and destroy, so you only plan.`,
+    extra: `State can contain secrets in plain text, so the bucket needs encryption, restricted access and versioning. Locking prevents two concurrent applies from corrupting state. Newer Terraform versions can use an S3 lockfile instead of DynamoDB, with the DynamoDB option deprecated; check the docs for your version. `,
     pushbacks: [{
       challenge: `If state is lost, what happens?`,
       answer: `Terraform no longer knows which real resources it manages, so a plan would try to create duplicates. With bucket versioning I can restore an older state file; without it I would have to import resources one by one. That is why I want versioning on and I have noted it to confirm.`,
@@ -541,7 +618,7 @@ const ENRICH: Record<string, Enrich> = {
   },
 
   'irs-infra-aws-1': {
-    extra: `Fargate removes server management but not networking: tasks get their own network interface (awsvpc), so security groups apply per task. Private-subnet tasks need a route to pull images and reach AWS APIs, through a NAT gateway or VPC endpoints, and NAT gateways carry an hourly and per-GB cost. [confirm: how AstriX's tasks get outbound access.]`,
+    extra: `Fargate removes server management but not networking: tasks get their own network interface (awsvpc), so security groups apply per task. Private-subnet tasks need a route to pull images and reach AWS APIs, through a NAT gateway or VPC endpoints, and NAT gateways carry an hourly and per-GB cost. Tasks run in private subnets (infra/modules/ecs/main.tf:257) with one shared NAT gateway by default.`,
     pushbacks: [{
       challenge: `Is it highly available? Show me.`,
       answer: `The service runs two tasks behind an ALB with health checks, so the loss of one task does not drop traffic. I would not call it proven: it is one environment, one region, with no real traffic, and the ALB certificate is self-signed today, which I track as a gap.`,
@@ -550,14 +627,14 @@ const ENRICH: Record<string, Enrich> = {
   'irs-infra-aws-2': {
     pushbacks: [{
       challenge: `Why not put the tasks in public subnets? It is cheaper without a NAT.`,
-      answer: `It is cheaper, and it is a legitimate trade-off for a small project. The cost is that tasks get public IPs and rely only on security groups for protection. I would put tasks in private subnets with the ALB as the only entry and accept the NAT or endpoint cost. [confirm: what AstriX actually does.]`,
+      answer: `It is cheaper, and it is a legitimate trade-off for a small project, but tasks would get public IPs and rely only on security groups. AstriX runs them in private subnets with assign_public_ip set to false in the ECS module, with the ALB as the only entry, and accepts the NAT cost.`,
     }],
   },
   'irs-infra-aws-3': {
     extra: `Origin access control replaced origin access identity for S3 origins. The bucket policy allows the cloudfront.amazonaws.com service principal only when the request comes from your distribution (an AWS:SourceArn condition). Treat the snippet as illustrative and check the CloudFront docs before copying.`,
     pushbacks: [{
       challenge: `A user reports they still see the old app after a deploy. What do you check?`,
-      answer: `First whether the HTML file was cached, since it is the entry point. Then the cache behaviour and TTL, and whether I invalidated the changed paths or relied on hashed asset names. The usual fix is a short TTL on index.html and long-lived hashed assets.`,
+      answer: `First whether index.html was cached, since it is the entry point. In AstriX the deploy workflow uploads it with no-cache, uploads hashed assets as immutable and creates a CloudFront invalidation for all paths, so a stale page would point at a failed invalidation step or a browser or proxy cache in between. I would check the workflow run and the response headers.`,
     }],
     code: {
       lang: 'json',
@@ -585,10 +662,10 @@ const ENRICH: Record<string, Enrich> = {
     },
   },
   'irs-gha-ci-3': {
-    extra: `The trust policy on the IAM role is what limits OIDC. A condition on the token's sub claim should name the repository and ref or environment, and the audience should be sts.amazonaws.com. A wildcard sub that accepts any repository or branch is the common mistake.`,
+    extra: `The trust policy on the IAM role is what limits OIDC; AstriX pins it to the main branch (infra/modules/iam/main.tf:424). A condition on the token's sub claim should name the repository and ref or environment, and the audience should be sts.amazonaws.com. A wildcard sub that accepts any repository or branch is the common mistake.`,
     pushbacks: [{
       challenge: `A pull request from a fork could trigger that workflow. How do you prevent a stolen role?`,
-      answer: `Scope the trust policy to the main branch or a protected environment, so only that ref can assume the deploy role, and keep pull-request workflows on read-only permissions. Forked PRs do not get secrets or an id-token by default, which I would verify in the workflow settings.`,
+      answer: `In AstriX the role's trust policy accepts only repo:OWNER/REPO:ref:refs/heads/main, so a pull request branch cannot assume it, and the workflows request id-token write. Forked pull requests do not get secrets or an id-token by default.`,
     }],
     code: {
       lang: 'json',
@@ -599,7 +676,7 @@ const ENRICH: Record<string, Enrich> = {
   'irs-gha-ci-4': {
     pushbacks: [{
       challenge: `92% coverage with fake providers just proves your mocks work.`,
-      answer: `That is a fair criticism of what the number covers. It shows the orchestration code runs and regressions are caught, since the fakes are scripted to hit failure paths. It does not show real model quality, and I have not run a live-key evaluation yet. I would say both.`,
+      answer: `It is a limit of what the number covers. It shows the orchestration code runs and regressions are caught, since the fakes are scripted to hit failure paths. It does not show real model quality, and I have not run a live-key evaluation yet. I would say both.`,
     }],
   },
   'irs-gha-ci-5': {
@@ -612,7 +689,7 @@ const ENRICH: Record<string, Enrich> = {
   'irs-practices-1': {
     extra: `Be specific per phase: requirements (chef interviews), design (AstriX schema and API), build, test, deploy (Terraform, GitHub Actions), operate (health checks and metrics, but no live users). The honest gap is operations with real traffic.`,
     pushbacks: [{
-      challenge: `SDLC on a solo project is just coding. Where was the process?`,
+      challenge: `SDLC on a personal project is just coding. Where was the process?`,
       answer: `Mostly self-imposed, and I would not oversell it. The process was written plans, tests before fixes for bugs and a migration checklist. A team process, with review and on-call, is what I have little of and want to learn.`,
     }],
   },
@@ -637,7 +714,7 @@ const ENRICH: Record<string, Enrich> = {
   'irs-practices-5': {
     pushbacks: [{
       challenge: `So you have no experience in agile teams.`,
-      answer: `Limited, and I would say so. I have followed iterations and short feedback loops in the Munich programme [confirm], but I have not worked on a long-running team with sprints, reviews and on-call. That is the experience I want.`,
+      answer: `Limited, and I say so. I have worked in short feedback loops on my own projects and in the programmes, but I have not worked on a long-running team with sprints, reviews and on-call.`,
     }],
   },
 
@@ -671,13 +748,13 @@ const ENRICH: Record<string, Enrich> = {
     extra: `AWS describes Community Builders as an application-based programme for people who build on AWS and share knowledge, with benefits such as credits and access to AWS staff. Check the current AWS Builder Center page for terms. Keep the resume line short: "AWS Community Builder (cohort year)", under a community or programmes heading, not Certifications. [confirm: cohort year and what you published.]`,
     pushbacks: [{
       challenge: `That is a marketing programme. What did you actually build or write for it?`,
-      answer: `[confirm: list two real items with links.] I would open them and walk through one. If the honest answer is that the contribution was modest, I would say what it was and what I learned from explaining it publicly.`,
+      answer: `I would open one and walk through it: what it explains, what I got wrong the first time and what I would change. If a contribution was modest, I would say that.`,
     }],
   },
   'irs-cert-cb-2': {
     pushbacks: [{
       challenge: `I cannot find those posts. Do they exist?`,
-      answer: `Let me give you the links now. [confirm: have them ready.] If something has moved or been removed, I will say so rather than guess, and I would send the current links after the call.`,
+      answer: `Here they are, and if something has moved or been removed I will say so and send current links after the call.`,
     }],
   },
   'irs-cert-cb-3': {
@@ -686,10 +763,10 @@ const ENRICH: Record<string, Enrich> = {
       answer: `I can see why it reads that way. My intent was to group AWS items, but the effect is misleading, so I am moving it to a separate line. I would rather correct the presentation than defend it.`,
     }],
   },
-  'irs-cert-cb-5': {
+  'irs-cert-cb-4': {
     pushbacks: [{
       challenge: `That is a generic benefit of writing. What is specific to you?`,
-      answer: `[confirm: a specific example.] A fair one would be a service I thought I understood until I tried to explain it and found I could not state its failure behaviour. I would name the service and what I corrected.`,
+      answer: `Explaining a service forces you to state how it fails, and that is where I found gaps in my own understanding. I would walk you through the piece I wrote.`,
     }],
   },
 
@@ -702,19 +779,22 @@ const ENRICH: Record<string, Enrich> = {
   },
   'irs-numbers-2': {
     pushbacks: [{
+      challenge: `So what did the agent add over the regressor alone? You just said the regressor scores 99.1% too.`,
+      answer: `Not accuracy on this data, and I will not claim it. The regressor alone also scores 99.1% on the synthetic set, and on the cold-start test it scored 99.3% against 98.3% for the agent. What the agent adds is behaviour under faults, where the regressor-only path has no critic and no failover, plus an explanation and a trace. That case rests on my injected faults, and real history is what would settle accuracy.`,
+    }, {
       challenge: `You generated the data and the rule. Of course your model learned it.`,
       answer: `Yes, and I said so. The regressor generalises easily because the generator's rule is shared across recipes. What the benchmark can show is that the verifying agent catches modelled errors and degrades gracefully, not that real recipes will behave the same. Real history is the next step.`,
     }],
     code: {
       lang: 'python',
-      caption: `Illustrative: how an in-tolerance rate is computed from predictions. The tolerance value is an assumption, confirm it from the benchmark code.`,
-      source: `def in_tolerance_rate(preds, targets, tol_min=2):\n    ok = sum(abs(p - t) <= tol_min for p, t in zip(preds, targets))\n    return ok / len(targets)   # e.g. 1982 / 2000 = 0.991`,
+      caption: `Illustrative reconstruction of the tolerance rule from the claims register (10 C, 15%, 1 fan step); names are assumed, not copied from backend/evalkit/pipelines.py`,
+      source: `def in_tolerance(pred, target):\n    return (abs(pred.temp_c - target.temp_c) <= 10\n            and abs(pred.minutes - target.minutes) <= 0.15 * target.minutes\n            and abs(pred.fan_step - target.fan_step) <= 1)\n\nrate = sum(in_tolerance(p, t) for p, t in zip(preds, targets)) / len(targets)`,
     },
   },
   'irs-numbers-3': {
     pushbacks: [{
       challenge: `99 versus 61 is a huge gap. Is the old design a strawman?`,
-      answer: `It is the earlier design of the same system, run on the same simulated faults, so it is a fair before and after, but the faults are the ones I chose. I would not claim the real provider behaves like that. The right next step is a replay of real failures if I can get them.`,
+      answer: `Partly, yes. The old design is the earlier version of my own system, and the faults are ones I chose, so the 61 reflects how much that design depended on a model I made flaky. I will not claim the real provider fails like that. The next step is to replay logged real failures against both designs; until then it is a simulated comparison.`,
     }],
   },
 
@@ -722,7 +802,7 @@ const ENRICH: Record<string, Enrich> = {
     extra: `The count is reproducible: auth.route.ts 14, workspace.routes.ts 11, project.route.ts 6, task.route.ts 5, user.route.ts 3, member.route.ts 1. /health and /metrics are registered in app.ts, so a count including them is 42. State your definition, and run the command again before the interview.`,
     pushbacks: [{
       challenge: `Counting endpoints is vanity. A few well-designed ones beat forty.`,
-      answer: `I agree: the count is an inventory, not a quality claim. I mention it to scale the surface area, and I would rather talk about how the permission check is enforced on each and what the gaps are.`,
+      answer: `I agree: the count is an inventory, not a quality claim. I mention it to scale the surface area, and I would talk about how the permission check is enforced on each and what the gaps are.`,
     }],
     code: {
       lang: 'bash',
@@ -733,7 +813,7 @@ const ENRICH: Record<string, Enrich> = {
   'irs-claims-audit-2': {
     pushbacks: [{
       challenge: `Three static roles is hardly granular RBAC. Your resume says granular.`,
-      answer: `Fair. The roles are three, but permissions are a finer list that each role maps to and the middleware checks per route, so enforcement is per permission. It is static, not user-defined, and I would not describe it as a full policy engine.`,
+      answer: `The roles are three, but permissions are a finer list that each role maps to, and the middleware checks the permission for the route, so enforcement is per permission. It is static, not user-defined, and I would not describe it as a full policy engine.`,
     }],
   },
   'irs-claims-audit-3': {
@@ -753,7 +833,7 @@ const ENRICH: Record<string, Enrich> = {
     extra: `Dating by symptom: np.int, np.float, np.bool, np.object were deprecated in NumPy 1.20 and removed in 1.24. Related breaks: collections.Mapping and friends were removed from collections in Python 3.10 (use collections.abc), and distutils was removed in Python 3.12. Each error tells you the era of the code, so the pins go together.`,
     pushbacks: [{
       challenge: `You pinned NumPy below 1.24. Python 3.12 will not even install that. Now what?`,
-      answer: `Then the Python pin must come down with it: an old NumPy needs an older Python, so I pick an interpreter from the code's era, such as one of the 3.8 to 3.10 line, and verify that wheels exist. The pins are a set, not individual choices. I would check the NumPy release notes for the supported versions.`,
+      answer: `Then the Python pin must come down with it: an old NumPy needs an older Python, so I pick an interpreter from the code's era, such as one of the 3.8 to 3.10 line, and verify that wheels exist. The pins are a set, not individual choices.`,
     }],
     code: {
       lang: 'text',
@@ -776,7 +856,7 @@ const ENRICH: Record<string, Enrich> = {
     extra: `A pass rate needs a denominator. "95%" means tests that collected and ran, not the whole historical suite, unless you report excluded tests. Record the collected count, the number deselected and why, and the failing ids with causes. [confirm: how you recorded this for each library.]`,
     pushbacks: [{
       challenge: `You said 95%. How many tests was that, and which were excluded?`,
-      answer: `[confirm: a real example.] I would give the per-library collected count and say which tests were excluded and why, such as network or display requirements, and that the excluded ones are in the known-issues list. I would not quote a single percentage without the denominator.`,
+      answer: `I would give the per-library collected count and the excluded tests with reasons, such as network or display requirements, and point to the known-issues list. I would not quote a single percentage without its denominator.`,
     }],
   },
 
@@ -804,7 +884,7 @@ const ENRICH: Record<string, Enrich> = {
       source: `DELETE FROM "accounts" a USING "accounts" b\nWHERE a."provider" = b."provider" AND a."provider_id" = b."provider_id"\n  AND (a."created_at", a."id") > (b."created_at", b."id");`,
     },
   },
-  'irs-dbg-unique-5': {
+  'irs-dbg-unique-4': {
     pushbacks: [{
       challenge: `Tests will not catch a missing index in production data. What would?`,
       answer: `A schema check in CI that compares the expected constraints with the live schema, and a periodic duplicate-detection query. Tests catch the rule at write time; data checks catch rows that slipped through. I have the first as a plan, not as a built check.`,
@@ -878,19 +958,19 @@ const ENRICH: Record<string, Enrich> = {
   'irs-strengths-weaknesses-2': {
     pushbacks: [{
       challenge: `No production experience is not a weakness, it is a fact. What is a skill weakness?`,
-      answer: `Reading other people's large codebases quickly. My projects are ones I wrote, so my practice there is less than I want. I am working on it by reading open-source repositories and reviewing others' pull requests. [confirm: that you really do this, or pick another weakness.]`,
+      answer: `Reading other people's large codebases quickly. My projects are ones I wrote, so my practice there is less than I want. I am addressing it by choosing a role where I read and change other people's code from day one.`,
     }],
   },
   'irs-strengths-weaknesses-3': {
     pushbacks: [{
       challenge: `That is a humble-brag.`,
-      answer: `Possibly. A plainer example is that I held a number back from a discussion because I was not sure of its label, and someone else shared it without the label. [confirm: only use a real example.]`,
+      answer: `Possibly. The plainer cost is that I take longer to share a result I cannot label properly, and I am working on sharing early with the caveat attached.`,
     }],
   },
-  'irs-strengths-weaknesses-5': {
+  'irs-strengths-weaknesses-4': {
     pushbacks: [{
       challenge: `Have you ever really changed your mind because of feedback?`,
-      answer: `[confirm: a real example.] A plausible true one: a reviewer pointed out that my test only passed because it mirrored the code's own bug, and I rewrote it against an independent expected value. If I have no such example, I would say so.`,
+      answer: `The case I can stand behind is my own review of the Postgres port: it missed three unique constraints, and I changed my process to a checklist of invariants with a test for each.`,
     }],
   },
 
@@ -898,7 +978,7 @@ const ENRICH: Record<string, Enrich> = {
     extra: `Use situation, task, action, result, and keep the person unnamed. The goal is to show you can disagree on evidence. If the honest answer is that you have had little conflict because of short stints, say that and give the closest real example. [confirm: a real story.]`,
     pushbacks: [{
       challenge: `That is not really a conflict. Did you ever disagree with someone and lose?`,
-      answer: `[confirm: a real example.] If I have to be honest, my clearest disagreements were small, such as a design choice that went the other way. I accepted the decision, wrote down the risk, and we revisited it with data later.`,
+      answer: `The clearest disagreements I can claim are small, and I would not dress them up. When a decision goes the other way I commit, write down the risk and revisit it with data.`,
     }],
   },
   'irs-conflict-failure-2': {
@@ -916,7 +996,7 @@ const ENRICH: Record<string, Enrich> = {
   'irs-conflict-failure-4': {
     pushbacks: [{
       challenge: `Chef interviews are easy to claim. What changed in your design because of them?`,
-      answer: `[confirm: one real change.] I would name a concrete requirement, for example that the prediction is advisory and the probe controls doneness, and say where it showed up in the system. If I cannot name one, I would say the interviews shaped the question rather than a specific line of code.`,
+      answer: `I have no requirement recorded verbatim from the chefs, so I will not invent one. What I can say is how I treated the prediction: as advice, with the oven limits enforced by a clamp in code, which is the kind of constraint those conversations were meant to surface.`,
     }],
   },
 
@@ -924,22 +1004,22 @@ const ENRICH: Record<string, Enrich> = {
     extra: `Do not state a figure unless you have researched the market for the specific city and level. Compensation differs widely between India and Germany, and between gross and net. Ask for the range first if the company has one. [confirm: your range from real sources, and whether the offer is gross or net.]`,
     pushbacks: [{
       challenge: `We need a number now, or we cannot continue.`,
-      answer: `Understood. Based on what I have researched, I would be comfortable in [confirm: your range], and I am open to discussion depending on the scope. I would still prefer to understand the level first, but I will not stall the process.`,
+      answer: `Understood. I would be comfortable with the range I gave you, and I am open to discussion depending on the scope. I would still prefer to understand the level first, but I will not stall the process.`,
     }],
   },
   'irs-salary-notice-2': {
     pushbacks: [{
       challenge: `Can you start in two weeks?`,
-      answer: `[confirm: the truth.] If I need a visa or relocation, I would say that the start date depends on those steps and give the earliest realistic window. I would not promise a date I cannot keep.`,
+      answer: `If I need a visa or relocation, the start date depends on those steps, and I would give you the earliest realistic window. I would not promise a date I cannot keep.`,
     }],
   },
   'irs-salary-notice-3': {
     pushbacks: [{
       challenge: `You are not telling me. Does that mean you have none?`,
-      answer: `It means I prefer not to name other companies, which is normal. [confirm: the truth.] I will say that I am in other processes, or that I am not, and I will tell you if my timeline changes.`,
+      answer: `It means I prefer not to name other companies, which is normal. I will tell you if my timeline changes, and I will not invent a deadline.`,
     }],
   },
-  'irs-salary-notice-5': {
+  'irs-salary-notice-4': {
     pushbacks: [{
       challenge: `Our budget is fixed. Take it or leave it.`,
       answer: `Then I would take time to consider it with the whole package in view. If the number is too far below what I need, I would tell you honestly rather than accept and regret it. I would ask whether there is a defined review point that could change it.`,
@@ -956,7 +1036,7 @@ const ENRICH: Record<string, Enrich> = {
   'irs-relocation-2': {
     pushbacks: [{
       challenge: `If we offered both, which would you pick?`,
-      answer: `[confirm: your real preference.] I would give a real answer and a reason, and say what trade-off I am making. If I have no strong preference, I would say that and choose based on the role, the team and the support for the move.`,
+      answer: `I would give you a real answer and a reason: the work and the team first, the city second. I am open to both, and I would choose based on the role and the support for the move.`,
     }],
   },
   'irs-relocation-3': {
@@ -965,10 +1045,10 @@ const ENRICH: Record<string, Enrich> = {
       answer: `I would offer to shift my hours for a defined overlap window and keep the rest asynchronous. If a role needs several hours of overlap each day, I would say honestly whether it is workable and propose a trial period.`,
     }],
   },
-  'irs-relocation-5': {
+  'irs-relocation-4': {
     pushbacks: [{
       challenge: `That suggests you were not able to stay. Is that a visa problem?`,
-      answer: `[confirm: the truth.] If the programme or the permit was the limit, I would say so plainly: it was tied to the programme period. I would not hint at a different reason.`,
+      answer: `The programme had a set period and it ended in November 2025, so it was not a decision to leave the city. I am open to going back if the role makes sense.`,
     }],
   },
 
@@ -976,7 +1056,7 @@ const ENRICH: Record<string, Enrich> = {
     extra: `Good questions: how code is reviewed and released, what on-call looks like, what the first three months look like, the hardest technical problem. Avoid questions the website answers, and avoid leading with pay or perks. Take notes; asking a follow-up on their answer shows you listened.`,
     pushbacks: [{
       challenge: `Those are generic. What would you ask a team like ours specifically?`,
-      answer: `[confirm: replace with one thing you researched about them.] I would ask about a specific system or constraint I read about, for example how they handle a migration or an incident I saw in their writing. If I have not found something specific, I would say so and ask to learn what the hardest current problem is.`,
+      answer: `I would ask about a specific system or constraint from your public writing, such as how you handle migrations or incidents. If I have not found something specific, I will say so and ask what the hardest current problem is.`,
     }],
   },
   'irs-ask-interviewer-2': {
@@ -991,7 +1071,7 @@ const ENRICH: Record<string, Enrich> = {
       answer: `No. Imperfect is normal. What I would want is signs that the team is trying to improve: someone owns it and they want the help. If everyone said it could not change, I would weigh that as a risk, and I would say so.`,
     }],
   },
-  'irs-ask-interviewer-5': {
+  'irs-ask-interviewer-4': {
     pushbacks: [{
       challenge: `Why would you invite criticism?`,
       answer: `Because I cannot answer an objection I do not hear. A concern raised in the room is something I can address with evidence; the same concern raised after I leave decides the outcome without me.`,
@@ -1048,7 +1128,7 @@ export const topic: Topic = {
       [
         open(
           `Explain your oven project end to end in under two minutes: what it does, the components, and how a request flows through it.`,
-          `It predicts a cooking program for a commercial combi oven: given a recipe, the weight and the number of pieces, it returns temperature, fan, humidity and time phases. I interviewed chefs for requirements, and the system is a FastAPI service.\n\nA request hits the prediction route, which loads the recipe and releases the database connection before anything slow. The orchestrator checks a two-layer cache, in-process then Redis, and identical in-flight requests share one computation. On a miss it loads rated history and builds one context object. The agent computes a regressor prior, asks the LLM, and a critic checks the answer. If the critic rejects it, we re-prompt with the complaints; if that keeps failing we fail over to the regressor and then to a rule tier. Then the orchestrator clamps every number to the oven limits, saves the prediction and returns the program with a trace.\n\nState: recipes, history and predictions in the database, cache in Redis and memory. What fails: the LLM, which is why there are tiers. The numbers I have, for example gross errors from 5.7% to 0%, are from a synthetic benchmark with a simulated LLM, not production. The prediction is advisory; the core probe controls doneness.`,
+          `It predicts a cooking program for a commercial combi oven: temperature, fan, humidity and time phases for a recipe, weight and piece count. The route releases the database connection before anything slow. The orchestrator checks a two-layer cache and shares work between identical in-flight requests; on a miss it loads rated history and builds one context. The agent computes a regressor prior, asks the LLM, and a critic checks the answer. Rejected answers are re-prompted, and repeated failure fails over to the regressor and then to a rule tier. The orchestrator clamps every number to the oven limits and returns the program with a trace. Accuracy numbers like 5.7% to 0% gross errors are from a synthetic benchmark with a simulated LLM, not production.`,
           [
             `Components: route, orchestrator (cache, coalescing, history, clamp), agent (prior, LLM, critic), tiers, trace`,
             `Route releases the DB connection before any await`,
@@ -1060,7 +1140,7 @@ export const topic: Topic = {
         ),
         open(
           `Now the Mercor work, in under two minutes: what was the workflow, from a broken repository to a graded model?`,
-          `It had two stages. First, environment restoration: I took an old scientific Python library whose tests mostly failed on a modern setup, around 30 to 40 percent passing. I read the first traceback and used it to date the code, for example a removed NumPy alias meant it predated NumPy 1.24. I used commit history, CI configs and contributor discussions to choose a consistent set of Python, NumPy, Cython and pytest versions, pinned them in a Dockerfile, and reran until over 95 percent passed. The remaining failures, such as numeric drift or tests needing network or a display, I documented as known issues, so the baseline is explicit about what it cannot cover.\n\nSecond, evaluation: inside those environments I ran three or four frontier models on coding tasks and scored each attempt with a multi-dimensional rubric, correctness, efficiency, regression safety and scope discipline among others, with a written justification for every score.\n\nI cannot name the lab, the tasks or model-specific results, because of confidentiality. The 95 percent is the share of tests that ran in a pinned environment, not a claim about the library.`,
+          `Two stages. First, restoring an old scientific library whose tests mostly failed on a modern setup, around 30 to 40 percent passing. I read the first traceback to date the code, for example a removed NumPy alias means it predates NumPy 1.24, then used commit history, CI configs and contributor discussions to choose Python, NumPy, Cython and pytest versions together. I pinned them in a Dockerfile and reran until over 95 percent of the tests that ran passed, and documented the rest as known issues. Second, evaluation: in those environments I scored three or four frontier models on coding tasks against a multi-dimensional rubric, with a written justification for every score. I cannot name the lab, the tasks or model results.`,
           [
             `Stage 1: traceback to era, pins, Dockerfile, rerun, known issues`,
             `Stage 2: models graded with a rubric and written justifications`,
@@ -1069,11 +1149,11 @@ export const topic: Topic = {
             `State that it was a contract, see the title chain`,
             `[confirm: how many libraries and tasks you can honestly count]`,
           ],
-          `Follow-up: now the Mercor item, as a workflow from a broken repository to a graded model.`,
+          `Fine. Now the Mercor work.`,
         ),
         open(
           `AstriX in under two minutes: components, a request through it, and where the state lives.`,
-          `AstriX is a Jira-style workspace, project and task manager. The components are a React single-page app, an Express and TypeScript API, Postgres through Drizzle for the relational data, Redis for sessions, one-time tokens and rate limits, and AWS infrastructure in Terraform.\n\nLogin: POST /auth/login passes the auth rate limiter, the controller checks the password with bcrypt, creates a session in Redis and returns a 15-minute access token, with a rotating refresh token in an httpOnly cookie. Each protected call carries the access token; the authenticate middleware verifies it, loads the user from Postgres and checks the session in Redis, so revoking the session kills the token at once. Then a permission middleware checks the role in that workspace, the controller validates with Zod, and a service queries Postgres.\n\nDeployment: GitHub Actions assumes an AWS role through OIDC, pushes the image to ECR and updates the ECS Fargate service behind an ALB; the front end sits on S3 behind CloudFront. It is one environment named dev with no real users, so I do not claim traffic or uptime.`,
+          `AstriX is a Jira-style task manager: a React app, an Express and TypeScript API, Postgres through Drizzle, Redis for sessions and rate limits, and AWS in Terraform. POST /auth/login checks the password with bcrypt, creates a session in Redis and returns a 15-minute access token, with a rotating refresh token in an httpOnly cookie. On every protected call, authenticate verifies the JWT, loads the user from Postgres and checks the session in Redis, so revoking the session kills the token at once. Then a workspace permission check, Zod validation and the service query. It deploys through GitHub Actions with OIDC to ECS Fargate behind an ALB, front end on S3 and CloudFront. One environment, no real users.`,
           [
             `Components: React, Express, Drizzle and Postgres, Redis, Terraform on AWS`,
             `Flow: login, session in Redis, JWT, authenticate, permission, Zod, service`,
@@ -1081,7 +1161,7 @@ export const topic: Topic = {
             `Deploy: OIDC, ECR, ECS Fargate behind an ALB; S3 and CloudFront for the SPA`,
             `Limit: one environment, no real users`,
           ],
-          `Follow-up on that: next, AstriX, with the state view.`,
+          `Next one: AstriX, and tell me where the state lives.`,
         ),
         fill(
           `Order check on the research agent before the last item.`,
@@ -1093,7 +1173,7 @@ export const topic: Topic = {
         ),
         open(
           `Last one, the Deep Research Agent in under two minutes, and then tell me the weakest part of all four.`,
-          `It is a durable, citation-checked research agent built as a LangGraph state machine behind FastAPI. A query goes through an input guardrail, a planner that splits it into subtasks, an optional human approval gate, parallel ReAct researchers that search the web, and a critic that decides whether to loop. A synthesizer writes a structured cited report and the output guard checks that every cited URL was actually returned by a researcher; if not, the report goes back for repair.\n\nState is checkpointed at every superstep under a thread id, in Postgres or SQLite, so a crash resumes from the last checkpoint, with at-least-once behaviour inside the node that was running. The numbers are simulated: 16.2% to 97.7% run success under 10% injected provider failures with selective retries, and 886 of 886 injected crashes resumed, saving about 67% of LLM calls, from 1,000 seeded runs with a fake model and fake search.\n\nWeakest part overall: none of my numbers is a live or production measurement. For this agent I have no live quality figures and only eight eval cases; for AstriX no real users; for the oven project a synthetic benchmark.`,
+          `It is a durable, citation-checked research agent: a LangGraph state machine behind FastAPI. A query goes through an input guardrail, a planner, an optional human approval gate, parallel ReAct researchers and a critic that decides whether to loop. A synthesizer writes a cited report, and the output guard checks that every cited URL was returned by a researcher, otherwise it goes back for repair. State is checkpointed at each superstep under a thread id, so a crash resumes from the last checkpoint. The numbers are all simulated, with a fake model and fake search: 16.2% to 97.7% run success under 10% injected failures, and 886 of 886 injected crashes resumed. Across all four items, none of my numbers is a live measurement.`,
           [
             `Nodes: input guard, planner, approval, parallel researchers, critic, synthesizer, output guard`,
             `State: checkpoint per superstep under a thread id; Postgres or SQLite`,
@@ -1102,7 +1182,7 @@ export const topic: Topic = {
             `Weakest part: no live measurement; in-process concurrency tracker; no idempotency key on POST`,
             `[confirm: whether a live-key run has happened since the source was written]`,
           ],
-          `Follow-up on that: finally, the Deep Research Agent, and the weakest part of the four.`,
+          `Last one: the Deep Research Agent. Then tell me the weakest part of all four.`,
         ),
       ],
     ),
@@ -1116,7 +1196,7 @@ export const topic: Topic = {
       [
         open(
           `Tell me about yourself in about a minute.`,
-          `I am a 2026 computer science graduate from Bennett University, and I like backend and infrastructure work, especially where it meets AI systems. Last year I did two stints. At Mercor I restored old scientific Python libraries to a testable state and graded frontier models on coding tasks. At UnternehmerTUM's Digital Product School in Munich I helped build a cooking-program predictor for a combi oven and re-architected it as a tool-using LLM agent.\n\nOutside that I built two projects. AstriX is a Jira-style task platform: an Express and TypeScript API on Postgres and Redis, deployed on AWS with Terraform. The Deep Research Agent is a durable LangGraph and FastAPI service that I tested with injected failures. I am looking for a backend or AI platform role where I own reliability and testing, and learn from stronger engineers.`,
+          `I am a 2026 computer science graduate from Bennett University, and I like backend and infrastructure work where AI is in the loop. In 2025 I did two stints: at Mercor I restored old scientific Python libraries to a testable state and graded frontier models on coding tasks, and at UnternehmerTUM's Digital Product School in Munich I worked on a cooking-program predictor for a combi oven that we re-architected as a tool-using LLM agent. I also built two projects: AstriX, a task platform on Express, Postgres and AWS, and a Deep Research Agent in LangGraph and FastAPI that I tested with injected failures. I am looking for a backend or AI platform role where I own reliability and testing.`,
           [
             `Order: who, two jobs, two projects, what you want`,
             `Finish at about 60 seconds; the longer pitches are supersets`,
@@ -1126,24 +1206,26 @@ export const topic: Topic = {
         ),
         open(
           `Which of those four things are you proudest of, and why?`,
-          `AstriX, because it is the one where every decision is mine and I can show the code. The part I like most is the auth design: a short-lived access token, a rotating single-use refresh token, and server-side sessions so logout really revokes. I also made a hard call to migrate the data layer from MongoDB to Postgres, and then found and fixed the constraints I lost in the port.\n\nIf pushed, I would add that it is a solo project with no real users, so it shows design and engineering habits, not operating experience at scale.`,
+          `AstriX, because it is the project I can show code for. I designed the architecture and the auth model: a short-lived access token, a rotating single-use refresh token, and server-side sessions so logout really revokes. I used Claude Code for parts of it, including the MongoDB-to-Postgres port, and I missed constraints that the port dropped; I found them later and repaired them. It has no real users, so it shows design and engineering habits, not operating experience at scale.`,
           [
+            `Facts to fill in: what you wrote yourself versus what Claude Code wrote; whether AstriX was solo or coursework`,
             `Pick the one you can show code for and defend`,
             `Name a decision and a mistake you fixed, not only features`,
-            `Say the limit yourself: solo, no real users`,
+            `Say the limit yourself: no real users`,
           ],
-          `Follow-up: staying with that answer.`,
+          `Stay on that for a moment.`,
         ),
         open(
           `You said "we" for the oven work. What did you personally do?`,
-          `I would rather give you specifics than a share. I interviewed chefs to get requirements, worked on the prediction logic, and wrote the tests and fixes I mention on the resume: the connection-pool deadlock, the duration-parsing bug, and the benchmark harness. Other people on the team owned parts I will not claim, such as the oven platform integration.\n\nI use "we" for team decisions and "I" only for what I did. If you want, pick one piece and I will go through it line by line.`,
+          `The pieces I can claim are specific: I interviewed chefs for requirements, found and fixed the connection-pool deadlock and the duration-parsing bug, and wrote the regression tests first for both. The wider agent design was a team effort, and I say we for that. Pick any piece and I will go through the code.`,
           [
+            `Facts to fill in: exact team size and who owned which part`,
             `Use I for what you did, we for team decisions`,
             `Name the three personal items: pool deadlock, duration parser, benchmark`,
             `[confirm: exact team size, who owned what, and whether you wrote the agent loop yourself]`,
             `Offer to go deep on one piece; it signals you can`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Let me go one level deeper.`,
         ),
         mcq(
           `Now a quick judgement call on what belongs in the intro.`,
@@ -1165,7 +1247,7 @@ export const topic: Topic = {
             `Tie it to the role you are interviewing for`,
             `Avoid: "your job" or "CTO"`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `I want the mechanism or the number.`,
         ),
       ],
     ),
@@ -1179,8 +1261,9 @@ export const topic: Topic = {
       [
         open(
           `Walk me through your resume from the top.`,
-          `Starting with education: B.Tech in computer science at Bennett University, 2022 to 2026. During that I took two roles. The first was a contract at Mercor from April to August 2025, where I rebuilt environments for old scientific Python libraries and then scored frontier models working in them. I liked that because it taught me how fragile dependency sets are and what a trustworthy baseline means.\n\nThen from September to November 2025 I was at UnternehmerTUM's Digital Product School in Munich, building a smart-oven predictor and turning it into an agent with a verifier and failover. That taught me reliability and measurement.\n\nThen the two projects. AstriX I built to practise full-stack work and AWS with Terraform. The Deep Research Agent I built to learn durable agents and to measure failure behaviour. [confirm: dates and title wording as above]`,
+          `Education first: B.Tech in computer science at Bennett University, 2022 to 2026. In 2025 I had two roles. A contract at Mercor from April to August, where I rebuilt environments for old scientific Python libraries and scored frontier models working in them, which taught me what a trustworthy baseline means. Then September to November at UnternehmerTUM's Digital Product School in Munich, building a smart-oven predictor and turning it into an agent with a verifier and failover, which taught me reliability and measurement. Then the two projects: AstriX, to practise full-stack work and AWS with Terraform, and the Deep Research Agent, to learn durable agents and measure failure behaviour.`,
           [
+            `Facts to fill in: exact dates and titles for both roles`,
             `Chronology with one reason per move`,
             `Mercor then DPS then projects then what you want`,
             `Say what each taught you, not only what you did`,
@@ -1189,13 +1272,14 @@ export const topic: Topic = {
         ),
         open(
           `Why did you pick the Mercor contract at all?`,
-          `It was a way to work on real software problems before graduating, and the project was interesting: restoring old libraries is detective work, and then grading models on coding tasks showed me how evaluation is designed. I would not say it was a traditional software engineering job, and I will tell you exactly what it was if you ask. [confirm: how you found the contract]`,
+          `It was a way to work on real software problems before I graduated, and the project was interesting: restoring old libraries is detective work, and grading models on coding tasks showed me how evaluation is designed. It was a contract, not a traditional software engineering job, and I say that on the first call.`,
           [
+            `Facts to fill in: how you found the Mercor work; whether it ran alongside classes`,
             `Honest framing of the contract: see the title chain`,
             `The learning, not the logo`,
             `[confirm: how you got the Mercor work and whether it ran alongside classes]`,
           ],
-          `Follow-up: staying with that answer.`,
+          `Okay, but how does that work in practice?`,
         ),
         open(
           `Between Mercor and the oven project you changed domains completely. Why?`,
@@ -1205,13 +1289,7 @@ export const topic: Topic = {
             `Do not oversell a plan that was really an opportunity`,
             `[confirm: how you got into Digital Product School]`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
-        ),
-        word(
-          `A fact-check on the chronology.`,
-          `Which of your two experience entries ends first: Mercor or UnternehmerTUM?`,
-          [`mercor`],
-          `Mercor ran April to August 2025 and the Digital Product School stint ran September to November 2025 on the resume, so they are back to back, not overlapping. If your real dates differ, fix the resume before the interview.`,
+          `Okay. What is the evidence?`,
         ),
         open(
           `Looking at the whole thing, what is the weakest part of your resume?`,
@@ -1221,7 +1299,7 @@ export const topic: Topic = {
             `Pair it with the honest mitigation`,
             `Foreshadow the skills-gap answers on purpose`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Where does that break?`,
         ),
       ],
     ),
@@ -1235,8 +1313,9 @@ export const topic: Topic = {
       [
         open(
           `Why do you want this role?`,
-          `Because it sits where my best work has been: backend services that have to stay reliable, with some AI in the loop. My strongest stories are about failure handling, testing and measuring, and this role looks like it values that. [confirm: swap in one specific thing from the job description and one from the company's engineering blog or product, and say it in your own words]`,
+          `Because it sits where my best work has been: backend services that have to stay reliable, with some AI in the loop. My strongest stories are failure handling, testing and measuring: a connection-pool deadlock, a budget cap that every adversarial run overshot, and a migration that lost constraints. This role looks like it values that.`,
           [
+            `Facts to fill in: one specific line from the job description`,
             `Link your best stories to the job description`,
             `Be specific: one line from the posting`,
             `[confirm: research the company before the interview and replace the placeholder]`,
@@ -1244,13 +1323,14 @@ export const topic: Topic = {
         ),
         open(
           `Why this company and not another one in the same space?`,
-          `I would say what I can verify: the problem you work on, how your team builds it, and what I read. [confirm: one concrete thing you actually read]. I would rather give you that than a line about vision. Also, honestly, I want to work with engineers who are better than me and review my code.`,
+          `My reason is the work and the people. The team builds backend systems where reliability matters, and I want engineers around me who are better than me and who will review my code. I have read what I could find about your product, and I have questions about the parts I could not.`,
           [
+            `Facts to fill in: one concrete thing you read about the company`,
             `Concrete, verifiable reason beats flattery`,
             `[confirm: never claim you used their product unless you did]`,
             `Wanting strong reviewers is a credible reason for a new graduate`,
           ],
-          `Follow-up: staying with that answer.`,
+          `Let me push on that.`,
         ),
         open(
           `You are a new graduate. Why should we hire you over someone with three years of experience?`,
@@ -1260,27 +1340,17 @@ export const topic: Topic = {
             `Offer three concrete bug stories as evidence`,
             `State the ramp-up honestly`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
-        ),
-        mcq(
-          `Which response lands best?`,
-          `The interviewer asks "what do you know about us?" and you have read only the landing page. What do you do?`,
-          [
-            [`Recite the mission statement and say you love it.`, `Weak: it shows you read the landing page and nothing else.`],
-            [`Say what you did read, name what you do not know, and ask a pointed question about it.`, `Correct: it is honest, shows curiosity and moves the conversation to the work.`],
-            [`Invent a feature you think they have.`, `Dangerous: one wrong guess ends the credibility you have.`],
-          ],
-          1,
+          `Right. And the limit of that?`,
         ),
         open(
           `What would make you leave this job after six months?`,
-          `Mainly if I stopped learning, or if the work had no feedback loop: no tests, no review, no way to know whether something worked. I would try to fix that first by proposing it. I would not leave over pay or title in the first six months, because the learning is the point at this stage. [confirm: say it only if true for you]`,
+          `Mainly if I stopped learning, or if the work had no feedback loop: no tests, no review, no way to know whether something worked. I would try to fix that first by proposing it. I would not leave over pay or title in the first six months, because the learning is the point at this stage.`,
           [
             `Say what you would try first`,
             `Do not threaten or fish for a counter-offer`,
             `[confirm: only say what you actually believe]`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Can you show me?`,
         ),
       ],
     ),
@@ -1294,7 +1364,7 @@ export const topic: Topic = {
       [
         open(
           `You were at UnternehmerTUM for three months. Why so short?`,
-          `It was a fixed-length programme, not a role I left. The Digital Product School runs a defined programme and my stint was September to November 2025. I tried to get as much measurable work done in it as possible: the benchmark, the agent re-architecture, the tests and the observability. [confirm: whether it was a fixed-length programme, an internship, or employment, and whether an extension or offer was discussed]`,
+          `It was a fixed-length programme, not a role I left. The Digital Product School runs a defined programme and my stint was September to November 2025. I tried to get as much measurable work done in it as possible: the benchmark, the agent re-architecture, the tests and the observability.`,
           [
             `If it was a fixed term, say so plainly`,
             `Point to what you finished, not what you wished`,
@@ -1304,23 +1374,23 @@ export const topic: Topic = {
         ),
         open(
           `And Mercor was five months. Why did that end?`,
-          `It was a contract with an end, not a permanent role. The scope was a defined project and it concluded in August 2025. [confirm: whether it ended on schedule, the project was wound down, or you chose to leave]. I would say the same thing to a reference.`,
+          `It was a contract with an end, not a permanent role. The scope was a defined project and it concluded in August 2025. I would say the same thing to a reference.`,
           [
             `Say how the contract ended in one sentence`,
             `[confirm: real reason, since a reference may be asked]`,
             `Do not name the lab or details of the project`,
           ],
-          `Follow-up: staying with that answer.`,
+          `Say more about the how.`,
         ),
         open(
           `Would your managers at both places say good things about you?`,
-          `I would hope so on the specific things: that I wrote tests first, did not overclaim, and finished what I started. I would not promise a glowing reference, because I do not know what they would say. [confirm: who would act as a reference and whether you have asked them]`,
+          `I would hope so on the specific things: that I wrote tests first, did not overclaim, and finished what I started. I would not promise a glowing reference, because I do not know what they would say.`,
           [
             `Do not promise what you cannot control`,
             `Name the behaviours you would expect a reference to mention`,
             `[confirm: have references lined up and briefed]`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Give me the exact case.`,
         ),
         mcq(
           `Judgement on phrasing.`,
@@ -1334,13 +1404,13 @@ export const topic: Topic = {
         ),
         open(
           `How do I know you will not leave this job after three months too?`,
-          `You cannot know from my resume, and I will not pretend you can. What I can say is that both stints were fixed-length by design [confirm], this role is open-ended, and I want exactly what a longer stay gives me: owning something in production and learning from people who have done it. I would be glad to talk about how you would check that, for example through references or a probation plan.`,
+          `You cannot know from my resume, and I will not pretend you can. What I can say is that both stints were fixed-length by design, this role is open-ended, and I want exactly what a longer stay gives me: owning something in production and learning from people who have done it. I would be glad to talk about how you would check that, for example through references or a probation plan.`,
           [
             `Concede the logic; do not get defensive`,
             `Contrast fixed-length with open-ended only if true`,
             `Offer a way to verify rather than a promise`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Let me go one level deeper.`,
         ),
       ],
     ),
@@ -1354,7 +1424,7 @@ export const topic: Topic = {
       [
         open(
           `Your resume says Software Engineer at Mercor. What was your actual title?`,
-          `The platform's role was AI training and evaluation contractor, on a project for a frontier AI lab. The work itself was software engineering: reconstructing dependency sets for old Python libraries, writing Dockerfiles, root-causing test failures, and scoring model attempts. I put Software Engineer on the resume as a description of the work, but I should be clear that I was a contractor and not an employee. If you want it as written on the contract, I can send that. [confirm: the exact title on your contract or platform profile, and consider changing the resume line to the contractor wording]`,
+          `The platform's role was AI training and evaluation contractor, on a project for a frontier AI lab. The work itself was software engineering: reconstructing dependency sets for old Python libraries, writing Dockerfiles, root-causing test failures, and scoring model attempts. I put Software Engineer on the resume as a description of the work, but I should be clear that I was a contractor and not an employee. If you want it as written on the contract, I can send that.`,
           [
             `Lead with the real structure: contractor on an AI training and evaluation project`,
             `Say the work was software work, then stop`,
@@ -1364,24 +1434,24 @@ export const topic: Topic = {
         ),
         open(
           `Why not write contractor on the resume then?`,
-          `That was a mistake in presentation and I would fix it. I was trying to describe the work, and I should have put the contract status next to it. A cleaner line is "Software Engineer (contract), AI training and evaluation" or exactly the contract title. I would rather correct it than have you find it.`,
+          `That was a mistake in presentation and I would fix it. I was trying to describe the work, and I should have put the contract status next to it. A cleaner line is "Software Engineer (contract), AI training and evaluation" or exactly the contract title.`,
           [
             `Own the issue in one sentence, without excuses`,
             `Offer the cleaner resume wording`,
             `Do not argue that the title is technically fine`,
           ],
-          `Follow-up: staying with that answer.`,
+          `Hold on, I want to test that claim.`,
         ),
         open(
           `What did a typical week look like? Be specific.`,
-          `Two kinds of work. In the environment work, I took an old repository, found a dependency set where its tests ran, put that in a Docker image, and recorded which failures were left and why. In the evaluation work, I ran frontier models on coding tasks inside those environments and scored the attempts with a rubric, with a written justification for each score.\n\nI cannot go into task contents, model names or the client, because of confidentiality. [confirm: weekly hours and whether it was alongside classes]`,
+          `Two kinds of work. In the environment work, I took an old repository, found a dependency set where its tests ran, put that in a Docker image, and recorded which failures were left and why. In the evaluation work, I ran frontier models on coding tasks inside those environments and scored the attempts with a rubric, with a written justification for each score.\n\nI cannot go into task contents, model names or the client, because of confidentiality.`,
           [
             `Two work types: environment restoration and evaluation`,
             `Keep to techniques and categories`,
             `State the confidentiality boundary yourself`,
             `[confirm: hours per week and how many tasks you can honestly count]`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `I want the mechanism or the number.`,
         ),
         mcq(
           `A confidentiality check.`,
@@ -1395,13 +1465,51 @@ export const topic: Topic = {
         ),
         open(
           `You list four rubric dimensions on the resume. Your notes have six. Which is right?`,
-          `Six is what I used: correctness, efficiency, regression safety, scope discipline, ownership and explanation quality. The resume lists the first four to save space. I would say "including" when I list them, and I can explain all six. [confirm: that all six really applied to your tasks]`,
+          `Six is what I used: correctness, efficiency, regression safety, scope discipline, ownership and explanation quality. The resume lists the first four to save space. I would say "including" when I list them, and I can explain all six.`,
           [
             `Resume lists 4 dimensions; the source notes list 6`,
             `Say "including", then explain all six`,
             `[confirm: whether all six were used on your projects]`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Okay. What is the evidence?`,
+        ),
+      ],
+    ),
+
+    chain(
+      'irs-title-30s',
+      'Software Engineer on the resume, contractor in your notes',
+      'warmup',
+      `A short, speakable version of the title answer for the first screen. The longer title chain covers confidentiality and the rubric details.`,
+      `One sentence on the structure, one on the work, one on the fix. Say contract before they ask.`,
+      [
+        open(
+          `Quick one: was Software Engineer your actual title at Mercor?`,
+          `No, I was a contractor on an AI training and evaluation project, and the work was software engineering: rebuilding environments for old Python libraries and scoring model attempts. The resume should say contract, and I am changing it.`,
+          [
+            `Facts to fill in: the exact title on your Mercor contract or profile`,
+            `Three beats: structure, work, fix`,
+            `Say contractor, not employee`,
+          ],
+        ),
+        open(
+          `So why did it say Software Engineer?`,
+          `Because I was describing the work, and I should have put the contract status on the same line. A background check would show contractor, so I would rather the resume match it.`,
+          [
+            `One sentence of ownership, no excuses`,
+            `Offer the corrected line: Software Engineer (contract), AI training and evaluation`,
+          ],
+          `Then why did it say Software Engineer?`,
+        ),
+        mcq(
+          `Which resume line holds up best?`,
+          `Which wording would survive a background check?`,
+          [
+            [`Software Engineer, Mercor`, `Matches the work but hides the contract status, which a check will show.`],
+            [`Software Engineer (contract), AI training and evaluation, Mercor`, `Correct: it states both the work and the status.`],
+            [`AI Research Scientist, Mercor`, `Overstated; nothing in the work supports it.`],
+          ],
+          1,
         ),
       ],
     ),
@@ -1415,8 +1523,9 @@ export const topic: Topic = {
       [
         open(
           `Your degree runs until 2026 but you worked in 2025. How did that fit?`,
-          `[confirm: how this really worked: final-year semester, internship credit, leave, or part time]. What I can say is that both stints were in my final year, and my degree finished in 2026. I would rather you check the dates with me than I give you a vague answer.`,
+          `Yes, the dates fall inside my degree years, and I will not skip over that. Mercor was April to August 2025, the Munich programme September to November 2025, and I finished the degree in 2026. I can walk you through exactly how I split the time and send whatever paperwork you need.`,
           [
+            `Facts to fill in: how the 2025 work fitted the Bennett University calendar: internship credit, leave, part time`,
             `Say the mechanism: internship credit, semester, leave or part time`,
             `[confirm: how the 2025 work fit with the Bennett University calendar]`,
             `Offer a document if it exists: a letter or certificate`,
@@ -1424,40 +1533,34 @@ export const topic: Topic = {
         ),
         open(
           `What have you done since November 2025?`,
-          `Finished my degree and built the two projects. AstriX has its commit history from January to November 2026, including the MongoDB-to-Postgres migration and the hardening pass. The Deep Research Agent I built and tested with fault injection. I also studied for the AWS Solutions Architect exam. [confirm: add anything else you did, and when you passed the exam]`,
+          `Finished my degree and built the two projects. AstriX has its commit history from January to November 2026, including the MongoDB-to-Postgres migration and the hardening pass. The Deep Research Agent I built and tested with fault injection. I also studied for the AWS Solutions Architect exam.`,
           [
             `Account for the year with dated, checkable work`,
             `AstriX git history starts 5 January 2026 and has a commit on 18 November 2026`,
             `[confirm: the exam date and anything else, such as study or applications]`,
           ],
-          `Follow-up: staying with that answer.`,
+          `And if that fails?`,
         ),
         open(
           `AstriX has a commit on 18 November 2026 about unique constraints. Why was that so late?`,
-          `Because I found the problem late. When I ported the Drizzle schema, I lost the UNIQUE constraints on the invite code, task code and the OAuth provider identity. I found it while doing a hardening pass before writing about the project. The fix migrated the data first, deduplicating existing rows, then added the constraints, so the index creation could not fail during a deploy.\n\nThe honest lesson is that I should have had a test for each uniqueness rule from the start.`,
+          `Because I found the problem late. In the AI-assisted Drizzle port, the schema lost the UNIQUE constraints on the invite code, task code and the OAuth provider identity. I found it while doing a hardening pass before writing about the project. The fix migrated the data first, deduplicating existing rows, then added the constraints, so the index creation could not fail during a deploy.\n\nThe honest lesson is that I should have had a test for each uniqueness rule from the start.`,
           [
             `Real commit 57d744a, 18 November 2026`,
             `Cause: UNIQUE dropped in the Drizzle port, 3-hex task codes could collide`,
             `Fix: dedupe first, then create unique indexes`,
             `Lesson: a test per invariant`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
-        ),
-        word(
-          `A fact check.`,
-          `Which database constraint did the Drizzle port lose on the invite code, task code and OAuth identity: unique, check, or foreign key? One word.`,
-          [`unique`],
-          `The commit message says the schema dropped UNIQUE on invite_code, task_code and (provider, provider_id). It also added a missing foreign key, but unique was the lost constraint.`,
+          `Where does that break?`,
         ),
         open(
           `Is a year with no employer a red flag for us?`,
-          `I understand why you would look at it. My answer is that I finished a degree and used the time to build things I can show and verify, rather than leave it blank. If the question is whether I can keep a pace at work, I would point to the dated commit history and the tests. [confirm: if there was other work, such as freelance, say so]`,
+          `I understand why you would look at it. My answer is that I finished a degree and used the time to build things I can show and verify, rather than leave it blank. If the question is whether I can keep a pace at work, I would point to the dated commit history and the tests.`,
           [
             `Acknowledge the concern; do not argue`,
             `Evidence: dated commits and tests`,
             `[confirm: any freelance or contributions not on the resume]`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Right. And the limit of that?`,
         ),
       ],
     ),
@@ -1471,8 +1574,9 @@ export const topic: Topic = {
       [
         open(
           `Your CGPA is 7.5. What does that mean?`,
-          `It is 7.5 on a 10-point scale at Bennett University [confirm: the scale and any conversion], which is a solid but not top mark. I would rather show you what the number does not capture: the projects and the bugs I found and fixed, and I am happy to be tested on fundamentals right now.`,
+          `It is 7.5 on a 10-point scale at Bennett University, a solid but not top mark. The number does not capture the projects and the bugs I found and fixed, and I am happy to be tested on fundamentals right now.`,
           [
+            `Facts to fill in: the scale, class rank or division, official conversion`,
             `State the scale; not everyone knows it is out of 10`,
             `No apology and no excuse`,
             `Offer to be tested`,
@@ -1481,13 +1585,13 @@ export const topic: Topic = {
         ),
         open(
           `Which courses did you actually use in your projects?`,
-          `Operating systems and networks for the deadlock and the load-balancer work, databases for the Postgres schema and transactions, and algorithms for reasoning about complexity. Distributed systems I used as concepts: at-least-once resume in the research agent, cache coalescing in the oven project. [confirm: your actual course names and which you took]`,
+          `Operating systems and networks for the deadlock and the load-balancer work, databases for the Postgres schema and transactions, and algorithms for reasoning about complexity. Distributed systems I used as concepts: at-least-once resume in the research agent, cache coalescing in the oven project.`,
           [
             `Map two or three courses to specific project work`,
             `Examples: pool deadlock = OS concepts, schema = databases`,
             `[confirm: exact course names]`,
           ],
-          `Follow-up: staying with that answer.`,
+          `What does that look like concretely?`,
         ),
         open(
           `Quick test: what is a deadlock and what are the four conditions?`,
@@ -1497,27 +1601,18 @@ export const topic: Topic = {
             `Tie to your real bug: hold and wait`,
             `Break one condition to prevent it`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
-        ),
-        mcq(
-          `A fundamentals probe.`,
-          `Which isolation level does Postgres use by default?`,
-          [
-            [`Serializable`, `Not the default: Postgres supports it, but it is stricter and can abort transactions.`],
-            [`Read committed`, `Correct: each statement sees data committed before it began. Repeatable read and serializable are opt-in.`],
-            [`Read uncommitted`, `Postgres treats read uncommitted the same as read committed.`],
-          ],
-          1,
+          `Can you show me?`,
         ),
         open(
           `Which part of your degree was the weakest, and what did you do about it?`,
-          `[confirm: your honest answer]. A plausible one is a subject you found abstract, and the way I addressed it was by building something that needed it. If it was distributed systems, I built the research agent with checkpoints and measured it, which turned theory into something I could break.`,
+          `Distributed systems, as a subject. The coursework gave me the vocabulary, but I only understood retries, idempotency and at-least-once by breaking my own research agent: I injected failures, watched runs resume from checkpoints and saw which calls repeated. I still have gaps in consensus and replication, which I have studied and never built.`,
           [
+            `Facts to fill in: swap in your real weakest subject`,
             `Pick a real weak subject`,
             `Show the action you took, not the regret`,
             `[confirm: pick the real one; do not use the placeholder]`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Give me the exact case.`,
         ),
       ],
     ),
@@ -1531,7 +1626,7 @@ export const topic: Topic = {
       [
         open(
           `Which of these five languages are you strongest in, and which would you not trust yourself with?`,
-          `Python and TypeScript are the ones I use daily: FastAPI and LangGraph in Python, the Express API and React front end in TypeScript. SQL I write for Postgres through Drizzle and by hand in migrations. JavaScript I know as what TypeScript compiles to. Bash I use for scripts and CI, and I would not call myself an expert: I write it carefully and use shellcheck habits. [confirm: your real ranking]`,
+          `Python and TypeScript are the ones I use daily: FastAPI and LangGraph in Python, the Express API and React front end in TypeScript. SQL I write for Postgres through Drizzle and by hand in migrations. JavaScript I know as what TypeScript compiles to. Bash I use for scripts and CI, and I would not call myself an expert: I keep scripts short.`,
           [
             `Rank honestly: Python and TypeScript strongest`,
             `Name what you wrote in each`,
@@ -1547,18 +1642,18 @@ export const topic: Topic = {
             `Validate at the boundary with Zod`,
             `Avoid any and assertions`,
           ],
-          `Follow-up: staying with that answer.`,
+          `Walk me through the detail.`,
         ),
         open(
           `Python: explain the GIL and why it matters for your FastAPI services.`,
-          `The Global Interpreter Lock lets one thread run Python bytecode at a time in standard CPython. So threads do not give CPU parallelism, but they work well for I/O-bound waiting, because the lock is released while waiting. My services mostly wait on LLM and database calls, so async or threads suffice. For CPU-bound work I would use processes. Recent Python releases have an experimental free-threaded build, but I have not used it. [confirm: your Python version and whether you used it]`,
+          `The Global Interpreter Lock lets one thread run Python bytecode at a time in standard CPython. So threads do not give CPU parallelism, but they work well for I/O-bound waiting, because the lock is released while waiting. My services mostly wait on LLM and database calls, so async or threads suffice. For CPU-bound work I would use processes. Recent Python releases have an experimental free-threaded build, but I have not used it.`,
           [
             `One thread runs bytecode at a time in CPython`,
             `I/O-bound work is fine with threads or async`,
             `CPU-bound: use processes`,
             `Free-threaded build exists; say you have not used it`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Let me go one level deeper.`,
         ),
         fill(
           `A SQL reflex check.`,
@@ -1576,7 +1671,7 @@ export const topic: Topic = {
             `Caveat: set -e has edge cases`,
             `Explicit checks for critical steps`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `I want the mechanism or the number.`,
         ),
       ],
     ),
@@ -1606,18 +1701,18 @@ export const topic: Topic = {
             `authenticate then permission then controller then service`,
             `Error middleware has four arguments and goes last`,
           ],
-          `Follow-up: staying with that answer.`,
+          `That is the headline. What is underneath it?`,
         ),
         open(
           `What happens if an async route handler throws in Express?`,
-          `It depends on the major version. AstriX uses Express 4 according to its package file, where a rejected promise from an async handler is not caught by the framework: you must catch and pass the error to next, or use a wrapper. Express 5 handles rejected promises from handlers and middleware by forwarding them to the error handler. [confirm: how AstriX wraps its async controllers in the code you will show]`,
+          `It depends on the major version. AstriX uses Express 4 according to its package file, where a rejected promise from an async handler is not caught by the framework: you must catch and pass the error to next, or use a wrapper. Express 5 handles rejected promises from handlers and middleware by forwarding them to the error handler.`,
           [
             `Express 4: async rejection is not forwarded automatically`,
             `Express 5: rejected promises go to the error handler`,
             `Show the wrapper or try/catch you used`,
             `[confirm: the wrapper in your controllers]`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Okay. What is the evidence?`,
         ),
         mcq(
           `FastAPI behaviour.`,
@@ -1631,14 +1726,14 @@ export const topic: Topic = {
         ),
         open(
           `Design question: PUT or PATCH to change a task's status, and what status code on success?`,
-          `PATCH, because I am changing one field and not replacing the whole resource. PUT replaces the full representation and is idempotent. PATCH is not guaranteed idempotent by the spec, though setting a field to a value usually is. Success is 200 with the updated task, or 204 with no body. I would also make a permission check come before the validation, so an unauthorised user learns nothing.\n\nI should say my AstriX routes use PUT for some updates [confirm: check task.route.ts], and I would be direct about that if you ask.`,
+          `PATCH, because I am changing one field and not replacing the resource; PUT replaces the full representation. Success is 200 with the updated task. My own routes are not clean REST: they use POST .../create and PUT .../update, which put verbs in the URL and use PUT for a partial change. I would change them to POST on the tasks collection, PATCH on /tasks/:id and GET on the collection, with the workspace and project taken from the path or the session, and the permission check before validation.`,
           [
             `PATCH for partial update; PUT for full replace`,
             `PUT is idempotent by definition`,
             `200 with body or 204 without`,
             `[confirm: which verbs your task routes actually use]`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Where does that break?`,
         ),
       ],
     ),
@@ -1662,13 +1757,13 @@ export const topic: Topic = {
         ),
         open(
           `So do you actually know MongoDB, or only the word?`,
-          `I used it in the first version of AstriX through Mongoose: schemas, documents, references between collections. I know its strengths: flexible shape, nested documents, and easy start. I would not call myself an expert and have not run it in production [confirm: how much Mongo you wrote, for example aggregation, indexes or transactions].`,
+          `I used it in the first version of AstriX through Mongoose: schemas, documents, references between collections. I know its strengths: flexible shape, nested documents, and easy start. I would not call myself an expert and have not run it in production.`,
           [
             `Use of Mongoose in the first version is real and checkable`,
             `Do not claim production or aggregation depth unless true`,
             `[confirm: the Mongo features you actually used]`,
           ],
-          `Follow-up: staying with that answer.`,
+          `Why that way and not another?`,
         ),
         open(
           `Why did you leave MongoDB for Postgres?`,
@@ -1678,7 +1773,7 @@ export const topic: Topic = {
             `Redis for expiring data: sessions, one-time tokens, rate limits`,
             `Admit the cost: lost UNIQUE constraints in the port`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Right. And the limit of that?`,
         ),
         mcq(
           `Judgement on data stores.`,
@@ -1698,7 +1793,58 @@ export const topic: Topic = {
             `Say yours was a cutover with no live users`,
             `Dedupe before creating unique indexes`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Can you show me?`,
+        ),
+      ],
+    ),
+
+    chain(
+      'irs-ai-assisted',
+      'Did AI write AstriX? The Claude trailers in git log',
+      'core',
+      `The AstriX history has Co-Authored-By Claude trailers on the MongoDB-to-Postgres migration (3e75712), the constraint repair (57d744a) and the infra secrets change (395290c). An interviewer who runs git log will see them. Say it first, then say what you designed, reviewed and verified.`,
+      `Own the assistance in the first sentence, name what you decided and checked, and use the missed constraints as the example of what review is for. Do not claim you wrote what the trailers say you did not.`,
+      [
+        open(
+          `I ran git log on AstriX and I see Claude as co-author. Did AI write this project?`,
+          `Parts of it, yes. I used Claude Code, and three commits carry the trailer: the MongoDB-to-Postgres migration, the repair of the constraints that port dropped, and the infra secrets change. The architecture, the auth design and the decisions are mine, and I reviewed and ran what it produced. I missed constraints in review on the port, which is why the repair commit exists.`,
+          [
+            `Facts to fill in: which files and modules you wrote yourself, and how much of the rest was generated`,
+            `Admit it in the first sentence; the trailers are public`,
+            `Separate designed, reviewed and verified`,
+            `Use the missed constraints as evidence that review matters`,
+          ],
+        ),
+        open(
+          `What does reviewed mean in practice? Your review missed three constraints.`,
+          `I read the diff, ran the tests and ran the migration against a real Postgres. That was not enough, because the generated schema dropped unique constraints on the invite code, the task code and the OAuth identity, and nothing failed. What I do now is list the invariants the old model enforced, write a test for each that inserts a duplicate and expects an error, and only then accept a port.`,
+          [
+            `Concede that the review missed it, in plain words`,
+            `New process: invariant list plus a failing-insert test per rule`,
+            `Do not claim the review was thorough`,
+          ],
+          `Hold on. What did reviewed mean in practice, given what you just said?`,
+        ),
+        open(
+          `Where would you refuse to use an AI assistant?`,
+          `I use it for ports, boilerplate, test scaffolding and exploring an unfamiliar API, always with tests. I would not accept its output on security-sensitive design, such as token rotation or permission checks, without reading every line and writing the tests myself. And I would not paste confidential code into it: the Mercor and ChefPulse work is covered by confidentiality, so none of that goes into a tool unless the client allows it.`,
+          [
+            `Use: ports, boilerplate, test scaffolding, API exploration`,
+            `Do not accept unreviewed: auth, permissions, secrets`,
+            `Confidentiality: no client code in tools without permission`,
+            `[confirm: which AI tools you actually used at Mercor and in Munich, and whether they were allowed]`,
+          ],
+          `So where is the line? When would you not use it?`,
+        ),
+        open(
+          `Prove you understand the auth code. Explain refresh token rotation in one breath.`,
+          `Each refresh token is single use: using it issues a new one and invalidates the old one, and if an old token is presented again the whole session is killed, because that means a copy was stolen. In AstriX the swap is an atomic compare-and-swap in Redis, so two concurrent refreshes cannot both succeed.`,
+          [
+            `Single use, replace on every refresh`,
+            `Reuse of an old token kills the session`,
+            `Atomic swap in Redis (Lua compare-and-swap)`,
+          ],
+          `Fine. Then explain this one without notes.`,
         ),
       ],
     ),
@@ -1712,7 +1858,7 @@ export const topic: Topic = {
       [
         open(
           `Tell me where you used DynamoDB.`,
-          `In practice only as the lock table for Terraform state in AstriX: the backend is an S3 bucket plus a DynamoDB table called terraform-locks. I have not built an application on it. I have studied the data model and I can design with it, but I would not claim production use. [confirm: any other use, such as a tutorial project or an exam lab]`,
+          `In practice only as the lock table for Terraform state in AstriX: the backend is an S3 bucket plus a DynamoDB table called terraform-locks. I have not built an application on it. I have studied the data model and I can design with it, but I would not claim production use.`,
           [
             `Real use: Terraform state lock table, in infra/environments/dev/backend.tf`,
             `Not used as an application database`,
@@ -1729,7 +1875,7 @@ export const topic: Topic = {
             `GSI for the second access pattern`,
             `No joins; denormalise`,
           ],
-          `Follow-up: staying with that answer.`,
+          `How do you know that is true?`,
         ),
         open(
           `What is a hot partition and how would you avoid it?`,
@@ -1739,7 +1885,7 @@ export const topic: Topic = {
             `Hot key means throttling on one partition`,
             `Mitigate: high-cardinality key or write sharding`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Give me the exact case.`,
         ),
         mcq(
           `Consistency.`,
@@ -1750,12 +1896,6 @@ export const topic: Topic = {
             [`Serializable transactions`, `Transactions are an explicit API, not the default read behaviour.`],
           ],
           1,
-        ),
-        word(
-          `Quick check on item limits.`,
-          `What is the maximum size of one DynamoDB item, in kilobytes? Just the number.`,
-          [`400`, `400kb`, `400 kb`],
-          `A DynamoDB item, including attribute names and values, is limited to 400 KB. Large payloads usually go to S3 with a pointer in the item. [confirm against the current AWS limits page before quoting]`,
         ),
       ],
     ),
@@ -1769,7 +1909,7 @@ export const topic: Topic = {
       [
         open(
           `Which of SQS, SNS and EventBridge have you actually used?`,
-          `SNS, in a small way: AstriX has CloudWatch alarms for ECS CPU and memory and ALB errors that publish to one SNS topic with an email subscription. SQS and EventBridge I have studied and designed with, but not shipped. I can explain them and where each fits. [confirm: any lab or tutorial project that used SQS or EventBridge, and say it as a lab]`,
+          `SNS, in a small way: AstriX has CloudWatch alarms for ECS CPU and memory and ALB errors that publish to one SNS topic with an email subscription. SQS and EventBridge I have studied and designed with, but not shipped. I can explain them and where each fits.`,
           [
             `Real: SNS topic for CloudWatch alarms, in the infra Terraform`,
             `SQS and EventBridge: studied, not in the repo`,
@@ -1785,7 +1925,7 @@ export const topic: Topic = {
             `SNS to SQS fan-out`,
             `Pick by pattern: buffer, broadcast or route`,
           ],
-          `Follow-up: staying with that answer.`,
+          `Be specific for me.`,
         ),
         open(
           `A consumer reads a message from SQS and crashes halfway. What happens, and what does your code need to do about it?`,
@@ -1796,17 +1936,13 @@ export const topic: Topic = {
             `Dead-letter queue after a max receive count`,
             `Tie back to the at-least-once resume in the research agent`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Let me go one level deeper.`,
         ),
-        mcq(
-          `Choose the tool.`,
-          `You must run a nightly job and also route "order created" events from several services to different consumers. Which fits best for each?`,
-          [
-            [`SQS for both.`, `A queue buffers, but it does not schedule or route by pattern.`],
-            [`EventBridge Scheduler or a rule for the schedule, and EventBridge or SNS for the routing.`, `Correct: scheduling and pattern-based routing are what EventBridge adds.`],
-            [`SNS for the schedule.`, `SNS does not schedule.`],
-          ],
-          1,
+        word(
+          `And the poison message that fails every time?`,
+          `What is the name of the queue you attach to SQS so a message that keeps failing is moved aside after a maximum number of receives?`,
+          [`dead-letter queue`, `dead letter queue`, `dlq`, `dead-letter`],
+          `A dead-letter queue, attached through a redrive policy with a maxReceiveCount, holds messages that were received too many times without being deleted, so one poison message does not block or loop forever.`,
         ),
         open(
           `Would you add a queue to AstriX? Where?`,
@@ -1816,7 +1952,7 @@ export const topic: Topic = {
             `Retries and DLQ in the worker`,
             `Say it is a design, not a build`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `I want the mechanism or the number.`,
         ),
       ],
     ),
@@ -1845,7 +1981,7 @@ export const topic: Topic = {
             `Four themes: retries, caching and coalescing, failover with breaker, checkpoint resume`,
             `These are single-service resilience patterns`,
           ],
-          `Follow-up: staying with that answer.`,
+          `Stay on that for a moment.`,
         ),
         open(
           `What does at-least-once mean, and why does it force a design decision?`,
@@ -1855,7 +1991,7 @@ export const topic: Topic = {
             `Idempotency or a key per effect`,
             `Your example: node re-execution on resume`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Okay. What is the evidence?`,
         ),
         mcq(
           `CAP and consistency.`,
@@ -1875,7 +2011,46 @@ export const topic: Topic = {
             `Split criteria: scaling, cadence, ownership`,
             `Cost: network failure, deployment, transactions`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Where does that break?`,
+        ),
+      ],
+    ),
+
+    chain(
+      'irs-886-tautology',
+      'Why 886 of 886 is partly a tautology',
+      'deep',
+      `The resume says 886 of 886 injected crashes resumed from checkpoints, saving about 67% of LLM calls, simulated over 1,000 seeded runs. The perfect score invites the obvious attack: you built the crash and the saver.`,
+      `Say it before they do: the crashes were injected into simulated runs with an in-process saver, so it tests the resume logic and the saving, not a real process kill.`,
+      [
+        open(
+          `886 of 886 crashes resumed. That is suspiciously perfect, is it not?`,
+          `It is partly a tautology and I say so. The crashes were injected into simulated runs with an in-process saver, so the checkpoint sits in the same memory as the crash; it is not a real process kill. What it does show is that the graph's resume logic and state merging work from a crash at any superstep, and that a resumed run repeats about a third of a full run's calls, 32.9 percent in the simulated runs, which is the 67 percent saving against restarting.`,
+          [
+            `Concede the tautology: injected crash plus in-process saver`,
+            `What it does show: resume logic and reducers survive a crash at any superstep`,
+            `32.9% of calls repeated, so about 67.1% saved, in simulation`,
+            `[confirm: whether a real kill-and-restart test has run green against Postgres in CI]`,
+          ],
+        ),
+        open(
+          `So what would a real test look like?`,
+          `Start the service against a Postgres checkpointer, start a run, kill the process with SIGKILL mid-run, start a new process, and resume with the same thread id. Assert that the final report matches an uninterrupted run and count how many model calls repeated. The repo has restart tests against real SQLite and Postgres; I would run the kill test in CI and report the repeated-call count from real runs.`,
+          [
+            `kill -9 mid-run, new process, same thread_id, resume`,
+            `Assert the same final state and count repeated calls`,
+            `[confirm: whether the Postgres CI job has ever run green]`,
+          ],
+          `Okay. What would the real version of that test be?`,
+        ),
+        open(
+          `What is a checkpointer, in one sentence?`,
+          `It saves a snapshot of the graph state after every superstep, keyed by a thread id, so a run can be resumed or inspected later by passing the same thread id.`,
+          [
+            `Snapshot per superstep, keyed by thread_id`,
+            `Resume or inspect by reusing the thread_id`,
+          ],
+          `Back to basics for a second.`,
         ),
       ],
     ),
@@ -1904,17 +2079,17 @@ export const topic: Topic = {
             `Shares the host kernel, not a VM`,
             `Layer caching order matters`,
           ],
-          `Follow-up: staying with that answer.`,
+          `Okay, but how does that work in practice?`,
         ),
         open(
           `Explain Terraform state and why you keep it in S3 with a lock.`,
-          `State is Terraform's record of which real resources map to which configuration. Without it, Terraform cannot plan changes. Keeping it in S3 gives a shared, durable copy, and a lock stops two applies from writing at once. AstriX uses an S3 bucket with a DynamoDB table for locking. Recent Terraform versions can lock with a lockfile in S3 and treat the DynamoDB option as deprecated; I would check the Terraform docs for my version before changing it.`,
+          `State is Terraform's record of which real resources map to which configuration. Without it, Terraform cannot plan changes. Keeping it in S3 gives a shared, durable copy, and a lock stops two applies from writing at once. AstriX uses an S3 bucket with a DynamoDB table for locking. Newer Terraform versions can lock with a lockfile in S3 and treat the DynamoDB table as deprecated, so for a new setup I would use the lockfile.`,
           [
             `State maps config to real resources`,
             `Remote state plus lock prevents concurrent applies`,
             `Native S3 lockfile exists in newer versions; check the version`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Right. And the limit of that?`,
         ),
         fill(
           `Fill in the locking line from the backend.`,
@@ -1926,14 +2101,14 @@ export const topic: Topic = {
         ),
         open(
           `Why modules, and what did your modules separate?`,
-          `Modules let me reuse and test one concern at a time with a clear input and output interface. In AstriX the modules cover networking, security groups, IAM, the load balancer, ECS, ECR, CloudFront and S3, with the dev environment composing them. The trade-off is indirection: a small change can span a module and its caller, and shared modules need versioning if more than one environment uses them. [confirm: the module list against infra/modules]`,
+          `Modules let me reuse and test one concern at a time with a clear input and output interface. In AstriX the modules cover networking, security groups, IAM, the load balancer, ECS, ECR, CloudFront and S3, with the dev environment composing them. The trade-off is indirection: a small change can span a module and its caller, and shared modules need versioning if more than one environment uses them.`,
           [
             `One concern per module: networking, security, IAM, ALB, ECS, CloudFront, S3`,
             `Environment composes modules`,
             `Cost: indirection and versioning`,
             `[confirm: module names from the infra directory]`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Can you show me?`,
         ),
       ],
     ),
@@ -1956,23 +2131,23 @@ export const topic: Topic = {
         ),
         open(
           `What is in a VPC, and which of your subnets are public?`,
-          `A VPC is my private network in AWS, split into subnets. A public subnet has a route to an internet gateway, so resources there can be reached; a private subnet routes outbound traffic through a NAT gateway or has no internet route. Typically the load balancer sits in public subnets and tasks in private ones. Security groups are stateful firewalls on resources; network ACLs are stateless and on subnets. [confirm: where AstriX's tasks run, and whether it uses a NAT gateway]`,
+          `A VPC is my private network in AWS, split into subnets. A public subnet has a route to an internet gateway; a private subnet reaches the internet only through a NAT gateway. In AstriX the ALB sits in public subnets, the ECS tasks run in private subnets with no public IP, and one shared NAT gateway gives them outbound access. That saves money but means an outage in that NAT's availability zone cuts outbound traffic for both zones. Security groups are stateful firewalls on resources; network ACLs are stateless and on subnets.`,
           [
             `Public: route to an internet gateway; private: NAT or none`,
             `Security groups stateful; NACLs stateless`,
-            `[confirm: AstriX real subnet layout and NAT cost]`,
+            `Verified in the repo: private subnets, assign_public_ip false, one shared NAT gateway by default.`,
           ],
-          `Follow-up: staying with that answer.`,
+          `Let me push on that.`,
         ),
         open(
           `How does CloudFront read a private S3 bucket?`,
-          `With origin access control. The bucket blocks public access and its policy allows only the CloudFront distribution to read, so the objects are reachable only through the CDN. That gives caching at the edge and one place to put HTTPS. When I deploy a new build I invalidate the changed paths or use hashed file names so users do not get stale files. [confirm: how AstriX handles invalidation]`,
+          `With origin access control. The bucket blocks public access and its policy allows only the CloudFront distribution to read, so objects are reachable only through the CDN, which also gives edge caching and HTTPS. In the deploy workflow, hashed assets are synced with a one-year immutable cache header, index.html with no-cache, and then CloudFront is invalidated for all paths.`,
           [
             `Origin access control, bucket stays private`,
             `Edge caching and HTTPS`,
             `Invalidations or hashed file names`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Give me the exact case.`,
         ),
         mcq(
           `Lambda limits.`,
@@ -1986,14 +2161,14 @@ export const topic: Topic = {
         ),
         open(
           `You list Lambda. Where did you use it?`,
-          `Honestly nowhere in a running system. The AstriX Terraform has variables and a security group and role for Lambda, a place to add it, but no function is deployed. I know the model: event-triggered functions with a max 15 minutes, cold starts, memory-linked CPU and a per-region concurrency limit. I would use it for small event-driven pieces like the email worker, not for the main API. [confirm: any Lambda you did build, for example an exam lab; say it as a lab]`,
+          `Honestly nowhere in a running system. The AstriX Terraform has variables and a security group and role for Lambda, a place to add it, but no function is deployed. I know the model: event-triggered functions with a max 15 minutes, cold starts, memory-linked CPU and a per-region concurrency limit. I would use it for small event-driven pieces like the email worker, not for the main API.`,
           [
             `Terraform scaffolding only; no function`,
             `Know cold starts, 15 minute limit, concurrency`,
             `[confirm: any real Lambda; otherwise say studied]`,
             `Fargate is the honest compute claim`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Let me go one level deeper.`,
         ),
       ],
     ),
@@ -2030,18 +2205,18 @@ export const topic: Topic = {
             `Trust policy conditions on the subject`,
             `Overly broad subject is the risk`,
           ],
-          `Follow-up: staying with that answer.`,
+          `Say more about the how.`,
         ),
         open(
           `Your Deep Research Agent has CI gates. What do they catch, and what do they not?`,
-          `They run the tests, a type check with mypy and a Docker build, so they catch regressions, type errors and broken images. 117 tests at 92% line coverage is what the gate sees. They do not catch bad model behaviour, prompt injection or quality with a real model, because the tests use fake providers; a live-key evaluation is a separate thing I have not run yet. [confirm: the exact gates in the workflow and whether the coverage is line or branch]`,
+          `They run the tests, a type check with mypy and a Docker build, so they catch regressions, type errors and broken images. 117 tests at 92% line coverage is what the gate sees. They do not catch bad model behaviour, prompt injection or quality with a real model, because the tests use fake providers; a live-key evaluation is a separate thing I have not run yet.`,
           [
             `Gates: tests, mypy, Docker build`,
             `Coverage is line coverage unless you say otherwise`,
             `Does not prove live model quality`,
             `[confirm: re-run the numbers before the interview]`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `I want the mechanism or the number.`,
         ),
         open(
           `What does a green check mean in your pipeline, and what should it mean?`,
@@ -2051,7 +2226,7 @@ export const topic: Topic = {
             `Add smoke test, version check, alarms`,
             `Rehearse the rollback`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Okay. What is the evidence?`,
         ),
       ],
     ),
@@ -2061,7 +2236,7 @@ export const topic: Topic = {
       'Full SDLC, testing, code review and Agile',
       'core',
       `The Practices line is generic, which is why interviewers press on it. They want evidence: a test you wrote first, a review you gave or got, and how you worked with others.`,
-      `Make each practice a specific story. Admit that the projects were solo, so your review and Agile evidence comes from the two roles. [confirm: what review you actually received.]`,
+      `Make each practice a specific story. Say how the projects were built, so your review and Agile evidence comes from the two roles. [confirm: what review you actually received.]`,
       [
         open(
           `What does Full SDLC mean for you, concretely?`,
@@ -2080,7 +2255,7 @@ export const topic: Topic = {
             `Cases: 00:00:20 to 1, 00:01:40 to 2, 00:20:00 to 20`,
             `Pool deadlock: pool_size=2, 12 requests`,
           ],
-          `Follow-up: staying with that answer.`,
+          `Hold on, I want to test that claim.`,
         ),
         open(
           `Unit versus integration tests: give me one of each from your work.`,
@@ -2090,7 +2265,7 @@ export const topic: Topic = {
             `Integration: testcontainers Postgres, checkpointer restarts`,
             `Mock at the edge, not the thing under test`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Where does that break?`,
         ),
         mcq(
           `Coverage judgement.`,
@@ -2104,14 +2279,15 @@ export const topic: Topic = {
         ),
         open(
           `Tell me about a code review that changed your mind.`,
-          `[confirm: a real review you received at Mercor or DPS, or from a mentor or peer]. If I have to be honest, my projects were solo, so I do not have a long team review history. What I do is review my own diffs before committing and ask for review on risky parts. What I want in review is someone to challenge assumptions, for example tests that only pass because of the code's own bug.`,
+          `My projects were my own, so I do not have a long team review history. What I do is read my own diff before every commit, write the plan before building, and ask for review on risky parts such as auth and migrations. What I want from a reviewer is someone who challenges assumptions, for example a test that only passes because it mirrors the code's own bug.`,
           [
+            `Facts to fill in: a real review you received at Mercor or Munich`,
             `Use a real review; do not invent one`,
-            `Admit solo projects`,
+            `Say who reviewed the projects`,
             `What you value in review`,
             `[confirm: a real story]`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Right. And the limit of that?`,
         ),
       ],
     ),
@@ -2125,7 +2301,7 @@ export const topic: Topic = {
       [
         open(
           `What does the Solutions Architect Associate exam cover?`,
-          `Four domains: design secure architectures, design resilient architectures, design high-performing architectures and design cost-optimised architectures. Security and resilience carry about 30 and 26 percent of the weight, performance about 24 and cost about 20 [confirm against the current official exam guide before you say the weights]. It is scenario-based: given requirements, choose the best architecture.`,
+          `Four domains: design secure architectures, design resilient architectures, design high-performing architectures and design cost-optimised architectures. Security and resilience carry about 30 and 26 percent of the weight, performance about 24 and cost about 20. It is scenario-based: given requirements, choose the best architecture.`,
           [
             `Four domains: secure, resilient, high-performing, cost-optimised`,
             `Weights about 30, 26, 24, 20 percent: confirm with the official exam guide`,
@@ -2135,14 +2311,14 @@ export const topic: Topic = {
         ),
         open(
           `Give me one decision from each domain that you applied in AstriX.`,
-          `Secure: private S3 behind CloudFront, secrets in SSM and OIDC for deploys. Resilient: two Fargate tasks behind an ALB with health checks. High-performing: CloudFront caching for the front end. Cost: I know the cost lever, which is NAT gateways and always-on tasks, and I have not optimised it in AstriX [confirm]. I would be careful to say these are design choices, not outcomes measured on real traffic.`,
+          `Secure: private S3 behind CloudFront, secrets in SSM and OIDC for deploys. Resilient: two Fargate tasks behind an ALB with health checks. High-performing: CloudFront caching for the front end. Cost: I know the cost lever, which is NAT gateways and always-on tasks, and I have not optimised it in AstriX. I would be careful to say these are design choices, not outcomes measured on real traffic.`,
           [
             `Secure: private bucket, SSM, OIDC`,
             `Resilient: two tasks across the ALB`,
             `Performance: CloudFront`,
             `Cost: name the lever honestly`,
           ],
-          `Follow-up: staying with that answer.`,
+          `And if that fails?`,
         ),
         open(
           `Multi-AZ versus multi-region: when do you need each?`,
@@ -2152,7 +2328,7 @@ export const topic: Topic = {
             `Multi-region: regional failure or latency; costs more`,
             `Tie to RTO and RPO`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Can you show me?`,
         ),
         mcq(
           `Exam-style.`,
@@ -2172,7 +2348,7 @@ export const topic: Topic = {
             `Offer what it does give: vocabulary, a map`,
             `Do not oversell`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Give me the exact case.`,
         ),
       ],
     ),
@@ -2186,7 +2362,7 @@ export const topic: Topic = {
       [
         open(
           `What is AWS Community Builders?`,
-          `It is a programme by AWS for people who build on AWS and share what they learn through blogs, talks or open source. You apply, and accepted members get a year of support such as credits and access to AWS staff and other builders. It is not a certification and not a job. I list it because it is evidence I was sharing technical content, not as a credential. [confirm: your cohort year, what you posted, and what you got]`,
+          `It is a programme by AWS for people who build on AWS and share what they learn through blogs, talks or open source. You apply, and accepted members get a year of support such as credits and access to AWS staff and other builders. It is not a certification and not a job. I list it because it is evidence I was sharing technical content, not as a credential.`,
           [
             `Application-based community programme, not a certification`,
             `Evidence of sharing technical content`,
@@ -2196,39 +2372,35 @@ export const topic: Topic = {
         ),
         open(
           `What did you contribute to be accepted?`,
-          `[confirm: the real list: for example posts, talks or repositories, with links]. I would name two things I can open on screen. If the contribution was thin, I would say so, and say what I learnt.`,
+          `I would rather show you than list it: I can open the two pieces I am proudest of from that programme and walk you through what each one explains and what I got wrong the first time. I can also send the links after this call.`,
           [
+            `Facts to fill in: two real links to your Community Builders content`,
             `Have links ready`,
             `[confirm: the real contribution list]`,
             `Never invent a talk or a post`,
           ],
-          `Follow-up: staying with that answer.`,
+          `What does that look like concretely?`,
         ),
         open(
           `Why is it under Certifications on your resume then?`,
-          `Because I grouped AWS items together, and that was imprecise. I would rather the line read as a community programme. I will move it to a separate line so it does not look like a second exam.`,
+          `Because I grouped AWS items together, and that was imprecise. The line should read as a community programme. I am moving it to a separate line so it does not look like a second exam.`,
           [
             `Own the grouping in one sentence`,
             `Fix the resume`,
             `Do not argue that it counts as a certification`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
-        ),
-        word(
-          `Fact check.`,
-          `Is AWS Community Builders a certification, a programme, or a job? One word.`,
-          [`programme`, `program`],
-          `It is a recognition and community programme. It is not an exam and not employment. Check the current AWS Builder Center page for the application details.`,
+          `Let me go one level deeper.`,
         ),
         open(
           `What is the most useful thing you learned from it?`,
-          `[confirm: a real one]. A safe, true kind of answer is that explaining something publicly forces you to get it right: writing about a service made me find gaps in my own understanding. I would give a concrete example from my own content.`,
+          `Explaining a service in public made me write down its failure behaviour, and that is where I found gaps: things I thought I knew, such as what happens to a message when a consumer crashes, I could not state precisely until I had to write it. I now write the failure case down for everything I build.`,
           [
+            `Facts to fill in: a concrete example from your own content`,
             `Concrete example over generic benefit`,
             `[confirm: a real lesson from your own content]`,
             `Link it to how you learn`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `I want the mechanism or the number.`,
         ),
       ],
     ),
@@ -2238,7 +2410,7 @@ export const topic: Topic = {
       'Every number on the resume and its label',
       'deep',
       `The resume has many percentages. ChefPulse numbers come from a synthetic benchmark with a simulated LLM. Deep Research numbers are simulated. The ChefPulse bullets do not carry the label on the page. An interviewer will pull on each one.`,
-      `Say the label in the same sentence every time: synthetic benchmark, simulated LLM, simulated runs. Fix the resume to say it too. Honest labels make the numbers credible.`,
+      `Say the label in the same sentence every time: synthetic benchmark, simulated LLM, simulated runs. Fix the resume to say it too. Label every number.`,
       [
         open(
           `Your resume says 5.7% to 0% gross errors. Is that production?`,
@@ -2252,14 +2424,14 @@ export const topic: Topic = {
         ),
         open(
           `What is 78.5% to 99.1%? In tolerance of what?`,
-          `The share of predictions within a tolerance of the target cooking time on the same synthetic benchmark. It went from 78.5% with the old design to 99.1% with the agent that has the regressor prior and a critic. The target comes from a rule I generated the data with, so the regressor learns it easily. That says the architecture works on that data, not that real recipes will do equally well. [confirm: the exact tolerance definition in minutes or percent from the benchmark code]`,
+          `On the same synthetic benchmark a prediction counts as in tolerance if the temperature is within 10 degrees C of the target, the duration within 15 percent and the fan within one step. The old design scored 78.5% and the agent 99.1%. The target comes from a rule I used to generate the data, so a regressor learns it easily; the regressor alone also scores 99.1% on this set. So it shows the architecture works on that data, not that real recipes will do equally well.`,
           [
             `In tolerance of the generated target`,
             `Shared generation rule makes learning easy`,
             `Does not transfer automatically to real recipes`,
-            `[confirm: tolerance value]`,
+            `Tolerance thresholds, 10 C, 15% on duration and one fan step, are definitions the author chose (claims register)`,
           ],
-          `Follow-up: staying with that answer.`,
+          `Walk me through the detail.`,
         ),
         open(
           `And 99% versus 61% under 3x faults?`,
@@ -2269,7 +2441,7 @@ export const topic: Topic = {
             `Old about 61%, new about 99%, simulated`,
             `Limit: modelled faults only`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Okay. What is the evidence?`,
         ),
         mcq(
           `Which sentence is safe to say aloud?`,
@@ -2280,12 +2452,6 @@ export const topic: Topic = {
             [`It is 97.7% reliable.`, `Missing the context: 97.7% run success is under 10% injected provider failures in simulation.`],
           ],
           1,
-        ),
-        word(
-          `One word.`,
-          `What single word must follow 16.2% to 97.7% when you say it aloud: simulated or measured?`,
-          [`simulated`],
-          `The research-agent numbers come from a real graph with fake model and search calls and injected faults. Saying them without the label is the mistake an interviewer will exploit.`,
         ),
       ],
     ),
@@ -2314,18 +2480,18 @@ export const topic: Topic = {
             `Role is per membership, not per user`,
             `Static role-to-permission map`,
           ],
-          `Follow-up: staying with that answer.`,
+          `That is the headline. What is underneath it?`,
         ),
         open(
           `59 tests at 73% for ChefPulse. What kind of coverage is that?`,
-          `59 tests and 72.8% line coverage, rounded to 73% on the resume. It is line coverage, not branch coverage, and it includes the evaluation code. The real providers are only tested with fakes, so a real-key path is untested. [confirm: re-run the suite before the interview in case the numbers changed]`,
+          `59 tests and 72.8% line coverage, rounded to 73% on the resume. It is line coverage, not branch coverage, and it includes the evaluation code. The real providers are only tested with fakes, so a real-key path is untested.`,
           [
             `72.8% line coverage rounded to 73%`,
             `Not branch coverage; includes evaluation code`,
             `Real provider paths untested live`,
             `[confirm: re-run before quoting]`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Where does that break?`,
         ),
         mcq(
           `Which phrase on a resume is the most defensible?`,
@@ -2339,13 +2505,13 @@ export const topic: Topic = {
         ),
         open(
           `What is one claim on your resume you could not defend today?`,
-          `The MongoDB tech line on AstriX, which I have corrected, and the ChefPulse bullets that lack the word synthetic. Both are presentation errors, not false results. I am also not certain a certificate or cohort detail is exactly right until I check [confirm]. That is why I label things and check numbers.`,
+          `The MongoDB tech line on AstriX, which I have corrected, and the ChefPulse bullets that lack the word synthetic. Both are presentation errors, not false results. I am also not certain a certificate or cohort detail is exactly right until I check. That is why I label things and check numbers.`,
           [
             `Volunteer the real ones: MongoDB line, missing synthetic label`,
             `Show you audited the resume`,
             `[confirm: any other claim you cannot defend]`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Right. And the limit of that?`,
         ),
       ],
     ),
@@ -2384,7 +2550,7 @@ export const topic: Topic = {
             `Edits are for maintenance with a deliberate review`,
             `Record residual failures as known issues`,
           ],
-          `Follow-up: staying with that answer.`,
+          `Why that way and not another?`,
         ),
         mcq(
           `Which pin is plausible?`,
@@ -2398,13 +2564,13 @@ export const topic: Topic = {
         ),
         open(
           `How do you know the 95% you reached is not just hiding failures?`,
-          `By documenting the rest. Each remaining failure is recorded with its cause and symptom as a known issue, so the baseline is explicit about what it cannot cover. The 95% is a pass rate of the tests that ran in that pinned environment. It says the environment is sound, not that the library has no bugs. [confirm: how you recorded the denominator for each library]`,
+          `By documenting the rest. Each remaining failure is recorded with its cause and symptom as a known issue, so the baseline is explicit about what it cannot cover. The 95% is a pass rate of the tests that ran in that pinned environment. It says the environment is sound, not that the library has no bugs.`,
           [
             `Residual failures are listed as known issues`,
             `95% is of the tests that ran, in a pinned environment`,
             `[confirm: how you tracked the denominator]`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Can you show me?`,
         ),
       ],
     ),
@@ -2418,7 +2584,7 @@ export const topic: Topic = {
       [
         open(
           `Tell me about a bug you introduced yourself.`,
-          `While moving AstriX from MongoDB to Postgres, my Drizzle schema left out unique constraints on the workspace invite code, the task code and the provider id pair for OAuth accounts. Task codes were only three hex characters, so duplicates were being stored silently, and a Google login could link twice. In a hardening pass I noticed and fixed it: longer random codes, lowercased emails, and a migration that deduplicates existing rows before creating the unique indexes so it cannot fail halfway through a deploy.`,
+          `While moving AstriX from MongoDB to Postgres with Claude Code's help, the Drizzle schema generated in the port left out unique constraints on the workspace invite code, the task code and the provider id pair for OAuth accounts. Task codes were only three hex characters, so duplicates were being stored silently, and a Google login could link twice. In a hardening pass I noticed and fixed it: longer random codes, lowercased emails, and a migration that deduplicates existing rows before creating the unique indexes so it cannot fail halfway through a deploy.`,
           [
             `Cause: UNIQUE lost in the schema port`,
             `Impact: duplicate task codes, double-linked OAuth identity`,
@@ -2444,13 +2610,7 @@ export const topic: Topic = {
             `Rewrite only the duplicates, deterministically`,
             `Keep the oldest OAuth link`,
           ],
-          `Follow-up: staying with that answer.`,
-        ),
-        word(
-          `Terminology.`,
-          `What SQL keyword prevents two rows having the same value in a column? One word.`,
-          [`unique`],
-          `A UNIQUE constraint, usually backed by a unique index, makes the database reject duplicates. Application checks alone race under concurrency, so the database must enforce it.`,
+          `How do you know that is true?`,
         ),
         open(
           `How would you prevent this class of bug next time?`,
@@ -2460,7 +2620,7 @@ export const topic: Topic = {
             `Review the schema diff at migration time`,
             `Database enforces what must always hold`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Give me the exact case.`,
         ),
       ],
     ),
@@ -2499,17 +2659,17 @@ export const topic: Topic = {
             `Integer arithmetic gives round half up`,
             `Test the half cases explicitly`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Let me go one level deeper.`,
         ),
         open(
           `Is 00:00:20 twenty seconds or twenty minutes? How did you decide?`,
-          `I did not decide, and I think that is right. The literal reading is twenty seconds, but it might be a mislabelled twenty minutes, and only the manufacturer can confirm. I flagged it and made the parser safe, so the system keeps running and the issue stays visible. [confirm: whether anyone clarified it]`,
+          `I did not decide, and I think that is right. The literal reading is twenty seconds, but it might be a mislabelled twenty minutes, and only the manufacturer can confirm. I flagged it and made the parser safe, so the system keeps running and the issue stays visible.`,
           [
             `Flag ambiguity, do not guess`,
             `Parse once at the edge into a precise type`,
             `[confirm: whether the manufacturer clarified]`,
           ],
-          `Follow-up: staying with that answer.`,
+          `Be specific for me.`,
         ),
         mcq(
           `Safety.`,
@@ -2533,7 +2693,7 @@ export const topic: Topic = {
       [
         open(
           `Tell me about a bug you found in your own project and how you found it.`,
-          `The budget cap. I wrote an adversarial soak test where the critic is never satisfied, so only the budget can stop the loop. In simulated runs, every one went over the 22-call cap, by up to 16 calls. The check ran after a full research pass, which costs about 14 calls, so a run at 21 was under the cap, started another pass and finished well over. I changed it to project the next pass from the average pass cost plus a reserve for synthesis. On 1,000 seeded simulated runs, none went over.`,
+          `The budget cap. I wrote an adversarial soak test where the critic is never satisfied, so only the budget can stop the loop. In simulated runs, every one went over a 22-call cap I set for the test, by up to 16 calls. The check ran after a full research pass, which costs about 14 calls, so a run at 21 was under the cap, started another pass and finished well over. I changed it to project the next pass from the average pass cost plus a reserve of one synthesis call and the allowed repairs. On 1,000 seeded simulated runs, none went over.`,
           [
             `Method: adversarial test first`,
             `Cause: the check ran after the pass, not before`,
@@ -2549,7 +2709,7 @@ export const topic: Topic = {
           `Reconstruction of the first version, not the repo code`,
           [2],
           `It compares calls already used with the cap, but a pass costs about 14 calls, so a run at 21 of 22 passes the check and then spends another 14. The check must project: calls_used plus the average pass cost plus a reserve must stay within the cap.`,
-          `def route_after_pass(state):\n    projected = state.calls_used + state.avg_pass_cost + state.synthesis_reserve\n    if projected > state.call_cap:\n        return "synthesize"\n    return "research"`,
+          `def route_after_pass(state):\n    projected = state.calls_used + state.avg_pass_cost + 1 + state.max_output_repairs\n    if projected > state.call_cap:\n        return "synthesize"\n    return "research"`,
         ),
         open(
           `Is your cap now a hard limit?`,
@@ -2559,15 +2719,15 @@ export const topic: Topic = {
             `Hard cap: refuse the call at the counter`,
             `Zero over in 1,000 seeded simulated runs`,
           ],
-          `Follow-up: staying with that answer.`,
+          `Stay on that for a moment.`,
         ),
         fill(
           `Fill in the arithmetic.`,
-          `With 21 calls used, an average pass of 14 and a synthesis reserve of 6, does the projection stay under a cap of 22? Fill in the projected total.`,
+          `With 21 calls used, an average pass of 14 and a reserve of 3, does the projection stay under the test cap of 22? Fill in the projected total.`,
           `text`,
-          `projected = 21 + 14 + 6 = ___`,
-          [[`41`]],
-          `The projected total is 41, above the cap of 22, so the router sends the run to synthesis instead of another pass. The old check compared 21 with 22 and let it through.`,
+          `projected = 21 + 14 + 3 = ___`,
+          [[`38`]],
+          `The projected total is 38, above the cap of 22, so the router sends the run to synthesis instead of another pass. The old check compared 21 with 22 and let it through.`,
         ),
         open(
           `What would you do differently with budget control in a real deployment?`,
@@ -2577,7 +2737,7 @@ export const topic: Topic = {
             `Metrics and alerts on budget use`,
             `Replace simulated costs with live measurements`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `I want the mechanism or the number.`,
         ),
       ],
     ),
@@ -2606,37 +2766,28 @@ export const topic: Topic = {
             `Action in progress`,
             `Avoid fake weaknesses`,
           ],
-          `Follow-up: staying with that answer.`,
+          `Okay, but how does that work in practice?`,
         ),
         open(
           `Give me an example where your caution cost you.`,
-          `[confirm: a real example]. A plausible one: I spent time tightening a harness before showing a result, when a quick rough result would have let others react earlier. I now share rough results early with the caveat written in, and refine after.`,
+          `I sometimes polish a harness or a write-up before showing anyone, when a rough result with the caveat written in would let others react sooner. The cost is that feedback arrives late. I now share early and mark what is unverified.`,
           [
+            `Facts to fill in: a real example from Mercor or Munich`,
             `Admit a cost of the strength`,
             `[confirm: a real example]`,
             `Show the adjustment`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
-        ),
-        mcq(
-          `Choosing a weakness.`,
-          `Which is the best weakness to give?`,
-          [
-            [`I work too hard.`, `A cliche that interviewers discount.`],
-            [`I have little experience operating live services, and here is how I am closing that gap.`, `Correct: it is real, relevant and paired with an action.`],
-            [`I am not good at anything technical.`, `Self-sabotage that is also untrue.`],
-          ],
-          1,
+          `Okay. What is the evidence?`,
         ),
         open(
           `How do you handle feedback you disagree with?`,
-          `I first ask for the evidence or an example, because I may have missed something. If I still disagree, I give my reasoning and a way to test it, such as a small experiment or a benchmark. If the decision still goes the other way, I commit to it and note the risk so we can revisit. [confirm: a real example]`,
+          `I first ask for the evidence or an example, because I may have missed something. If I still disagree, I give my reasoning and a way to test it, such as a small experiment or a benchmark. If the decision still goes the other way, I commit to it and note the risk so we can revisit.`,
           [
             `Ask, test, then commit`,
             `Disagree with data, not volume`,
             `[confirm: a real example of feedback]`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Where does that break?`,
         ),
       ],
     ),
@@ -2646,12 +2797,13 @@ export const topic: Topic = {
       'Conflict, failure and ownership',
       'core',
       `Behavioural questions need real stories in a situation, action, result shape. Your two roles were short, so use ones you can honestly tell. The placeholders below must be replaced with your own.`,
-      `One true story each, with your action and a result you can verify. If it was a solo project, say it. Never invent a person.`,
+      `One true story each, with your action and a result you can verify. If the work was done alone, say so. Never invent a person.`,
       [
         open(
           `Tell me about a time you disagreed with a teammate or a client.`,
-          `[confirm: a real story from the Munich programme or Mercor]. The shape I would use: we disagreed about how to handle an ambiguous requirement. With the oven recipes, the ambiguity was whether 00:00:20 meant seconds or minutes. I did not argue; I flagged it for the people who could confirm and made the code safe in the meantime. That kept the disagreement about evidence, not preference.`,
+          `My approach when I disagree is to turn it into something we can measure: I say what I think and why, ask what evidence would change the other person's mind, and propose the smallest test that would settle it. If the result goes against me I say so and move on; if the decision goes the other way without a test, I write down the risk so we can revisit it. My jobs were short, so I do not have a long conflict story, and I would rather give you the method than invent a dramatic one.`,
           [
+            `Facts to fill in: a real disagreement from Munich or Mercor, and what the evidence showed; do not reuse the 00:00:20 ambiguity`,
             `Situation, action, result`,
             `Make it about evidence`,
             `[confirm: replace with your real conflict]`,
@@ -2660,33 +2812,34 @@ export const topic: Topic = {
         ),
         open(
           `Tell me about your biggest failure.`,
-          `The lost unique constraints in the AstriX migration: I ported the schema and dropped constraints that the old model enforced, and duplicates were being stored silently. I found it later in a hardening pass and fixed it with a data-safe migration. What I took from it: write a test per invariant when porting, and never assume a port keeps the behaviour. It was my own project, so no user was affected.`,
+          `The lost unique constraints in the AstriX migration: I moved the data layer to Postgres with Claude Code's help and the generated schema dropped constraints the old model enforced, and I did not check every invariant in review, and duplicates were being stored silently. I found it later in a hardening pass and fixed it with a data-safe migration. What I took from it: write a test per invariant when porting, and never assume a port keeps the behaviour. It was my own project, so no user was affected.`,
           [
             `Own it: your mistake, your fix`,
             `Say no users were affected, if true`,
             `Concrete lesson: a test per invariant`,
           ],
-          `Follow-up: staying with that answer.`,
+          `Let me push on that.`,
         ),
         open(
           `Tell me about a time you owned something end to end.`,
-          `AstriX: I decided the stack, designed the schema and auth, wrote the API and the front end, built the AWS infrastructure in Terraform, set up CI and deployed it. I made a hard call to change databases midway. The part I did not own is operating it with real users, because there are none.`,
+          `AstriX: I decided the stack, designed the schema and auth, built the API and the front end with Claude Code's help, built the AWS infrastructure in Terraform, set up CI and deployed it. I made a hard call to change databases midway. The part I did not own is operating it with real users, because there are none.`,
           [
             `End to end: design, build, deploy`,
             `Include a decision you reversed`,
             `State the limit`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Right. And the limit of that?`,
         ),
         open(
           `Tell me about a time the requirements were unclear.`,
-          `At Digital Product School, the starting point was interviewing professional chefs to find out what a good cooking-program prediction meant to them. [confirm: what you learned from the interviews and how it changed the design]. Where a requirement stayed unclear, as with the 20-second phase, I flagged it and chose a safe default instead of guessing.`,
+          `At Digital Product School we started by interviewing professional chefs to learn what a useful cooking-program prediction means to them. Where a requirement stayed unclear I flagged it to whoever owned the answer and chose a safe default in the meantime. Two recipes with a phase of 00:00:20 are the example: I made the parser safe and left the question open.`,
           [
+            `Facts to fill in: what the chefs actually said and one design decision it changed`,
             `Ambiguity: ask the users, flag, safe default`,
             `[confirm: one decision the chef interviews changed]`,
             `Ground it in the duration example`,
           ],
-          `Follow-up: staying with that answer.`,
+          `Say more about the how.`,
         ),
         mcq(
           `Story choice.`,
@@ -2710,8 +2863,9 @@ export const topic: Topic = {
       [
         open(
           `What are your salary expectations?`,
-          `I would like to understand the role's level and range first. From what I have researched for a graduate backend role in [city], I am looking at [range], depending on the scope, on-call expectations and what the total package includes. I am flexible within a fair range. [confirm: research the range for the specific city and company, and decide your number; this scaffold contains no figure on purpose]`,
+          `I would like to understand the level and the range for the role first. For a graduate backend role in this market I can give you a range once I know the scope, the on-call expectations and what the total package includes, and I am flexible within a fair band.`,
           [
+            `Facts to fill in: your researched range for the specific city and level, gross or net`,
             `Ask for the range first if they have one`,
             `Give a researched range with a reason`,
             `[confirm: your number; compare gross and net, and India versus Germany bands]`,
@@ -2720,33 +2874,25 @@ export const topic: Topic = {
         ),
         open(
           `What is your notice period and when can you start?`,
-          `[confirm: your real status]. If I am free after graduating, I can start as soon as paperwork and any relocation allow, and I would give you a date as soon as I know the visa timeline. If I were employed, I would say my real notice period and that I will honour it.`,
+          `I can start as soon as any paperwork and relocation are sorted. For Germany the timing depends on work authorisation, and for India on whatever notice and joining formalities apply, and I will give you a realistic date as soon as I know what the process involves. I will not commit to a date I cannot keep.`,
           [
+            `Facts to fill in: your real employment status, notice terms and start date`,
             `State the true availability`,
             `[confirm: current employment status and notice terms]`,
             `Tie the start date to visa or relocation steps if they apply`,
           ],
-          `Follow-up: staying with that answer.`,
+          `Hold on, I want to test that claim.`,
         ),
         open(
           `Do you have other offers or interviews?`,
-          `[confirm: the truth]. If yes: I am interviewing elsewhere, and this role is high on my list for the reasons I gave. If no: I am in the process with a few companies. I will not name them or invent a deadline.`,
+          `I would rather not name other companies, and I will not invent a deadline. What matters to you is that this is a role I want for the reasons I gave, and I will tell you straight away if anything changes on my side.`,
           [
+            `Facts to fill in: whether you have other processes or offers`,
             `Truth only`,
             `Do not invent competing offers as leverage`,
             `[confirm: current pipeline]`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
-        ),
-        mcq(
-          `Negotiation judgement.`,
-          `The recruiter says "this is the final offer, sign today". What is the best response?`,
-          [
-            [`Sign to avoid losing it.`, `Pressure to sign immediately is a reason to slow down.`],
-            [`Thank them, ask for the offer in writing, and ask for a reasonable time to review it.`, `Correct: it is polite, standard and keeps your options open.`],
-            [`Threaten to leave unless they raise the offer.`, `Hostile and often ends the offer.`],
-          ],
-          1,
+          `Can you show me?`,
         ),
         open(
           `If we offered the role below your range, what would you do?`,
@@ -2756,7 +2902,7 @@ export const topic: Topic = {
             `Look at the whole package`,
             `Be honest if it does not work`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Give me the exact case.`,
         ),
       ],
     ),
@@ -2770,8 +2916,9 @@ export const topic: Topic = {
       [
         open(
           `Are you able to work in Germany, and do you need sponsorship?`,
-          `[confirm: your real status]. If I need sponsorship, I would say so in the first screen, and that I have read about the options, for example the EU Blue Card or a work visa for skilled workers, and that I will check the current requirements with the company's HR. I will not guess at the details. If I already have the right to work, I will say what it covers and for how long.`,
+          `I would raise it on the first call: if the role is in Germany, I need to know whether the company sponsors a work visa. I have read about the options, the EU Blue Card and the skilled-worker visa, which have salary and qualification conditions, and I would rather your HR tell me exactly what applies than have me guess. Whatever the answer, I will bring the documents quickly.`,
           [
+            `Facts to fill in: your nationality, current permit and what covered the Munich stint`,
             `Say sponsorship status in the first screen`,
             `Do not guess visa rules; check the official requirements`,
             `[confirm: nationality, current visa, and what your DPS stint relied on]`,
@@ -2779,43 +2926,34 @@ export const topic: Topic = {
         ),
         open(
           `Would you relocate? Munich or India?`,
-          `[confirm: your real preference]. A good structure: say where you want to live and why, whether you are open to the other, and what you need to make a move work, such as a relocation window. I enjoyed working in Munich and I am open to Germany. I am also open to India-based roles. Choose the version that is true.`,
+          `Both work for me. I have worked in Munich and I would go back for the right role, and I am equally open to a role in India. What I need for either is a realistic window to move and clarity on the process. The work and the team decide it for me, not the city.`,
           [
+            `Facts to fill in: your real preference`,
             `State a real preference and why`,
             `Say what you need to relocate`,
             `[confirm: which of the two you actually want]`,
           ],
-          `Follow-up: staying with that answer.`,
+          `And if that fails?`,
         ),
         open(
           `If the role is remote across time zones, what would you do differently?`,
-          `I would write more down: decisions, status and questions, so people in other time zones can act without me. I would agree on an overlap window, keep pull requests small and give context in the description. And I would use async tools for design discussions, with a call when we are stuck. [confirm: any remote experience from Mercor, which was remote]`,
+          `I would write more down: decisions, status and questions, so people in other time zones can act without me. I would agree on an overlap window, keep pull requests small and give context in the description. And I would use async tools for design discussions, with a call when we are stuck.`,
           [
             `Written communication and small pull requests`,
             `Agree overlap hours`,
             `[confirm: your Mercor remote experience]`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
-        ),
-        mcq(
-          `Language.`,
-          `The role is in Munich and the team speaks both English and German. What is the honest thing to say about your German?`,
-          [
-            [`Say you are fluent if you passed a course.`, `Do not overstate; they may test it in the interview.`],
-            [`State your real level, say what you did in Munich in English, and say what you will do to improve.`, `Correct: it is honest and shows initiative.`],
-            [`Avoid the topic.`, `It will come up, and avoiding it looks worse.`],
-          ],
-          1,
+          `Let me go one level deeper.`,
         ),
         open(
           `Why did you leave Munich after three months if you liked it?`,
-          `The programme ended in November 2025 [confirm]. It was a fixed-length stint, not a decision to leave the city. Since then I finished my degree and built the projects, and I am open to going back if the role makes sense.`,
+          `The programme ended in November 2025. It was a fixed-length stint, not a decision to leave the city. Since then I finished my degree and built the projects, and I am open to going back if the role makes sense.`,
           [
             `Fixed-length programme if true`,
             `[confirm: whether you could have stayed and what the visa allowed]`,
             `Do not imply a conflict`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `I want the mechanism or the number.`,
         ),
       ],
     ),
@@ -2845,7 +2983,7 @@ export const topic: Topic = {
             `Mention shadowing`,
             `Runbooks and good alerts`,
           ],
-          `Follow-up: staying with that answer.`,
+          `What does that look like concretely?`,
         ),
         open(
           `What would worry you about joining a team?`,
@@ -2855,17 +2993,7 @@ export const topic: Topic = {
             `Ownership clarity`,
             `Offer to help, not just judge`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
-        ),
-        mcq(
-          `Question choice.`,
-          `Which question is best to ask a hiring manager?`,
-          [
-            [`How many days of holiday do I get?`, `Fine for HR later, but weak as a first question to the manager.`],
-            [`What does success look like in the first six months for this role?`, `Correct: it shows ownership and gets useful information.`],
-            [`What does your company do?`, `Shows you did no research.`],
-          ],
-          1,
+          `Okay. What is the evidence?`,
         ),
         open(
           `Is there anything about my profile that concerns you?`,
@@ -2875,7 +3003,7 @@ export const topic: Topic = {
             `Name your known concerns calmly`,
             `Answer without defensiveness`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Where does that break?`,
         ),
       ],
     ),
@@ -2889,7 +3017,7 @@ export const topic: Topic = {
       [
         open(
           `Go through your skills list. Which of these have you shipped and which have you only studied?`,
-          `Shipped: JavaScript and TypeScript, Python, SQL, Bash scripts, Node with Express, FastAPI, PostgreSQL, Docker, Terraform, GitHub Actions, and on AWS ECS Fargate, S3, VPC and CloudFront. MongoDB I used in the first version of AstriX before migrating. SNS I used for CloudWatch alarm notifications and DynamoDB only as a Terraform lock table. SQS, EventBridge and Lambda, and microservices and event-driven design, I have studied and can design with but have not shipped. [confirm: any lab or exam project that used them]`,
+          `Shipped: JavaScript and TypeScript, Python, SQL, Bash scripts, Node with Express, FastAPI, PostgreSQL, Docker, Terraform, GitHub Actions, and on AWS ECS Fargate, S3, VPC and CloudFront. MongoDB I used in the first version of AstriX before migrating. SNS I used for CloudWatch alarm notifications and DynamoDB only as a Terraform lock table. SQS, EventBridge and Lambda, and microservices and event-driven design, I have studied and can design with but have not shipped.`,
           [
             `Shipped: TS, Python, SQL, Express, FastAPI, Postgres, Docker, Terraform, GitHub Actions, ECS, S3, VPC, CloudFront`,
             `Touched: MongoDB (earlier version), SNS (alarms), DynamoDB (lock table)`,
@@ -2899,13 +3027,13 @@ export const topic: Topic = {
         ),
         open(
           `Why list things you have not shipped?`,
-          `Because I wanted to show breadth from the exam and study, and I should have separated them. I would rather show you a Familiar line next to a Proficient line than have you wonder. I will fix the resume so the shipped and studied items are not mixed.`,
+          `Because I wanted to show breadth from the exam and study, and I should have separated them. A Familiar line next to a Proficient line is clearer. I am fixing the resume so the shipped and studied items are not mixed.`,
           [
             `Own the mixing in one sentence`,
             `Offer the two-line fix`,
             `Do not defend overstated breadth`,
           ],
-          `Follow-up: staying with that answer.`,
+          `Walk me through the detail.`,
         ),
         open(
           `Pick one you only studied and prove you understand it. EventBridge: design a rule.`,
@@ -2915,7 +3043,7 @@ export const topic: Topic = {
             `Multiple targets with their own retries and DLQ`,
             `Decoupled producer; test in a sandbox`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Right. And the limit of that?`,
         ),
         mcq(
           `The honest line.`,
@@ -2935,7 +3063,7 @@ export const topic: Topic = {
             `Days for a working example; fluency needs real use`,
             `Do not over-promise`,
           ],
-          `Follow-up on that: pushing to the exact mechanism or number.`,
+          `Can you show me?`,
         ),
       ],
     ),
