@@ -9,6 +9,140 @@ export const topic: Topic = {
   blurb: 'Every question, follow-up and follow-up on the follow-up about restoring legacy libraries and grading frontier models.',
   chains: [
     {
+      id: 'imc-explain-project',
+      title: 'Explain it end to end: from a broken repo to a graded model patch',
+      level: 'core',
+      setup: 'The classic "walk me through the project". The Mercor work is a two-phase pipeline: restore a legacy repo into a reproducible Docker baseline, then use that baseline to grade model patches. You must teach it to someone who has never seen it, without naming the lab, repos or models.',
+      steps: [
+        {
+          id: 'imc-explain-project-1',
+          kind: 'open',
+          interviewer: 'Explain the project to me end to end: what it did, the stages, and how one repository flowed through it.',
+          modelAnswer:
+            "It was a contract on a frontier AI lab project, in two phases. The purpose was to turn old open-source scientific Python libraries into trustworthy test environments, then use them to evaluate language models on coding tasks. Phase one: I take a repo at a fixed commit, run its tests as they are, and mostly get environment failures because the code is older than the tools. I date the codebase from its commit date and CI files, pick era-appropriate Python and library versions, fix the first error, rerun, and repeat. When it stabilises I freeze the versions, build a Docker image, rebuild it from scratch to prove it reproduces, and write up whatever still fails as known issues. Phase two: for a task in that repo, every model gets the same starting point, each patch runs in a fresh container, I run the target test and the full suite, and I score it on a rubric with a written justification. State lives in the image, the lock file, the known-issues list and the scores. If something fails, it's either categorised as a known issue or fed back into the loop.",
+          keyPoints: [
+            'Two phases: restore a baseline, then grade patches against it',
+            'Stages: fixed commit, run as-is, date it, pin the era, iterate, freeze, Docker, clean rebuild, known issues',
+            'Phase 2: same start for every model, fresh container per patch, target test plus full suite, rubric plus justification',
+            'No lab, repo or model names; numbers 5-10 libraries, 30-40% to 95%+, 3-4 models only as defined ranges',
+            '[confirm: whether the phases were sequential and how tasks were assigned to you]',
+          ],
+          code: {
+            lang: 'text',
+            source: 'PHASE 1 (per repo)\n 1. fix commit; run suite as-is; save log\n 2. date the code (commit date, CI/setup files)\n 3. pick Python + library pins for the era\n 4. fix first error -> rerun -> repeat\n 5. triage leftovers: environment / inherent / flaky\n 6. freeze versions; write Dockerfile\n 7. docker build --no-cache; compare passing/failing test ids\n 8. write known-issues list\nPHASE 2 (per task, per model)\n 1. confirm baseline in container\n 2. apply patch in a fresh container\n 3. run target test + full suite\n 4. score rubric dimensions; write justification with evidence',
+            caption: 'The two-phase workflow, paraphrased from tasks/mercor-source.md (Phase 1 steps 1-11, Phase 2 steps 1-9, condensed).',
+          },
+          extra: 'Your source file defines both workflows in detail: Phase 1 has eleven steps (select repo and commit through document), Phase 2 has nine (understand the task through flag task issues). This chain compresses them. If the interviewer wants only one phase, take the one closer to the job: environment work for infrastructure roles, evaluation for ML-adjacent roles.',
+          pushbacks: [
+            {
+              challenge: 'That was a lot of stages. What was the single most important one?',
+              answer: "The clean rebuild with comparison of passing and failing test ids. Everything else produces an environment; that step proves it's reproducible. Without it I'd have a pass rate I couldn't stand behind.",
+            },
+            {
+              challenge: 'It sounds tidy. Real projects are messier than that.',
+              answer: "They are, and so was this. The sequence is the idealised loop; in practice I looped between pinning and triage many times, and some repos never reached the top of the range. I describe the shape, and I'll tell you where it broke if you ask.",
+            },
+          ],
+        },
+        {
+          id: 'imc-explain-project-2',
+          kind: 'open',
+          bridge: 'Follow-up: Trace one repository through it in detail, from the first failing run to a graded patch.',
+          interviewer: 'Take one library and trace it in detail, from the first run to a graded patch.',
+          modelAnswer:
+            "Take a NumPy-era library with a Cython extension, as a type, not a named repo. First run: every test errors at import with module numpy has no attribute int. That tells me the code predates NumPy 1.24, so I pin NumPy below 1.24 and a Python of that era. Rerun: now a build error on the extension, so I check the CI config for the Cython version, pin it, and rebuild in place. Rerun: tests collect, but some fail under a newer pytest because they use removed features, so I pin pytest from the CI config. A few tests remain: two need the network and a handful differ in the last digits across machines. Those become known issues with their evidence. I freeze the versions, build the image with no cache, run the suite and compare test ids to my recorded baseline. Then phase two: a model gets a task on this repo, its patch is applied in a fresh container, I run the target test and the full suite, and I score each rubric dimension with evidence from the diff and the run.",
+          keyPoints: [
+            'Real error order from your notes: np.int alias, then Cython build, then pytest, then residuals',
+            'Each fix reveals the next layer; record each pin and why',
+            'Residuals: network (evidence: connection error), numeric (size of difference versus tolerance)',
+            'Say "a type of repo" not a name; you cannot name the repositories',
+            '[confirm: whether this exact sequence matches a real repo you restored; swap the order to match your memory]',
+          ],
+          code: {
+            lang: 'text',
+            source: 'run 1: AttributeError: module \'numpy\' has no attribute \'int\'   -> pin numpy<1.24 + era Python\nrun 2: Cython build error on .pyx                              -> pin Cython (0.29 line), rebuild in place\nrun 3: pytest errors (warns(None), setup())                    -> pin pytest<8 from CI config\nrun 4: remaining: 2 network tests, a few numeric drifts       -> known issues with evidence\nfreeze -> docker build --no-cache -> compare test ids\nphase 2: patch -> fresh container -> target test + full suite -> rubric + justification',
+            caption: 'Illustrative trace for a typical NumPy-era Cython library; the error sequence mirrors your drafted answers, not a specific repo.',
+          },
+          extra: 'Walk the order that your own drafted answers use: alias error, Cython build, pytest, BLAS, then known issues. Adding invented detail (versions, durations, the number of rebuilds) is the risk here; keep it as a type and let the interviewer ask for specifics you can honestly give.',
+          pushbacks: [
+            {
+              challenge: 'You described a very smooth path. How many attempts did it really take?',
+              answer: "I won't give you a count I didn't record. It took several rebuilds, and the order of errors is what I'm describing, not the number. If I did it again I'd log each attempt so I could answer that exactly.",
+            },
+            {
+              challenge: 'Which of those layers would have been hardest to find without the CI config?',
+              answer: "The Cython version, because the error points at generated C and says nothing about which Cython the authors used. Without the config I'd be bisecting versions against the commit date, which works but takes many more builds.",
+            },
+          ],
+        },
+        {
+          id: 'imc-explain-project-3',
+          kind: 'open',
+          bridge: 'Follow-up on that: What is stored where, and what happens when something fails or is rerun?',
+          interviewer: 'What is durable and what is not? If a build or a scoring run fails halfway, what is lost?',
+          modelAnswer:
+            "Durable: the Docker image or at least the Dockerfile plus lock file, the known-issues list, the recorded baseline of passing and failing test ids, and the scores with their justifications. In memory only: nothing important, because each run starts from the image. If a build fails halfway I fix the pin and rebuild; layers cached before the failure are reused, which is why I use a clean no-cache build only for the final verification. If a patch evaluation fails halfway, I discard that container and rerun the patch from the baseline, since a fresh container is the whole point. The thing I'd improve is that my records were hand-kept. I'd store them in a structured file next to the image.",
+          keyPoints: [
+            'Durable: image or Dockerfile, lock file, known-issues list, baseline test ids, scores and justifications',
+            'Containers are disposable; reruns start from the baseline',
+            'Docker layer cache helps iteration; --no-cache is the final proof',
+            'Honest limit: records were hand-kept [confirm: where and in what format your notes lived]',
+          ],
+          extra: 'This is a hand-driven workflow, so durability meant files and images, not a database or queue. Do not describe an orchestration system that did not exist. If asked about the platform tooling, say what you used and that the details are confidential or outside what you know.',
+          pushbacks: [
+            {
+              challenge: 'So if your laptop died, the project state would be gone?',
+              answer: "Whatever lived only on my machine, yes. The deliverables went to the project, so those survived, but I'd say plainly that my working notes were a single point of failure. Version-controlling the notes and image recipes would have been the obvious fix.",
+            },
+          ],
+        },
+        {
+          id: 'imc-explain-project-4',
+          kind: 'mcq',
+          bridge: 'A check on the order of the stages.',
+          interviewer: 'Which sequence matches the restoration workflow?',
+          options: [
+            { text: 'Fix the commit, run as-is, date the code, pin the era, iterate on the first error, freeze, Dockerize, clean rebuild, document known issues', why: 'Correct. This follows the Phase 1 workflow in your notes: fix the commit, run, date, pin, iterate, freeze, Docker, verify clean, document.' },
+            { text: 'Build the Docker image, pin the versions, run the suite once, document, then date the code', why: 'Wrong order: you cannot choose pins before dating the code, and Docker comes after the environment is stable.' },
+            { text: 'Patch the library code, then pin versions, then run the suite', why: 'The baseline must not edit the repo; patching first defeats the purpose.' },
+            { text: 'Run models first, then restore the environment', why: 'The baseline has to be stable before any model runs, or the results are meaningless.' },
+          ],
+          answerIndex: 0,
+        },
+        {
+          id: 'imc-explain-project-5',
+          kind: 'open',
+          bridge: 'Trap: Draw the whole thing as a pipeline. What is the weakest part, and how would you scale it?',
+          interviewer: 'Draw the pipeline for me. What is the weakest link, and how would you scale it to a thousand repositories?',
+          modelAnswer:
+            "The pipeline is repo and commit, then triage, then era pins, then a Docker image, then the clean-build check, and out come the baseline and the known-issues list. Phase two takes a task, runs each model's patch in a fresh container against that baseline, and produces scores with justifications. The weakest link is the era inference and triage, because it relied on my judgement and my notes, so another engineer might have picked a different set, and some causes I could only infer. To scale it, I'd automate the loop around the test run as the verifier: infer the era, propose a version set, build, run, parse the first error and retry. I'd validate it against a hand-restored gold set and keep provenance for every pin. This is what I'd build, not what I built.",
+          keyPoints: [
+            'Weakest link: judgement-based era dating and triage, partly inferred causes',
+            'Scale: automate the loop around a verifier (the test run), keep provenance',
+            'Validate against a hand-restored gold set; sample for human audit',
+            'Say plainly it is a proposal, not what existed on the project',
+          ],
+          code: {
+            lang: 'text',
+            source: 'repo@commit -> [triage + era pins] -> Docker image -> clean rebuild check -> baseline + known issues\n                                                         |\ntask + model patch -> fresh container ---------------> tests -> rubric scores + justification',
+            caption: 'Illustrative architecture sketch of the two phases, using the stage names from your workflow notes.',
+          },
+          extra: 'A fair way to name weaknesses: hand-driven, judgement-based, partly inferred, small sample on the evaluation side. These match the limits in your "what would you do differently" chain, so the story stays consistent across the interview.',
+          pushbacks: [
+            {
+              challenge: 'If the weakest part is you, why should I believe the baselines?',
+              answer: "Because the checks don't rely on trusting me: a clean rebuild, matching test ids, and evidence on every known issue. A reviewer can rerun those. What they can't re-derive is why I chose a version set, and I record that.",
+            },
+            {
+              challenge: 'A thousand repos is fantasy. What would you do with ten more?',
+              answer: "Script the triage first, so failures group by their first traceback line, and keep a structured provenance file per repo. With ten more I'd learn which errors repeat, and that tells me what to automate before building anything bigger.",
+            },
+          ],
+        },
+      ],
+      takeaway: 'Teach it as two phases around one verifier: the test suite. Restore and prove a baseline, then grade patches against it, and name the weakest link yourself.',
+    },
+    {
       id: 'imc-title',
       title: 'The title: "Software Engineer" versus an AI training contractor',
       level: 'warmup',

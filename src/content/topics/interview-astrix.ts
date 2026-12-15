@@ -9,6 +9,126 @@ export const topic: Topic = {
   blurb: 'Every question, follow-up and follow-up on the follow-up about your task-management platform, auth and AWS deployment.',
   chains: [
     {
+      id: 'iax-explain-project',
+      title: 'Explain it end to end: what AstriX is, its parts and how a request flows',
+      level: 'core',
+      setup: 'The classic opener: walk me through the whole project. The interviewer wants purpose, components, one request traced for real, where state lives, and what fails. This chain teaches the system from the top, so read it first.',
+      steps: [
+        {
+          id: 'iax-explain-project-1',
+          kind: 'open',
+          interviewer: 'Explain the project to me end to end: what it does, the components, and how a request flows through it.',
+          modelAnswer: `AstriX is a Jira-style task manager for teams. A person signs up, automatically gets a workspace, creates projects in it and tasks in projects, and invites others with a link. What each person can do depends on their role in that workspace: owner, admin or member.\n\nThere are four parts. A React single-page app, served from S3 behind CloudFront. An Express and TypeScript API, running as containers on ECS Fargate behind a load balancer. Postgres for durable data, through Drizzle. And Redis for sessions, one-time tokens and rate-limit counters.\n\nTake creating a task. The browser sends a POST with a bearer access token. The authenticate middleware verifies the JWT, loads the user from Postgres and the session from Redis. The controller validates the body with Zod, looks up my role in that workspace, checks I have the create-task permission, then the service inserts the row scoped to that workspace and returns it.\n\nState: data in Postgres, sessions in Redis, the access token only in browser memory. If Redis is down the API is down, which is my biggest design weakness.`,
+          keyPoints: [
+            'Purpose and users first: workspaces, projects, tasks, roles',
+            'Four components: React SPA on S3 and CloudFront; Express API on Fargate behind an ALB; Postgres; Redis',
+            'Trace one request: bearer JWT, authenticate (user plus session), Zod, role lookup, permission guard, scoped insert',
+            'Where state lives, then what fails: Redis is a hard dependency',
+            'Stop around 90 seconds; offer to trace login next',
+          ],
+          extra: "Delivery path in one line: GitHub Actions verifies and tests, pushes a SHA-tagged image, waits for the ECR scan, promotes latest, runs migrations as a one-off task, then rolls the service with a circuit breaker. Postgres and Redis are external managed services, not Terraform-created. One environment named dev exists and it is the only one.",
+          pushbacks: [
+            { challenge: "That is a lot of boxes for a task tracker. Which of those components did you actually need?", answer: "Fair challenge. Postgres and the API I clearly needed. Redis is the debatable one: it holds sessions, one-time tokens and shared rate-limit counters, and I could have kept sessions in Postgres and had one fewer dependency. I chose Redis for expiry and atomic operations, and I accept the cost that it sits on every request." },
+          ],
+          code: { lang: 'text', caption: 'Component map, as described in the AstriX guide (overview and infra files)', source: `Browser (React SPA, access token in memory)
+  |-- GET app --> CloudFront --> private S3 bucket (OAC)
+  |-- /api/*  --> ALB (public subnets, HTTPS)
+                    --> ECS Fargate tasks (private subnets), one Express container
+                          |-- Postgres (Drizzle)   durable data, external managed
+                          |-- Redis (ioredis)      sessions, one-time tokens, rate limits
+                          |-- Google OAuth, email provider, via NAT gateway
+Secrets: SSM SecureString (KMS) -> task definition
+CI/CD: GitHub Actions --OIDC--> AWS (ECR, ECS, S3, CloudFront)` },
+        },
+        {
+          id: 'iax-explain-project-2',
+          kind: 'open',
+          bridge: 'Follow-up: Trace one specific request in detail: a login, then what happens when the access token expires.',
+          interviewer: 'Take a login and then the first request after the access token expires. Trace it step by step.',
+          modelAnswer: `Login: the browser posts email and password to the login route. A rate limiter that counts only failures runs first. The service finds the account, compares bcrypt, with a dummy hash if the email is unknown so timing does not leak. Then it creates a session in Redis, a hash with the user id, agent, IP and the hash of the refresh token, with a seven day TTL. It signs a fifteen minute access JWT and a seven day refresh JWT, both carrying the user id and session id. The refresh token is set as an httpOnly cookie; the access token comes back in the body and the app keeps it in memory.\n\nFifteen minutes later a request returns 401. The axios interceptor queues everything behind a single refresh call to the refresh route. The server verifies the refresh JWT, loads the session, and runs a Lua script in Redis that compares the stored hash to the presented token's hash and swaps in the new one atomically. Then it returns a new access token, the interceptor retries the queued requests, and the user notices nothing.\n\nIf the hash does not match, that token was already used, so the session is deleted and the user must log in again.`,
+          keyPoints: [
+            'Login: limiter, bcrypt with dummy-hash timing equalisation, Redis session, two JWTs, cookie plus body',
+            'Expiry: 401, single-flight interceptor, refresh route, Lua compare-and-swap, retry',
+            'Reuse detection kills the session',
+            'Name real routes: POST /auth/login, POST /auth/refresh',
+          ],
+          extra: "Real routes under /api/auth: register, login, refresh, google, google/callback, forgot-password, reset-password, verify-email, resend-verification, change-password, logout, logout-all, sessions, sessions/:id. Real files: backend/src/services/auth.service.ts, backend/src/services/redis/session.service.ts, client/src/lib/axios-client.ts.",
+          pushbacks: [
+            { challenge: "You said the user notices nothing. What if two tabs refresh at the same time?", answer: "Then they notice. Both send the same cookie, one rotates, and the other looks like a replay, so my reuse detection destroys the session and logs them out. There is no grace window. Inside one tab I avoid it with the single-flight queue, across tabs I do not, and I would add a short overlap window or a browser lock." },
+          ],
+          code: { lang: 'text', caption: 'Login and refresh as a numbered flow (real names from auth.service.ts, session.service.ts, axios-client.ts)', source: `LOGIN  POST /api/auth/login
+ 1 authLimiter (counts failures only)
+ 2 verifyUserService: findAccount, bcrypt compare (DUMMY hash if no account)
+ 3 createSessionService: Redis HSET session:<id> (7d TTL), SADD user:<uid>:sessions
+ 4 sign access JWT (15m) + refresh JWT (7d), payload {userId, sessionId}
+ 5 Set-Cookie refresh (httpOnly, Lax); body { access_token }
+
+EXPIRED  any route -> 401
+ 6 interceptor: isRefreshing? queue : POST /api/auth/refresh (cookie)
+ 7 refreshAccessTokenService: verify JWT, getSession, isValid
+ 8 Lua COMPARE_AND_ROTATE: invalid | reused | rotated
+ 9 rotated: new access token; reused: delete session, 401
+10 interceptor replays queued requests with the new token` },
+        },
+        {
+          id: 'iax-explain-project-3',
+          kind: 'open',
+          bridge: 'Follow-up on that: now the data view. What is stored where, and what survives a crash?',
+          interviewer: 'Walk me through what state exists, where it lives, and what happens on a crash or a retry.',
+          modelAnswer: `Four places. Postgres holds everything durable: seven tables, users, accounts, workspaces, roles, workspace members, projects and tasks, with foreign keys and cascades. It survives anything.\n\nRedis holds expiring and shared state: session hashes and a per-user set of session ids, one-time reset and verification tokens stored as hashes, and rate-limit counters. All of it has a TTL, so a Redis loss means everyone logs in again, not data loss.\n\nThe browser holds the access token in memory only, so a reload means a silent refresh through the cookie.\n\nOn a crash: a task dying just means ECS starts another, because the API keeps no state in process memory. A request in flight is lost and the client retries. The weak spots are where two stores must agree: password reset updates Postgres then revokes sessions in Redis, and a crash between them leaves the old sessions alive.`,
+          keyPoints: [
+            'Postgres: seven tables, durable; Redis: sessions, one-time tokens, limiter counters, all with TTLs',
+            'Browser: access token in memory only',
+            'The API is stateless in process memory, so tasks are replaceable',
+            'Cross-store crash window: password change then session revoke',
+          ],
+          extra: "Redis keys: session:<id> (hash), user:<userId>:sessions (set), pwreset:<hash> and emailverify:<hash> with their user-keyed counterparts, and the rate-limit-redis counters with per-limiter prefixes. Postgres pool is 15 max per task. A Redis outage takes the API down because sessions and the limiter both depend on it.",
+          pushbacks: [
+            { challenge: "If Redis loses data, everyone is logged out. Is that acceptable for a product?", answer: "For a young product it is a tolerable failure, the data is rebuildable and nothing durable is lost, but it is a bad experience and it would be an incident. With real users I would run a replicated managed Redis and accept that an asynchronous failover can still lose the most recent writes, including a just-rotated token." },
+          ],
+        },
+        {
+          id: 'iax-explain-project-4',
+          kind: 'mcq',
+          bridge: 'Follow-up on that: a check on the order of the middleware and who owns what.',
+          interviewer: 'For a protected route like creating a task, which order of responsibilities is correct?',
+          options: [
+            { text: 'Controller validates, then roleGuard, then authenticate, then the service queries.', why: 'Authentication must come first; nothing else is meaningful without a verified user.' },
+            { text: 'authenticate (JWT, user, Redis session) then the controller parses with Zod, resolves the caller role in the workspace, calls roleGuard, then the service runs workspace-scoped SQL.', why: 'Correct. authenticate is Express middleware; role lookup and roleGuard are called inside the controller; the service owns the queries.' },
+            { text: 'The service checks the role, then the controller queries Postgres directly.', why: 'Services own the queries and controllers stay thin; the permission check is not inside the service.' },
+            { text: 'The load balancer checks the permission before forwarding.', why: 'The ALB only does TLS termination, health checks and routing.' },
+          ],
+          answerIndex: 1,
+        },
+        {
+          id: 'iax-explain-project-5',
+          kind: 'open',
+          bridge: 'Follow-up on that: draw the architecture for me and tell me the weakest part.',
+          interviewer: 'Now draw it, and tell me the weakest part, how it scales, and what you would change.',
+          modelAnswer: `The shape is a layered monolith: routes, controllers, services, one Postgres, one Redis, behind an ALB, with a static SPA on CloudFront. I chose a monolith because registration writes five rows in one transaction and I wanted that to stay a transaction.\n\nThe weakest part is the cookie topology. The app and API are on different registrable domains but the refresh cookie is SameSite Lax, so I expect silent refresh to fail in the deployed environment. I have reasoned it, not yet watched it in a browser. Second, Redis is on every request path. Third, there is one environment.\n\nScaling: the API is stateless so I can add tasks; the first limits would be per-request fan-out of four or five queries and the database connection ceiling, fifteen per task. I have no load numbers to quote.\n\nWhat I would change: one parent domain with a real certificate, route-level permission middleware, and a second environment.`,
+          keyPoints: [
+            'Layered monolith by choice: transaction across five rows',
+            'Weakest first: cross-site Lax cookie, expected not observed',
+            'Then Redis on every request, one environment',
+            'Scale: stateless tasks; limits are fan-out and connection ceiling; no capacity number',
+            'Change: shared domain and cert, route-level permissions, second environment',
+          ],
+          extra: "Ranked weak spots live in PLAN.md and the guide: cross-site cookie, Redis hard dependency, rollback workflow that probably does not switch images, single environment with mutable ECR tags, self-signed ALB certificate. The k6 README says single-machine results were noise, so never quote a throughput figure for AstriX.",
+          pushbacks: [
+            { challenge: "You list serious weaknesses and still call it production-shaped. Which is it: robust or broken?", answer: "Neither word fits well. It is a working system with fail-safe behaviour in some places, such as boot guards, redacted logs and gated deploys, and known open gaps in others. I name the gaps because they are bounded and written down, and I would not call it production-proven." },
+            { challenge: "Why not microservices if you care about scale?", answer: "Because the scale concern is hypothetical and the cost is real: I would give up a single transaction for registration and add network failure modes. If a part had a different scaling profile, like email sending, I would split that off first as a queue-backed worker." },
+          ],
+          code: { lang: 'text', caption: 'Architecture sketch to reproduce on a whiteboard', source: `[Browser] --> [CloudFront + S3 (SPA)]
+    |
+    +--HTTPS--> [ALB] --> [Fargate x2, Express]
+                              |       |
+                          [Postgres] [Redis]
+Weakest: cookie topology (different sites), Redis on every request, one env` },
+        },
+      ],
+      takeaway: 'Purpose, four components, one traced request, where state lives, then the honest weakest part. Everything else in this file is a deeper follow-up on one of those beats.',
+    },
+    {
       id: 'iax-pitch',
       title: 'Tell me about AstriX: the opener and the honesty questions behind it',
       level: 'warmup',

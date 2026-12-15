@@ -14,3 +14,14 @@ The schema (`src/content/schema.ts`) now has two new optional fields on `open` s
 - Keep it honest and consistent with your existing file and the resume gaps in `tasks/interview-resume.md`. Synthetic/simulated labels still go in the same sentence as every spoken number.
 - Edit only your own file `src/content/topics/<slug>.ts`. No git. Do not change ids. Keep every chain valid: `bridge` on steps 2+, 3 to 5 steps, `keyPoints` 2 to 7 entries.
 - Finish with `npx tsc --noEmit` and `npx vitest run` green for your file. Report in under 120 words: counts of pushbacks, extras and code snippets, and anything you could not verify.
+
+## Addendum: the "explain the project end to end" chain
+The user asked: "add one more question in each which explains me the project (workflow, request) and all".
+Add ONE new chain at the START of the `chains` array of your file (id `<prefix>-explain-project`, level `core`, title starting "Explain it end to end:"). It is the interviewer's classic "walk me through the project" and must teach the whole system to a newcomer, in the user's first-person spoken voice, with all matrix levels:
+1. Opener (`open`): "Explain the project to me end to end: what it does, the components, and how a request flows through it." A 90-second spoken walkthrough: purpose, users, components, the main workflow, one concrete request traced step by step (name the real endpoints, files, graph nodes, tools or pipeline stages from the sources), where state lives, what fails and how it recovers.
+2. Follow-up (`open`): "Trace one specific request/run in detail" (e.g. a login and token refresh; a prediction request through cache, agent, critic and fallback; a research run from POST to report with a crash resume; a repo going from broken to a 95% passing Docker baseline and then graded). Include a `text` or code snippet of the flow (a numbered sequence or a small diagram in `lang: 'text'`), real names from the sources.
+3. Follow-up on that (`open`): the data/state view: what is stored where, what is in memory versus durable, what happens on a crash or retry.
+4. A non-open check step (`mcp`/`oneword`/`code-fill`) on the order of the stages or the component that owns a responsibility (use the real names).
+5. Trap/deepen (`open`): "draw the architecture and tell me the weakest part / what you would change / how it scales".
+Give the openers 1, 2 and 5 `extra` and `pushbacks` with answers, and a `code` snippet on at least two. Everything must match the real sources; label synthetic/simulated numbers; mark real-memory facts `[confirm: ...]`. For `interview-resume`, make it "Explain each of your four items in under two minutes" (ChefPulse, Mercor, AstriX, Deep Research), one component per step as an overview of the workflow of each, consistent with the dedicated topics.
+Keep `npx tsc --noEmit` and `npx vitest run` green; edit only your own file; report in under 80 words.

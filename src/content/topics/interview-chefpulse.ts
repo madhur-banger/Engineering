@@ -9,6 +9,139 @@ export const topic: Topic = {
   blurb: 'Every question, follow-up and follow-up on the follow-up about the combi-oven AI job, from the trivial to the trap.',
   chains: [
     {
+      id: 'icp-explain-project',
+      title: 'Explain it end to end: the ChefPulse system, one request at a time',
+      level: 'core',
+      setup: 'The classic opener of a technical loop: walk me through the project. The interviewer then traces one request with you, asks where state lives and what survives a crash, and ends by asking you to draw it and name the weakest part.',
+      steps: [
+        {
+          id: 'icp-explain-project-1',
+          kind: 'open',
+          interviewer: 'Explain the project to me end to end: what it does, the components, and how a request flows through it.',
+          modelAnswer: `ChefPulse predicts the cooking program for a commercial combi oven. A program is a few phases, each with temperature, humidity, fan speed and duration. The user is a chef at the oven who picks a recipe, enters the load in kilograms and pieces, or photographs the tray, and gets a suggested program to review before cooking.\n\nThe parts are a React and Vite frontend, a FastAPI backend with a database of recipes, past sessions, predictions and chef ratings, and a prediction agent. The agent uses a gradient-boosted regressor for a prior, Gemini 2.5 Flash for the proposal, a programmatic critic, and a rule tier as the last resort. The camera path adds Gemini to name the food and YOLOv8n to count pieces.\n\nA request goes: the route loads the recipe and releases its database connection, the orchestrator checks the two cache layers, shares work with identical requests in flight, selects history, and builds a context. The agent computes the prior, calls the LLM, the critic checks it, it retries or fails over, blends, and the orchestrator clamps every value, saves the prediction and returns the program with a trace. If something fails, a lower tier answers, so there is always a result. The accuracy and load numbers I quote come from a synthetic benchmark with a simulated LLM, not from real kitchens.`,
+          keyPoints: [
+            'Purpose and user: chef picks a recipe and load, reviews the suggested program; probe decides doneness',
+            'Components: React/Vite UI, FastAPI, DB, orchestrator, agent (regressor prior, Gemini 2.5 Flash, critic, rule tier), camera path',
+            'Main flow: route, cache, single flight, history, context, agent, critic, blend, clamp, save',
+            'Failure story: retries, tiered failover, circuit breaker; state the synthetic label once',
+            '[confirm: how the client platform called the endpoint and what the UI looked like there]',
+          ],
+          extra: 'Endpoints worth naming: the prediction route (POST /api/predictions/), the camera route, /api/agent/stats for live counters and /api/agent/results for the committed evaluation output behind the insights page. The v3 modules are the orchestrator, agent loop, critic, breaker, providers (llm, ml, rule), cache agent and single-flight, and an evalkit package with the synthetic generator, pipelines, run_eval and loadtest.',
+          pushbacks: [
+            { challenge: 'That is a lot of machinery for predicting a number. Where is the actual intelligence?', answer: 'The honest answer is that most of the machinery is there to make a model\'s output safe to use, not to be clever. The learning is in the regressor and in what history the model sees. On the synthetic benchmark with the simulated LLM the regressor alone is as good as the whole system, and I say that. The LLM is meant for recipes with no history, which is unproven until a real-key run.' },
+          ],
+          code: {
+            lang: 'text',
+            caption: 'The request path in one view (names from the ChefPulse deep dive)',
+            source: `POST /api/predictions/
+  route        load recipe, db.rollback() to release the connection
+  orchestrator cache L1 (in-process) -> L2 (Redis, optional)
+               single flight: identical in-flight requests share one compute
+               history in a worker thread: pool of 50, rated >= 4, closest 5
+               build PredictionContext
+  agent        prior (regressor) -> LLM (8 s timeout) -> critic
+               rejected: retry with issues (max 2) -> regressor -> rule tier
+               accepted LLM answer: blend with prior (weight 0.5)
+  orchestrator clamp to oven limits, save Prediction, cache llm/ml tiers only
+  response     program + tier + retries + issues + trace`,
+          },
+        },
+        {
+          id: 'icp-explain-project-2',
+          kind: 'open',
+          bridge: 'Follow-up: trace one specific request for me, a 4 kilogram load on a recipe where the LLM times out once.',
+          interviewer: 'Trace one specific request: the LLM times out once and then answers. What happens, step by step, and what does the chef get back?',
+          modelAnswer: `The request arrives and the route loads the recipe and releases the database connection before waiting on anything slow. The orchestrator looks in the first-layer cache, then Redis if configured. It misses, so it registers as the leader for that key in the single-flight map.\n\nIt loads history in a worker thread, five closest well-rated sessions, and builds the context. The agent computes the regressor prior first, which takes milliseconds. Then it calls the LLM with an eight second timeout. That first call times out, which counts as a failure for the breaker. The legal-action rule now offers a retry, so it calls again and the model answers. The critic checks the phase count, the ranges and the divergence from the prior. If it accepts, the answer is blended with the prior, the confidence drops one level because a failure happened, and the orchestrator clamps and saves it.\n\nThe chef gets the program, the tier, the retry count and a trace with each step's timing, and a second chef asking for the same load in the next ten minutes gets it from the cache.`,
+          keyPoints: [
+            'Order: route, cache miss, single-flight leader, history, context, prior first, LLM call',
+            'Timeout counts as a breaker failure; retry is a legal action; critic then decides',
+            'Accepted answer: blend with prior, confidence lowered one level, clamp, save',
+            'Response carries tier, retries, issues, trace; cache holds it for ten minutes',
+            'Worst case wait is about 24 s by arithmetic (3 x 8 s), derived not measured',
+          ],
+          extra: 'A trace for this request reads: compute prior, call LLM (failed), retry LLM, critique (accepted), blend. If the critic had rejected it, the trace would add critique (rejected) and another retry; after two retries the next legal action is the regressor, then the rule tier. The metrics counters for retries, failovers and step latency increment as each step happens.',
+          pushbacks: [
+            { challenge: 'Why compute the prior first? You are spending work before you know you need it.', answer: 'Because it is cheap, a few milliseconds, and it is needed for two things: the critic needs an independent reference to judge the LLM, and failover is instant if the LLM never answers. The cost of computing it unnecessarily is tiny compared with one wasted model call.' },
+          ],
+          code: {
+            lang: 'text',
+            caption: 'Trace of the request above (step names as in the agent trace; illustrative timings omitted)',
+            source: `1  compute_prior     regressor prior for each phase
+2  call_llm          timeout after 8 s  -> breaker.record_failure()
+3  retry_llm         prompt now carries the retry context
+4  critique          phase count ok, ranges ok, within 25 C and 0.6-1.6x of prior -> accepted
+5  blend             0.5 * LLM + 0.5 * prior, confidence one step lower
+then clamp -> save Prediction -> cache (tier llm) -> return with trace`,
+          },
+        },
+        {
+          id: 'icp-explain-project-3',
+          kind: 'open',
+          bridge: 'Follow-up on that: where does state live, and what happens if the process crashes mid-request?',
+          interviewer: 'Where does state live? What is in memory, what is durable, and what happens on a crash or a retry?',
+          modelAnswer: `Durable state is in the database: the recipes seeded from the manufacturer files, cooking sessions, predictions and the chef ratings. The trained regressor is a file on disk, generated on first run and loaded at startup. Redis is a shared cache and is optional, so it holds only things I can recompute.\n\nIn memory, per process: the first-layer cache, the single-flight map, the circuit breaker state and the stats collector behind the insights page. If the process crashes mid-request, that request is lost and the client retries; nothing is half-written, because the prediction is saved only after the result is computed. The cache and breaker start empty, which is safe. A retry hits the same path; identical keys re-coalesce.\n\nSo nothing in the prediction path needs recovery. The honest limits: with several replicas the in-memory parts are per replica, and I have not run a crash drill.`,
+          keyPoints: [
+            'Durable: DB (recipes, sessions, predictions, ratings) and the regressor file ml_model.joblib',
+            'Redis: optional shared cache, recomputable',
+            'Per process: L1 cache, in-flight map, breaker, stats',
+            'Prediction saved after compute; a crash loses only the in-flight request',
+            'No crash drill run; replicas do not share breaker or in-flight state',
+          ],
+          extra: 'The regressor is loaded or trained in a worker thread at startup (about two seconds to train) so the first request does not pay for it. Cache entries have a ten minute TTL and are not invalidated when a new rating arrives. Start-up also creates tables and configures tracing; the app attaches Redis with quarter-second socket timeouts only if a URL is set.',
+          pushbacks: [
+            { challenge: 'You say nothing needs recovery, but a lost request is a lost request. What does the chef see?', answer: 'The chef sees an error or a timeout and presses the button again; the program is a suggestion and nothing is dispatched to the oven by this path. For a suggestion service I think that is the right level of durability. If predictions were used for automatic starts I would add idempotency keys and a queue, and I would not use this design.' },
+          ],
+        },
+        {
+          id: 'icp-explain-project-4',
+          kind: 'mcq',
+          bridge: 'Quick check on ownership of the stages.',
+          interviewer: 'Which component enforces the oven limits as the very last step, even if the critic has a bug?',
+          options: [
+            { text: 'The orchestrator\'s clamp, applied after the agent returns', why: 'Correct. The clamp runs after the agent as a last line of defence, so a critic bug cannot send an out-of-range value on.' },
+            { text: 'The circuit breaker', why: 'The breaker only decides whether to call the LLM provider; it knows nothing about values.' },
+            { text: 'The single-flight map', why: 'It shares in-flight computations; it does not validate output.' },
+            { text: 'The Redis cache', why: 'The cache stores answers; it does not check them.' },
+          ],
+          answerIndex: 0,
+        },
+        {
+          id: 'icp-explain-project-5',
+          kind: 'open',
+          bridge: 'Trap: draw the architecture on the whiteboard and tell me the weakest part.',
+          interviewer: 'Draw the architecture and tell me the weakest part, what you would change and how it scales.',
+          modelAnswer: `I would draw the chef's UI on the left, the FastAPI route, then the orchestrator with cache and single flight, then the agent with the regressor, LLM, critic and rule tier, the database below and Redis on the side.\n\nThe weakest part is not a component, it is the evidence. Every accuracy and load number is from a synthetic benchmark with a simulated model, and the LLM tier's value over the regressor is unproven. Technically, the weakest spots are the per-process state, the missing request deadline, so the worst case is about 24 seconds, the half-open breaker gap, the untuned critic thresholds, and an observability stack I defined but did not run.\n\nWhat I would change first is the real-key evaluation and a total deadline. It scales by adding replicas behind a load balancer: the cache is shared through Redis, and what does not scale cleanly is per-process breaker and coalescing, and the provider itself, whose latency and rate limits will dominate.`,
+          keyPoints: [
+            'Draw: UI, route, orchestrator (cache, single flight), agent (prior, LLM, critic, rule), DB, Redis',
+            'Weakest: unproven evidence (synthetic, simulated); then deadline, half-open gap, untuned thresholds, unrun observability',
+            'First changes: real-key evaluation, total request deadline, fix half-open probe',
+            'Scale: replicas plus Redis; per-process state and provider limits are the limits',
+          ],
+          extra: 'Name the limits in the order of risk to the chef: output quality (unproven on real data), latency worst case, then operations (alerts not run). A sentence that always works: "everything I can show is a mechanism, the next step is evidence".',
+          pushbacks: [
+            { challenge: 'You listed a dozen weaknesses. Why should I trust anything you built?', answer: 'Because I listed them. The mechanisms are tested: failover, retries, the deadlock fix and the unit and duration bugs each have a test that failed first, and the benchmark is reproducible by one command with every number labelled. What I will not do is claim real-kitchen accuracy. Naming the gaps is how you can tell which parts to rely on.' },
+          ],
+          code: {
+            lang: 'text',
+            caption: 'Whiteboard version of the architecture (names from the deep dive)',
+            source: `chef UI (React, Vite)  --POST /api/predictions/-->  FastAPI route
+   |                                                     |
+   | trace panel <-- program, tier, retries, trace       v
+   |                                            orchestrator
+   |                                   cache L1 -> Redis L2, single flight
+   |                                                     |
+   |                                                     v
+   |                              agent: prior(ml) -> LLM -> critic -> retry
+   |                                         -> ml tier -> rule tier -> blend
+   |                                                     |
+   +-- camera: Gemini (food) + YOLOv8n (count)           v
+                                            clamp -> DB (Prediction) -> response`,
+          },
+        },
+      ],
+      takeaway: 'Purpose, components, one traced request, where state lives, then the weakest part named by you; label every number synthetic.',
+    },
+    {
       id: 'icp-pitch',
       title: 'The 30-second pitch and what is actually in production',
       level: 'warmup',

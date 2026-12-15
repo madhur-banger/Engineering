@@ -45,6 +45,54 @@ const chain = (
 })
 
 const ENRICH: Record<string, Enrich> = {
+  'irs-explain-project-1': {
+    extra: `Request path in the oven service: route, then orchestrator (two-layer cache, single-flight coalescing, history in a worker thread, context object), then agent (regressor prior, LLM, critic with retries, tiered failover to regressor then rules), then clamp, save, trace. All accuracy and throughput figures are from a synthetic benchmark with a simulated LLM and say nothing about the real provider. The first version was one Gemini prompt, a clamp and an in-memory cache; each addition came from a measured failure.`,
+    pushbacks: [{
+      challenge: `That is a lot of machinery for predicting an oven time. Is it over-engineered?`,
+      answer: `Each piece answers a failure I measured: the critic and the tiers handle bad or missing LLM output, the cache and coalescing handle repeated requests, and the clamp enforces oven limits. I would agree that the benchmark is synthetic, so the case for each piece rests on my modelled faults, and I would revisit each with real traffic.`,
+    }],
+    code: {
+      lang: 'text',
+      caption: `Request flow of the oven prediction service, from the ChefPulse topic (condensed)`,
+      source: `prediction route (path: [confirm])\n 1. route: load recipe, release the DB connection\n 2. orchestrator: cache (memory, then Redis) -> hit? return\n 3. coalesce identical in-flight requests (single flight)\n 4. load rated history, build one context object\n 5. agent: regressor prior -> LLM -> critic (retry with complaints)\n 6. still failing: fail over to regressor, then rule tier\n 7. blend with prior, clamp to oven limits, save\n 8. return program + trace (tier, retries, issues)`,
+    },
+  },
+  'irs-explain-project-2': {
+    extra: `Say the method more than the library: the first traceback dates the code (np.int removed in NumPy 1.24; collections.Mapping removed in Python 3.10; distutils removed in Python 3.12), so Python and library pins are chosen as a set. The result is a baseline: measured once in a pinned Docker image, with residual failures documented. [confirm: libraries, tasks and models counted; and that the four rubric dimensions on the resume are a subset of six.]`,
+    pushbacks: [{
+      challenge: `You edited nothing in the libraries. Then you did not really restore them.`,
+      answer: `I restored the environment, not the source, and that is deliberate: a baseline has to measure the code as it was, so changing the code would change what I measure. If the task were to maintain or upgrade a library, I would edit the code deliberately, with tests and a changelog.`,
+    }],
+    code: {
+      lang: 'text',
+      caption: `Illustrative Mercor workflow (method only; no lab, library or task details)`,
+      source: `1. run the suite on a modern setup           -> ~30-40% passing\n2. read the first traceback, date the code   -> e.g. np.int means < NumPy 1.24\n3. choose pins as a set (Python, NumPy, Cython, pytest)\n4. Dockerfile with pinned base and constraints\n5. rerun until stable                         -> 95%+ of tests that ran\n6. document residual failures as known issues\n7. run 3-4 models on tasks in the image, score with the rubric,\n   write a justification for every score`,
+    },
+  },
+  'irs-explain-project-3': {
+    extra: `State in AstriX: Postgres holds users, workspaces, memberships with roles, projects, tasks and accounts, with unique indexes enforced by the database. Redis holds session hashes with a 7 day TTL, one-time reset tokens and rate-limit counters. The access token lives in browser memory; the refresh token is an httpOnly cookie. After the Drizzle port I lost three unique constraints and restored them later in commit 57d744a; say that before you are asked.`,
+    pushbacks: [{
+      challenge: `If every request reads Postgres and Redis, what is left of the JWT being stateless?`,
+      answer: `Very little, and I said so. I traded statelessness for instant revocation: the session check is what makes logout and password change effective. The JWT still gives a cheap CPU-only rejection of garbage and expired tokens before any store is touched.`,
+    }],
+    code: {
+      lang: 'text',
+      caption: `AstriX login and protected request, from the routes and middleware (condensed)`,
+      source: `POST /auth/login  (authLimiter)\n  loginController: bcrypt compare -> session in Redis -> access JWT + refresh cookie\nGET  /workspaces/...  (Authorization: Bearer)\n  authenticate: verify JWT -> user from Postgres -> session from Redis\n  permission middleware: role in this workspace\n  controller: Zod validation -> service: Drizzle -> Postgres\nPOST /auth/refresh  (refreshLimiter): rotate single-use token (Lua compare-and-swap)`,
+    },
+  },
+  'irs-explain-project-5': {
+    extra: `Graph from the source: input_guard, planner, approval (interrupt, first pass only), researcher x N via Send, critic, route_after_critic (stop if sufficient, at the iteration cap or when the next pass would bust the budget), synthesizer, output_guard. LangGraph re-runs an interrupted node from the top, so side effects need idempotency keys. Every metric is simulated: real graph, fake model and search calls, injected faults. Honest limits from the source: eight eval cases, an in-process concurrency tracker, no idempotency key on duplicate POSTs, prompt-injection exposure through retrieved text, and a projected budget cap rather than a hard one.`,
+    pushbacks: [{
+      challenge: `You said you would name the weakest part. Which single change would you make first?`,
+      answer: `Run it once with real provider keys and measure live quality and cost, because every number I quote is simulated. After that, an idempotency key on run creation and a Redis-backed concurrency tracker so it scales past one replica. The first removes my biggest evidence gap; the others are known engineering gaps.`,
+    }],
+    code: {
+      lang: 'text',
+      caption: `Deep Research graph order, from the source's request-flow table (condensed)`,
+      source: `input_guard -> planner -> approval (interrupt if HITL, first pass)\n   -> researcher x N (parallel, Send) -> critic -> route_after_critic\n        loop back to planner with gaps, or:\n   -> synthesizer -> output_guard (verify cited URLs)\n        fail -> back to synthesizer (bounded repairs) -> END`,
+    },
+  },
   'irs-intro-60-1': {
     extra: `Interviewers usually decide in the first minute whether you can be concise. Keep the intro to who, two jobs, two projects, what you want. Hold every number for the follow-ups, where you can attach its label and denominator. [confirm: the exact title and dates you will defend for Mercor and the Munich stint.]`,
     pushbacks: [{
@@ -991,6 +1039,74 @@ export const topic: Topic = {
   emoji: '📄',
   blurb: 'Skills-list probes (DynamoDB, SQS, Lambda, the certifications), education, why you, why now, and the gaps an interviewer will find.',
   chains: [
+    chain(
+      'irs-explain-project',
+      'Explain it end to end: your four items in under two minutes each',
+      'core',
+      `The classic "walk me through it". The interviewer picks your resume's four items, ChefPulse, Mercor, AstriX and the Deep Research Agent, and wants each explained in under two minutes: what it is, the components, the main workflow and what fails. One item per step, in the same order as the resume.`,
+      `For each item: purpose, the components with their real names, one traced run, where state lives, what fails and how it recovers. Label every synthetic or simulated number in the same sentence, and say the limit yourself.`,
+      [
+        open(
+          `Explain your oven project end to end in under two minutes: what it does, the components, and how a request flows through it.`,
+          `It predicts a cooking program for a commercial combi oven: given a recipe, the weight and the number of pieces, it returns temperature, fan, humidity and time phases. I interviewed chefs for requirements, and the system is a FastAPI service.\n\nA request hits the prediction route, which loads the recipe and releases the database connection before anything slow. The orchestrator checks a two-layer cache, in-process then Redis, and identical in-flight requests share one computation. On a miss it loads rated history and builds one context object. The agent computes a regressor prior, asks the LLM, and a critic checks the answer. If the critic rejects it, we re-prompt with the complaints; if that keeps failing we fail over to the regressor and then to a rule tier. Then the orchestrator clamps every number to the oven limits, saves the prediction and returns the program with a trace.\n\nState: recipes, history and predictions in the database, cache in Redis and memory. What fails: the LLM, which is why there are tiers. The numbers I have, for example gross errors from 5.7% to 0%, are from a synthetic benchmark with a simulated LLM, not production. The prediction is advisory; the core probe controls doneness.`,
+          [
+            `Components: route, orchestrator (cache, coalescing, history, clamp), agent (prior, LLM, critic), tiers, trace`,
+            `Route releases the DB connection before any await`,
+            `Failure story: critic retries, then regressor, then rule tier`,
+            `Numbers carry synthetic benchmark and simulated LLM in the same sentence`,
+            `Advisory only: the probe and the chef control doneness`,
+            `[confirm: where the endpoint sat in the client platform and who consumed it]`,
+          ],
+        ),
+        open(
+          `Now the Mercor work, in under two minutes: what was the workflow, from a broken repository to a graded model?`,
+          `It had two stages. First, environment restoration: I took an old scientific Python library whose tests mostly failed on a modern setup, around 30 to 40 percent passing. I read the first traceback and used it to date the code, for example a removed NumPy alias meant it predated NumPy 1.24. I used commit history, CI configs and contributor discussions to choose a consistent set of Python, NumPy, Cython and pytest versions, pinned them in a Dockerfile, and reran until over 95 percent passed. The remaining failures, such as numeric drift or tests needing network or a display, I documented as known issues, so the baseline is explicit about what it cannot cover.\n\nSecond, evaluation: inside those environments I ran three or four frontier models on coding tasks and scored each attempt with a multi-dimensional rubric, correctness, efficiency, regression safety and scope discipline among others, with a written justification for every score.\n\nI cannot name the lab, the tasks or model-specific results, because of confidentiality. The 95 percent is the share of tests that ran in a pinned environment, not a claim about the library.`,
+          [
+            `Stage 1: traceback to era, pins, Dockerfile, rerun, known issues`,
+            `Stage 2: models graded with a rubric and written justifications`,
+            `Say what the 95% is: tests that ran in the pinned environment`,
+            `Confidentiality: no lab, task content or model-specific scores`,
+            `State that it was a contract, see the title chain`,
+            `[confirm: how many libraries and tasks you can honestly count]`,
+          ],
+          `Follow-up: now the Mercor item, as a workflow from a broken repository to a graded model.`,
+        ),
+        open(
+          `AstriX in under two minutes: components, a request through it, and where the state lives.`,
+          `AstriX is a Jira-style workspace, project and task manager. The components are a React single-page app, an Express and TypeScript API, Postgres through Drizzle for the relational data, Redis for sessions, one-time tokens and rate limits, and AWS infrastructure in Terraform.\n\nLogin: POST /auth/login passes the auth rate limiter, the controller checks the password with bcrypt, creates a session in Redis and returns a 15-minute access token, with a rotating refresh token in an httpOnly cookie. Each protected call carries the access token; the authenticate middleware verifies it, loads the user from Postgres and checks the session in Redis, so revoking the session kills the token at once. Then a permission middleware checks the role in that workspace, the controller validates with Zod, and a service queries Postgres.\n\nDeployment: GitHub Actions assumes an AWS role through OIDC, pushes the image to ECR and updates the ECS Fargate service behind an ALB; the front end sits on S3 behind CloudFront. It is one environment named dev with no real users, so I do not claim traffic or uptime.`,
+          [
+            `Components: React, Express, Drizzle and Postgres, Redis, Terraform on AWS`,
+            `Flow: login, session in Redis, JWT, authenticate, permission, Zod, service`,
+            `State: durable in Postgres; sessions, tokens and counters in Redis`,
+            `Deploy: OIDC, ECR, ECS Fargate behind an ALB; S3 and CloudFront for the SPA`,
+            `Limit: one environment, no real users`,
+          ],
+          `Follow-up on that: next, AstriX, with the state view.`,
+        ),
+        fill(
+          `Order check on the research agent before the last item.`,
+          `Fill in the two stages that are missing from the Deep Research Agent graph, in order.`,
+          `text`,
+          `input_guard -> planner -> ___ -> researchers (parallel) -> ___ -> synthesizer -> output_guard`,
+          [[`approval`, `approval gate`, `human approval`], [`critic`]],
+          `After the planner, an optional human approval gate pauses with interrupt() when human-in-the-loop is on. The researchers fan out in parallel with Send, and the critic decides whether to loop back to the planner or move on to the synthesizer. The output guard verifies citations and can send the report back for repair.`,
+        ),
+        open(
+          `Last one, the Deep Research Agent in under two minutes, and then tell me the weakest part of all four.`,
+          `It is a durable, citation-checked research agent built as a LangGraph state machine behind FastAPI. A query goes through an input guardrail, a planner that splits it into subtasks, an optional human approval gate, parallel ReAct researchers that search the web, and a critic that decides whether to loop. A synthesizer writes a structured cited report and the output guard checks that every cited URL was actually returned by a researcher; if not, the report goes back for repair.\n\nState is checkpointed at every superstep under a thread id, in Postgres or SQLite, so a crash resumes from the last checkpoint, with at-least-once behaviour inside the node that was running. The numbers are simulated: 16.2% to 97.7% run success under 10% injected provider failures with selective retries, and 886 of 886 injected crashes resumed, saving about 67% of LLM calls, from 1,000 seeded runs with a fake model and fake search.\n\nWeakest part overall: none of my numbers is a live or production measurement. For this agent I have no live quality figures and only eight eval cases; for AstriX no real users; for the oven project a synthetic benchmark.`,
+          [
+            `Nodes: input guard, planner, approval, parallel researchers, critic, synthesizer, output guard`,
+            `State: checkpoint per superstep under a thread id; Postgres or SQLite`,
+            `Resume is at-least-once inside the node, so side effects would need idempotency keys`,
+            `Every number: simulated, 1,000 seeded runs, fake model and search`,
+            `Weakest part: no live measurement; in-process concurrency tracker; no idempotency key on POST`,
+            `[confirm: whether a live-key run has happened since the source was written]`,
+          ],
+          `Follow-up on that: finally, the Deep Research Agent, and the weakest part of the four.`,
+        ),
+      ],
+    ),
+
     chain(
       'irs-intro-60',
       'The 60-second introduction',
