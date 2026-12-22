@@ -1,7 +1,7 @@
 import type { Guide } from '../guide-schema'
 
 export const guide: Guide = {
-  "slug": "arch-astrix",
+  "slug": "interview-astrix",
   "intro": "AstriX is a full-stack workspace, project and task manager in the style of Jira: a React single-page app, an Express and TypeScript API with 40 REST endpoints, Postgres through Drizzle, Redis for sessions and rate limits, and an AWS deployment defined in Terraform and shipped by GitHub Actions. This page is the whole architecture in one reading: a spoken overview you can say aloud, a system map, the technology and file inventories, the six flows an interviewer is most likely to probe with the real code, the trade-offs, the failure modes and tests, and an honest list of gaps. Everything comes from the repository and its git history. Where the resume and the repo disagree, most importantly MongoDB versus Postgres, the guide says exactly what to say.",
   "readingMinutes": 75,
   "sections": [

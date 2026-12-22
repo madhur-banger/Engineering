@@ -3,10 +3,10 @@ import type { Topic } from '../schema'
 export const topic: Topic = {
   slug: 'interview-mercor',
   number: 81,
-  title: 'Interview: Mercor',
+  title: 'Mercor: architecture, then interview questions',
   tier: 'Interview',
   emoji: '🧰',
-  blurb: 'Every question, follow-up and follow-up on the follow-up about building reproducible test environments for 15 open-source Python repos and comparing Grok 4 with Claude and OpenAI models.',
+  blurb: 'Restoring legacy libraries and grading frontier models: read the architecture end to end first (stages, tools, artifacts, trade-offs), then drill every question and follow-up.',
   chains: [
     {
       id: 'imc-explain-project',

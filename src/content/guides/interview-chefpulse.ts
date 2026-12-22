@@ -1,7 +1,7 @@
 import type { Guide } from '../guide-schema'
 
 export const guide: Guide = {
-  slug: 'arch-chefpulse',
+  slug: 'interview-chefpulse',
   intro:
     "This is the architecture of ChefPulse as the code in /Users/madhur/Desktop/batch24-marmon actually is today. ChefPulse predicts the cooking program (temperature, humidity, fan level, duration per phase) for a commercial combi oven from a recipe and a load. The page gives you the words to say, the component map, the technology inventory, a file map, the main flows with real code, the trade-offs, what breaks, what is not built, the hard points, and a cheat sheet of numbers with how each was computed. Two rules run through it. Every accuracy and load number comes from a SYNTHETIC evaluation with a SIMULATED LLM, and the caveats are stated once, in section 10. And the git history dates the agent, cache, observability and CI work to December 2026, unpushed, which affects how you describe it (section 13).",
   readingMinutes: 85,
