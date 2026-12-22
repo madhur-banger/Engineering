@@ -3,10 +3,10 @@ import type { Topic } from '../schema'
 export const topic: Topic = {
   slug: 'interview-chefpulse',
   number: 80,
-  title: 'Interview: ChefPulse (UnternehmerTUM)',
+  title: 'ChefPulse (UnternehmerTUM): architecture, then interview questions',
   tier: 'Interview',
   emoji: '🍳',
-  blurb: 'Every question, follow-up and follow-up on the follow-up about the combi-oven AI job, from the trivial to the trap.',
+  blurb: 'The combi-oven AI job: read the architecture end to end first (stack, request flow, files, trade-offs, code), then drill every question, follow-up and follow-up on the follow-up.',
   chains: [
     {
       id: 'icp-explain-project',

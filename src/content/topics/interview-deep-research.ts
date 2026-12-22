@@ -3,10 +3,10 @@ import type { Topic } from '../schema'
 export const topic: Topic = {
   slug: 'interview-deep-research',
   number: 83,
-  title: 'Interview: Deep Research Agent',
+  title: 'Deep Research Agent: architecture, then interview questions',
   tier: 'Interview',
   emoji: '🔎',
-  blurb: 'Every question, follow-up and follow-up on the follow-up about the durable LangGraph research agent.',
+  blurb: 'The durable LangGraph research agent: read the architecture end to end first (graph, nodes, checkpoints, retries, trade-offs, code), then drill every question and follow-up.',
   chains: [
     {
       id: 'idr-explain-project',

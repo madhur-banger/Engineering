@@ -12,7 +12,7 @@ const table = (caption: string, head: string[], rows: string[][]): Block => ({ t
 const terms = (items: [string, string][]): Block => ({ type: 'terms', items: items.map(([term, meaning]) => ({ term, meaning })) })
 
 export const guide: Guide = {
-  slug: 'arch-deep-research',
+  slug: 'interview-deep-research',
   intro:
     "This is the whole architecture of your Deep Research Agent, read once, end to end: a LangGraph state machine (input guard, planner, optional human approval, parallel ReAct researchers, critic loop, synthesizer, output guard) behind a FastAPI service with durable checkpoints, retries, a budget cap, auth, rate limits, tracing and metrics. It is organised architecture-first: system map, technology inventory, file map, six flows with real code, trade-offs, failure modes, honest gaps, then how to say it. Every benchmark number in this repo comes from a simulation with fake model and search calls, and this page labels each one as simulated and shows exactly how it is computed. Facts were read from the repository at commit 8947945 and checked by running the test suite, mypy and parts of the metrics suite.",
   readingMinutes: 80,

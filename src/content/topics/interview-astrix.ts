@@ -3,10 +3,10 @@ import type { Topic } from '../schema'
 export const topic: Topic = {
   slug: 'interview-astrix',
   number: 82,
-  title: 'Interview: AstriX',
+  title: 'AstriX: architecture, then interview questions',
   tier: 'Interview',
   emoji: '⭐',
-  blurb: 'Every question, follow-up and follow-up on the follow-up about your task-management platform, auth and AWS deployment.',
+  blurb: 'Your task-management platform: read the architecture end to end first (API, auth, data, frontend, AWS, CI, trade-offs, code), then drill every question and follow-up.',
   chains: [
     {
       id: 'iax-explain-project',

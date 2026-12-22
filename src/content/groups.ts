@@ -13,7 +13,7 @@ export const GROUPS: TopicGroup[] = [
     id: 'interview',
     title: 'Interview',
     emoji: '🎯',
-    blurb: 'Read the four architecture pages first (each one explains a job or project end to end, no questions), then drill the Q&A pages: your resume turned into questions, follow-ups and follow-ups on the follow-ups. Two jobs, two projects, and the resume itself, from the trivial to the trap.',
+    blurb: 'One page per job or project: the architecture first (end to end, no questions), then the interview questions below it, from the trivial to the trap. Plus the fundamentals page (theory, then questions) and the resume line by line.',
   },
   {
     id: 'astrix',
