@@ -74,7 +74,7 @@ describe('guides', () => {
         })
       }
       it('is not written as an interview question list', () => {
-        const prose = JSON.stringify(guide.sections)
+        const prose = JSON.stringify(blocks.filter((b) => b.type !== 'code'))
         expect((prose.match(/\?/g) ?? []).length).toBeLessThan(12)
       })
     })
